@@ -74,6 +74,21 @@ describe("routeSteps basics", () => {
   it("copes with no nodes", () => {
     expect(routeSteps([], [])).toEqual({ nodes: new Map(), edges: [], bounds: { x: 0, y: 0, width: 0, height: 0 } });
   });
+
+  it.each([-16, 16])("preserves a %ipx in-row movement while keeping route ports attached", offset => {
+    const nodes: RouteNode[] = [
+      { id: "parent", x: 120, y: 0, rowKey: 0, width: W, height: H },
+      { id: "child", x: 120, y: 160 + offset, rowKey: 160, width: W, height: H },
+    ];
+    const routing = routeSteps(nodes, edges("parent>child"));
+    const child = routing.nodes.get("child")!;
+    expect(child.y).toBe(160 + offset);
+    expect(routing.edges[0]!.points.at(-1)).toEqual({
+      x: child.x + child.width / 2,
+      y: child.y,
+    });
+    expect(throughCards(routing)).toEqual([]);
+  });
 });
 
 describe("routeSteps rules", () => {

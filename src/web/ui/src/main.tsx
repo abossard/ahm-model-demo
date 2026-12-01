@@ -9,6 +9,7 @@ import "./ui.css";
 
 const container = document.getElementById("root");
 const BuilderHost = lazy(() => import("./components/BuilderHost"));
+const QuestionGraphApp = lazy(() => import("./questionGraph/QuestionGraphApp"));
 if (!container) throw new Error("root container missing");
 
 const theme = detectInitialTheme(window);
@@ -25,7 +26,15 @@ function SignedInPage() {
   );
 }
 
-createRoot(container).render(
+const root = createRoot(container);
+if (window.location.pathname === "/question-graph") root.render(
+  <StrictMode>
+    <Suspense fallback={<p role="status">Opening the question map…</p>}>
+      <QuestionGraphApp />
+    </Suspense>
+  </StrictMode>,
+);
+else root.render(
   <StrictMode>
     <AuthGate><SignedInPage /></AuthGate>
   </StrictMode>,

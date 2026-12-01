@@ -23,6 +23,8 @@ export interface RouteNode {
   readonly y: number;
   readonly width: number;
   readonly height: number;
+  /** Stable logical row used when nodes can move slightly within that row. */
+  readonly rowKey?: number;
 }
 
 export interface RouteEdge {
@@ -212,12 +214,13 @@ function placeLabels(edges: readonly RoutedEdge[], widths: ReadonlyMap<string, n
 
 export function routeSteps(nodeList: readonly RouteNode[], edgeList: readonly RouteEdge[]): Routing {
   const byId = new Map(nodeList.map((node) => [node.id, node] as const));
-  const keyOf = (node: RouteNode): number => Math.round(node.y * 2) / 2;
+  const keyOf = (node: RouteNode): number => node.rowKey ?? Math.round(node.y * 2) / 2;
   const ys = [...new Set(nodeList.map(keyOf))].sort((a, b) => a - b);
   const rowOf = new Map(nodeList.map((node) => [node.id, ys.indexOf(keyOf(node))] as const));
   const rowCards: RouteNode[][] = ys.map(() => []);
   for (const node of nodeList) rowCards[rowOf.get(node.id)!]!.push(node);
-  const rowHeight = rowCards.map((cards) => Math.max(0, ...cards.map((card) => card.height)));
+  const rowTop = rowCards.map((cards) => Math.min(...cards.map((card) => card.y)));
+  const rowBottom = rowCards.map((cards) => Math.max(...cards.map((card) => card.y + card.height)));
   const centre = (id: string): number => byId.get(id)!.x + byId.get(id)!.width / 2;
 
   const corridors = rowCards.map((cards) => corridorsOf(cards));
@@ -295,20 +298,25 @@ export function routeSteps(nodeList: readonly RouteNode[], edgeList: readonly Ro
   });
 
   // Rows move down where a gap needs more tracks than the arrangement left.
-  const top = ys.slice();
+  const shifts = ys.map(() => 0);
   let shift = 0;
   for (let row = 0; row < ys.length; row += 1) {
     if (row > 0) {
       const need = counts[row - 1]! > 0 ? TOP_CLEAR + (counts[row - 1]! - 1) * TRACK + STUB : 0;
-      shift += Math.max(0, need - (ys[row]! - (ys[row - 1]! + rowHeight[row - 1]!)));
+      shift += Math.max(0, need - (rowTop[row]! - rowBottom[row - 1]!));
     }
-    top[row] = ys[row]! + shift;
+    shifts[row] = shift;
   }
   const nodes = new Map<string, Rect>();
-  for (const node of nodeList) nodes.set(node.id, { x: node.x, y: top[rowOf.get(node.id)!]!, width: node.width, height: node.height });
+  for (const node of nodeList) nodes.set(node.id, {
+    x: node.x,
+    y: node.y + shifts[rowOf.get(node.id)!]!,
+    width: node.width,
+    height: node.height,
+  });
   const topOf = (id: string): number => nodes.get(id)!.y;
   const bottomOf = (id: string): number => nodes.get(id)!.y + nodes.get(id)!.height;
-  const trackY = (net: Net): number => top[net.gap]! + rowHeight[net.gap]! + TOP_CLEAR + net.level * TRACK;
+  const trackY = (net: Net): number => rowBottom[net.gap]! + shifts[net.gap]! + TOP_CLEAR + net.level * TRACK;
 
   const routed: RoutedEdge[] = [];
   const ordered = [...plans].sort((a, b) => (a.edge.weight ?? 0) - (b.edge.weight ?? 0));

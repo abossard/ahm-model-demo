@@ -48,9 +48,38 @@ Optional free text the user adds to a **Task** to steer it, such as "fix what th
 _Avoid in code_: Prompt, message
 _In the UI_: "Note for the assistant (optional)"; "Add a note" opens it.
 
+**Planning question**:
+A single unresolved model decision that a **Design task** or question-graph investigation can ask. It is
+not a **Task**: one Task can retain many planning questions, while the UI presents at most the current
+dependency-ready round. Evidence can remove a planning question from the round, and a proposal is not an
+answer until the user accepts it.
+_In code_: `question`, when the namespace or type is planning-specific
+_In the UI_: "open question" or "decision needed" in a model-planning view
+
 **Workload**:
 The resource group, and optionally a public Git repository, that a **Design task** derives a health model from.
 _In the UI_: "Resource group of your workload" and "GitHub repository (optional)".
+
+**Workload class**:
+The kind of work being modeled, such as an API, workflow, data pipeline, interactive website, or managed AI.
+It is chosen before an **Architecture flavor** and is not inferred from Azure resource types.
+_In the UI_: "Workload class".
+
+**Architecture flavor**:
+An independent description of how a workload of the chosen class is structured, such as a single-page or
+server-rendered website. It can be unknown.
+It is optional and does not determine a scenario unless the graph has an explicit applicability predicate.
+_In the UI_: "Architecture flavor".
+
+**Outcome**:
+A desired user or business result, independent of the implementation unless explicitly resource-specific.
+A resource-specific outcome is offered only when all its required Azure resource types are selected.
+_In the UI_: "Desired outcome".
+
+**Scenario candidate**:
+A possible implementation or dependency pattern suggested by workload context and matching resource types.
+A type match does not establish that the pattern or its dependencies exist.
+_In the UI_: "Possible scenarios", with a match status and "candidate".
 
 **Health model diff**:
 The proposed additions, changes and removals of entities, signals and relationships against a **Base model**.

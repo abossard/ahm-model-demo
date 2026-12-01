@@ -1,0 +1,3838 @@
+{
+  "schema_version": "2.0.0",
+  "title": "Health model question map",
+  "summary": "Explore workload outcomes, possible patterns, evidence and planning decisions without assuming an architecture.",
+  "workloadClasses": [
+    {
+      "id": "interactive",
+      "label": "Interactive website",
+      "architectures": [
+        { "id": "spa", "label": "Single-page application (SPA)" },
+        { "id": "server-rendered", "label": "Server-rendered / MVC" },
+        { "id": "static", "label": "Static site" },
+        { "id": "unknown", "label": "Not sure yet" },
+        { "id": "other", "label": "Other" }
+      ]
+    },
+    {
+      "id": "api",
+      "label": "API",
+      "architectures": [
+        { "id": "rest", "label": "REST / HTTP" },
+        { "id": "graphql", "label": "GraphQL" },
+        { "id": "grpc", "label": "gRPC" },
+        { "id": "unknown", "label": "Not sure yet" },
+        { "id": "other", "label": "Other" }
+      ]
+    },
+    {
+      "id": "mcp",
+      "label": "MCP server hosting",
+      "architectures": [
+        { "id": "remote", "label": "Remote server" },
+        { "id": "local", "label": "Local server" },
+        { "id": "unknown", "label": "Not sure yet" },
+        { "id": "other", "label": "Other" }
+      ]
+    },
+    {
+      "id": "middleware",
+      "label": "Middleware",
+      "architectures": [
+        { "id": "gateway", "label": "Gateway or proxy" },
+        { "id": "integration", "label": "Integration layer" },
+        { "id": "unknown", "label": "Not sure yet" },
+        { "id": "other", "label": "Other" }
+      ]
+    },
+    {
+      "id": "capability",
+      "label": "Shared capability",
+      "architectures": [
+        { "id": "service", "label": "Shared service" },
+        { "id": "embedded", "label": "Embedded capability" },
+        { "id": "unknown", "label": "Not sure yet" },
+        { "id": "other", "label": "Other" }
+      ]
+    },
+    {
+      "id": "workflow",
+      "label": "Workflow / queue",
+      "architectures": [
+        { "id": "queue", "label": "Queue and workers" },
+        { "id": "event", "label": "Event-driven workflow" },
+        { "id": "orchestrated", "label": "Orchestrated workflow" },
+        { "id": "unknown", "label": "Not sure yet" },
+        { "id": "other", "label": "Other" }
+      ]
+    },
+    {
+      "id": "data",
+      "label": "Data pipeline",
+      "architectures": [
+        { "id": "streaming", "label": "Streaming" },
+        { "id": "etl", "label": "ETL / ELT" },
+        { "id": "batch", "label": "Batch pipeline" },
+        { "id": "unknown", "label": "Not sure yet" },
+        { "id": "other", "label": "Other" }
+      ]
+    },
+    {
+      "id": "batch",
+      "label": "Scheduled / batch",
+      "architectures": [
+        { "id": "scheduled", "label": "Scheduled job" },
+        { "id": "on-demand", "label": "On-demand finite job" },
+        { "id": "unknown", "label": "Not sure yet" },
+        { "id": "other", "label": "Other" }
+      ]
+    },
+    {
+      "id": "ai",
+      "label": "Managed AI",
+      "architectures": [
+        { "id": "model", "label": "Hosted model" },
+        { "id": "grounded", "label": "Grounded / retrieval augmented" },
+        { "id": "orchestration", "label": "AI orchestration" },
+        { "id": "unknown", "label": "Not sure yet" },
+        { "id": "other", "label": "Other" }
+      ]
+    },
+    {
+      "id": "other",
+      "label": "Other workload",
+      "architectures": [
+        { "id": "unknown", "label": "Not sure yet" },
+        { "id": "other", "label": "Other" }
+      ]
+    }
+  ],
+  "resources": [
+    {
+      "id": "front-door",
+      "name": "Front Door",
+      "type": "Microsoft.Cdn/profiles/afdEndpoints",
+      "sampleName": "edge-7f2a"
+    },
+    {
+      "id": "app-service",
+      "name": "App Service",
+      "type": "Microsoft.Web/sites",
+      "sampleName": "web-a19c"
+    },
+    {
+      "id": "container-app",
+      "name": "Container Apps",
+      "type": "Microsoft.App/containerApps",
+      "sampleName": "api-3dc8"
+    },
+    {
+      "id": "azure-sql",
+      "name": "Azure SQL database",
+      "type": "Microsoft.Sql/servers/databases",
+      "sampleName": "db-84be"
+    },
+    {
+      "id": "redis",
+      "name": "Azure Cache for Redis",
+      "type": "Microsoft.Cache/redis",
+      "sampleName": "cache-6ad1"
+    },
+    {
+      "id": "service-bus",
+      "name": "Service Bus",
+      "type": "Microsoft.ServiceBus/namespaces",
+      "sampleName": "bus-f31d"
+    },
+    {
+      "id": "functions",
+      "name": "Functions",
+      "type": "Microsoft.Web/sites/functions",
+      "sampleName": "jobs-02e7"
+    },
+    {
+      "id": "application-insights",
+      "name": "Application Insights",
+      "type": "Microsoft.Insights/components",
+      "sampleName": "appi-11cd"
+    },
+    {
+      "id": "storage",
+      "name": "Storage account",
+      "type": "Microsoft.Storage/storageAccounts",
+      "sampleName": "data-90ca"
+    },
+    {
+      "id": "event-hubs",
+      "name": "Event Hubs",
+      "type": "Microsoft.EventHub/namespaces",
+      "sampleName": "stream-c42e"
+    },
+    {
+      "id": "data-factory",
+      "name": "Data Factory",
+      "type": "Microsoft.DataFactory/factories",
+      "sampleName": "factory-54b1"
+    },
+    {
+      "id": "azure-batch",
+      "name": "Batch account",
+      "type": "Microsoft.Batch/batchAccounts",
+      "sampleName": "batch-27ac"
+    },
+    {
+      "id": "ai-services",
+      "name": "Azure AI services",
+      "type": "Microsoft.CognitiveServices/accounts",
+      "sampleName": "ai-9e12"
+    },
+    {
+      "id": "ai-search",
+      "name": "Azure AI Search",
+      "type": "Microsoft.Search/searchServices",
+      "sampleName": "search-5dc0"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "O_WEBSITE_AVAILABLE",
+      "kind": "outcome",
+      "title": "Alert when the workload is unavailable",
+      "summary": "An owner is notified when the result people rely on is unavailable.",
+      "description": "Name the important result, what unavailable means and who should be notified. Its implementation is a separate question.",
+      "sourceClass": "user",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 100,
+      "tags": [
+        "availability",
+        "alert",
+        "workload"
+      ]
+    },
+    {
+      "id": "O_REGIONAL_CONTINUITY",
+      "kind": "outcome",
+      "title": "Stay available through a regional failure",
+      "summary": "The result people rely on remains available when a region fails.",
+      "description": "Define the desired continuity without assuming a traffic shift, replication strategy or deployed topology.",
+      "sourceClass": "user",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 95,
+      "tags": [
+        "resilience",
+        "regional",
+        "failover"
+      ]
+    },
+    {
+      "id": "O_COMPLETE_CHECKOUT",
+      "kind": "outcome",
+      "title": "Complete checkout",
+      "summary": "A shopper can submit and persist an order inside the promised time.",
+      "description": "The desired transaction result does not determine the request path, dependencies or hosting architecture.",
+      "sourceClass": "user",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 90,
+      "workloadClasses": ["interactive", "other"],
+      "tags": [
+        "transaction",
+        "database",
+        "latency"
+      ]
+    },
+    {
+      "id": "O_FINISH_JOBS",
+      "kind": "outcome",
+      "title": "Finish background work",
+      "summary": "Accepted background work produces its promised result on time.",
+      "description": "Define completion and timing before deciding whether a queue, worker or another pattern delivers the work.",
+      "sourceClass": "user",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 85,
+      "workloadClasses": ["api", "mcp", "middleware", "capability", "workflow", "data", "batch", "ai", "other"],
+      "tags": [
+        "async",
+        "jobs"
+      ]
+    },
+    {
+      "id": "S_WEBSITE_AVAILABILITY",
+      "kind": "scenario",
+      "title": "Synchronous request path",
+      "summary": "Follow one request through edge, compute, and authoritative state.",
+      "description": "This candidate starts from a resource-type combination, then asks which hostname, route, origin, cache, and store the user actually depends on.",
+      "sourceClass": "research",
+      "resolution": "proposed",
+      "confidence": "inferred",
+      "priority": 99,
+      "workloadClasses": ["interactive", "api", "mcp", "middleware", "capability", "other"],
+      "triggerTypes": ["Microsoft.Cdn/profiles/afdEndpoints", "Microsoft.Web/sites", "Microsoft.App/containerApps"],
+      "tags": [
+        "request",
+        "dependency",
+        "website",
+        "checkout"
+      ],
+      "resourceRequirements": [
+        {
+          "label": "Request entry point",
+          "anyOf": [
+            "Microsoft.Cdn/profiles/afdEndpoints",
+            "Microsoft.Web/sites",
+            "Microsoft.App/containerApps"
+          ]
+        },
+        {
+          "label": "Request handler",
+          "anyOf": [
+            "Microsoft.Web/sites",
+            "Microsoft.App/containerApps"
+          ]
+        },
+        {
+          "label": "State or response dependency",
+          "anyOf": [
+            "Microsoft.Sql/servers/databases",
+            "Microsoft.Cache/redis",
+            "Microsoft.Storage/storageAccounts"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "S_REGIONAL_FAILOVER",
+      "kind": "scenario",
+      "title": "Regional failover",
+      "summary": "Shift requests away from a failed region after the dependency graph proves continuity is possible.",
+      "description": "This candidate is unlocked by entry, compute, and state types. Active-active, active-passive, passive-cold, edge movement, and data failover remain separate questions.",
+      "sourceClass": "research",
+      "resolution": "proposed",
+      "confidence": "inferred",
+      "priority": 94,
+      "workloadClasses": ["interactive", "api", "mcp", "middleware", "capability", "workflow", "data", "batch", "ai", "other"],
+      "triggerTypes": ["Microsoft.Cdn/profiles/afdEndpoints"],
+      "tags": [
+        "regional",
+        "failover",
+        "front door"
+      ],
+      "resourceRequirements": [
+        {
+          "label": "Global entry point",
+          "anyOf": [
+            "Microsoft.Cdn/profiles/afdEndpoints"
+          ]
+        },
+        {
+          "label": "Regional compute",
+          "anyOf": [
+            "Microsoft.Web/sites",
+            "Microsoft.App/containerApps"
+          ]
+        },
+        {
+          "label": "Potentially replicated state",
+          "anyOf": [
+            "Microsoft.Sql/servers/databases",
+            "Microsoft.Cache/redis",
+            "Microsoft.Storage/storageAccounts"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "S_ASYNC_WORK",
+      "kind": "scenario",
+      "title": "APIs and queues",
+      "summary": "Separate API acceptance from durable completion and consumer health.",
+      "description": "A broker is a buffer. Queue age, dead letters, worker failures, and downstream completion can matter independently of HTTP acceptance.",
+      "sourceClass": "research",
+      "resolution": "proposed",
+      "confidence": "inferred",
+      "priority": 82,
+      "workloadClasses": ["api", "mcp", "middleware", "capability", "workflow", "data", "batch", "ai", "other"],
+      "triggerTypes": ["Microsoft.ServiceBus/namespaces"],
+      "tags": [
+        "api",
+        "queue",
+        "worker",
+        "async"
+      ],
+      "resourceRequirements": [
+        {
+          "label": "Queue",
+          "anyOf": [
+            "Microsoft.ServiceBus/namespaces"
+          ]
+        },
+        {
+          "label": "Worker",
+          "anyOf": [
+            "Microsoft.Web/sites/functions",
+            "Microsoft.App/containerApps"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "F_PAGE_LOAD",
+      "kind": "flow",
+      "title": "Complete the critical request",
+      "summary": "A caller receives the expected response to the selected request.",
+      "description": "This request pattern is a hypothesis until the workload's actual operation and dependencies are confirmed.",
+      "sourceClass": "user",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 96,
+      "tags": [
+        "user flow"
+      ]
+    },
+    {
+      "id": "F_ROUTE_REGION",
+      "kind": "flow",
+      "title": "Route to a healthy region",
+      "summary": "The global endpoint selects an available regional origin.",
+      "description": "The entry point, origin probes and target region are separate facts; none follows from the resource names alone.",
+      "sourceClass": "user",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 91,
+      "tags": [
+        "system flow",
+        "regional"
+      ]
+    },
+    {
+      "id": "F_CHECKOUT",
+      "kind": "flow",
+      "title": "Submit an order",
+      "summary": "The application accepts the request and persists the result.",
+      "description": "A stable flow name survives replacement of the concrete Azure resources underneath it.",
+      "sourceClass": "user",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 89,
+      "tags": [
+        "transaction",
+        "user flow"
+      ]
+    },
+    {
+      "id": "F_PROCESS_JOB",
+      "kind": "flow",
+      "title": "Process a job",
+      "summary": "A worker consumes a queued message and completes the intended work.",
+      "description": "Completion, age and failure are more useful than queue depth alone.",
+      "sourceClass": "user",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 81,
+      "tags": [
+        "async",
+        "system flow"
+      ]
+    },
+    {
+      "id": "C_EDGE",
+      "kind": "component",
+      "resourceTypes": ["Microsoft.Cdn/profiles/afdEndpoints"],
+      "title": "Global entry point",
+      "summary": "Receives traffic and selects a healthy origin.",
+      "description": "Measure outside availability and origin health at this functional boundary.",
+      "sourceClass": "research",
+      "resolution": "proposed",
+      "confidence": "inferred",
+      "priority": 88,
+      "tags": [
+        "edge"
+      ]
+    },
+    {
+      "id": "C_WEB",
+      "kind": "component",
+      "resourceTypes": ["Microsoft.Web/sites", "Microsoft.App/containerApps", "Microsoft.Web/sites/functions"],
+      "title": "Request handler",
+      "summary": "Serves the critical route and calls downstream dependencies.",
+      "description": "Use request errors and latency at the component, then platform metrics on the concrete resource leaf.",
+      "sourceClass": "research",
+      "resolution": "proposed",
+      "confidence": "inferred",
+      "priority": 86,
+      "tags": [
+        "compute"
+      ]
+    },
+    {
+      "id": "C_QUEUE_WORKER",
+      "kind": "component",
+      "resourceTypes": ["Microsoft.Web/sites/functions", "Microsoft.App/containerApps"],
+      "title": "Queue worker",
+      "summary": "Consumes accepted work and records durable completion or failure.",
+      "description": "Worker health is scoped to the selected queue flow and must not inherit the web request threshold.",
+      "sourceClass": "research",
+      "resolution": "proposed",
+      "confidence": "inferred",
+      "priority": 80,
+      "tags": [
+        "queue",
+        "worker"
+      ]
+    },
+    {
+      "id": "C_DATA",
+      "kind": "component",
+      "resourceTypes": ["Microsoft.Sql/servers/databases", "Microsoft.Cache/redis", "Microsoft.Storage/storageAccounts"],
+      "title": "Application state",
+      "summary": "Persists or reads state required by the flow.",
+      "description": "A data service outage can be total, partial or recoverable depending on the workload's behavior.",
+      "sourceClass": "research",
+      "resolution": "proposed",
+      "confidence": "inferred",
+      "priority": 84,
+      "tags": [
+        "database",
+        "state"
+      ]
+    },
+    {
+      "id": "C_QUEUE",
+      "kind": "component",
+      "resourceTypes": ["Microsoft.ServiceBus/namespaces"],
+      "title": "Work queue",
+      "summary": "Holds accepted work until a worker completes it.",
+      "description": "Depth and oldest-message age reveal accumulation; neither proves that delivery is unavailable without a workload target.",
+      "sourceClass": "research",
+      "resolution": "proposed",
+      "confidence": "inferred",
+      "priority": 78,
+      "tags": [
+        "queue"
+      ]
+    },
+    {
+      "id": "R_EDGE",
+      "kind": "resource",
+      "title": "Front Door endpoint",
+      "summary": "A type from inventory; the endpoint name is deliberately non-semantic.",
+      "description": "Inventory can prove this type is present. The endpoint's origins and route behavior still need Reader evidence.",
+      "sourceClass": "inventory",
+      "resolution": "proposed",
+      "confidence": "proposed",
+      "priority": 72,
+      "tags": [
+        "edge",
+        "azure resource"
+      ],
+      "resourceTypes": [
+        "Microsoft.Cdn/profiles/afdEndpoints"
+      ],
+      "evidence": [
+        {
+          "label": "Sample inventory: edge-7f2a"
+        }
+      ]
+    },
+    {
+      "id": "R_WEB",
+      "kind": "resource",
+      "title": "Application compute",
+      "summary": "App Service, Functions, or Container Apps resource from inventory.",
+      "description": "The concrete compute type is known; its request, worker, or AI-caller role remains separate evidence.",
+      "sourceClass": "inventory",
+      "resolution": "proposed",
+      "confidence": "proposed",
+      "priority": 72,
+      "tags": [
+        "compute",
+        "azure resource"
+      ],
+      "resourceTypes": [
+        "Microsoft.Web/sites",
+        "Microsoft.App/containerApps",
+        "Microsoft.Web/sites/functions"
+      ],
+      "evidence": [
+        {
+          "label": "Sample inventory: web-a19c, api-3dc8, or jobs-02e7"
+        }
+      ]
+    },
+    {
+      "id": "R_DATA",
+      "kind": "resource",
+      "title": "State resource",
+      "summary": "Azure SQL, Redis or another selected state store.",
+      "description": "Resource type can suggest platform signals, but topology and actual traffic determine the health-model placement.",
+      "sourceClass": "inventory",
+      "resolution": "proposed",
+      "confidence": "proposed",
+      "priority": 70,
+      "tags": [
+        "database",
+        "azure resource"
+      ],
+      "resourceTypes": [
+        "Microsoft.Sql/servers/databases",
+        "Microsoft.Cache/redis",
+        "Microsoft.Storage/storageAccounts"
+      ],
+      "evidence": [
+        {
+          "label": "Sample inventory: db-84be or cache-6ad1"
+        }
+      ]
+    },
+    {
+      "id": "R_QUEUE",
+      "kind": "resource",
+      "title": "Message queue",
+      "summary": "Service Bus namespace from inventory.",
+      "description": "The namespace's queues, dead-letter behavior and consumer topology require further evidence.",
+      "sourceClass": "inventory",
+      "resolution": "proposed",
+      "confidence": "proposed",
+      "priority": 68,
+      "tags": [
+        "queue",
+        "azure resource"
+      ],
+      "resourceTypes": [
+        "Microsoft.ServiceBus/namespaces"
+      ],
+      "evidence": [
+        {
+          "label": "Sample inventory: bus-f31d"
+        }
+      ]
+    },
+    {
+      "id": "SG_OUTSIDE_AVAILABILITY",
+      "kind": "signal",
+      "title": "Outside-in availability",
+      "summary": "Probe the critical route from locations that are independent of the workload.",
+      "description": "An external probe can follow a user-visible request when the workload exposes a meaningful endpoint.",
+      "sourceClass": "reader",
+      "resolution": "available",
+      "confidence": "proposed",
+      "priority": 98,
+      "tags": [
+        "availability",
+        "synthetic"
+      ],
+      "evidence": [
+        {
+          "label": "Reader can inspect supported availability and metric configuration"
+        }
+      ]
+    },
+    {
+      "id": "SG_HTTP_FAILURES",
+      "kind": "signal",
+      "title": "Failed web requests",
+      "summary": "Count server-side failures on the selected user journey.",
+      "description": "A failure count can return zero when healthy and should be measured where request-level telemetry exists.",
+      "sourceClass": "reader",
+      "resolution": "available",
+      "confidence": "proposed",
+      "priority": 93,
+      "tags": [
+        "errors",
+        "requests"
+      ]
+    },
+    {
+      "id": "SG_RESPONSE_LATENCY",
+      "kind": "signal",
+      "title": "Response latency",
+      "summary": "Measure the critical route against the promised response time.",
+      "description": "Latency is only meaningful when the selected request represents the user outcome and the threshold is owned.",
+      "sourceClass": "reader",
+      "resolution": "available",
+      "confidence": "proposed",
+      "priority": 88,
+      "tags": [
+        "latency",
+        "requests"
+      ]
+    },
+    {
+      "id": "SG_ORIGIN_HEALTH",
+      "kind": "signal",
+      "title": "Origin health",
+      "summary": "Measure whether the global entry point considers each regional origin usable.",
+      "description": "Origin health closes the routing link only after Reader evidence confirms configured origins and probe behavior.",
+      "sourceClass": "reader",
+      "resolution": "available",
+      "confidence": "proposed",
+      "priority": 89,
+      "tags": [
+        "front door",
+        "regional"
+      ]
+    },
+    {
+      "id": "SG_DATA_HEALTH",
+      "kind": "signal",
+      "title": "Data dependency health",
+      "summary": "Use platform health plus a request- or dependency-level signal for the state tier.",
+      "description": "Platform availability prevents a traffic-free blind spot; dependency telemetry connects failure to the selected flow.",
+      "sourceClass": "reader",
+      "resolution": "available",
+      "confidence": "proposed",
+      "priority": 83,
+      "tags": [
+        "database",
+        "dependency"
+      ]
+    },
+    {
+      "id": "SG_QUEUE_AGE",
+      "kind": "signal",
+      "title": "Oldest message age",
+      "summary": "Turn an accumulating queue into a time-based health decision.",
+      "description": "The acceptable age must come from the workload promise, not the queue service's maximum retention.",
+      "sourceClass": "reader",
+      "resolution": "available",
+      "confidence": "proposed",
+      "priority": 80,
+      "tags": [
+        "queue",
+        "latency"
+      ]
+    },
+    {
+      "id": "E_METRIC_INVENTORY",
+      "kind": "evidence",
+      "title": "Metric and diagnostic inventory",
+      "summary": "Reader access can enumerate supported metrics, dimensions and configured diagnostic destinations.",
+      "description": "This evidence removes factual questions about what is available, while leaving workload meaning and thresholds to the user.",
+      "sourceClass": "reader",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 87,
+      "tags": [
+        "reader",
+        "metrics"
+      ],
+      "evidenceState": "unknown"
+    },
+    {
+      "id": "E_ALERT_INVENTORY",
+      "kind": "evidence",
+      "title": "Existing alert rules and action groups",
+      "summary": "Look for a usable existing rule before proposing a new one.",
+      "description": "Inventory must cover the agreed scope. Candidates remain unresolved when access is partial or suitability is ambiguous.",
+      "sourceClass": "reader",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 85,
+      "tags": [
+        "alerts",
+        "reader"
+      ],
+      "evidenceState": "unknown"
+    },
+    {
+      "id": "D_ALERT_POLICY",
+      "kind": "decision",
+      "title": "Alert policy",
+      "summary": "Choose placement, triggering states, severity and recipient.",
+      "description": "These are operating decisions. Reader evidence can find existing rules, but cannot choose the team's intent.",
+      "sourceClass": "user",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 94,
+      "tags": [
+        "alerts",
+        "policy"
+      ]
+    },
+    {
+      "id": "D_ROLLUP",
+      "kind": "decision",
+      "title": "Dependency impact",
+      "summary": "Decide whether a failed optional dependency degrades, suppresses or breaks the outcome.",
+      "description": "Standard, Limited and Suppressed impact must follow actual fallback behavior, not a wish for fewer alerts.",
+      "sourceClass": "user",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 84,
+      "tags": [
+        "rollup",
+        "impact"
+      ]
+    },
+    {
+      "id": "D_FAILOVER_POLICY",
+      "kind": "decision",
+      "title": "Traffic shift policy",
+      "summary": "Define when traffic may move and what the fallback region promises.",
+      "description": "The graph can infer a candidate from resource types, but only configuration and user intent can establish a safe failover path.",
+      "sourceClass": "user",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 92,
+      "tags": [
+        "regional",
+        "policy"
+      ]
+    },
+    {
+      "id": "Q_CRITICAL_ROUTE",
+      "kind": "question",
+      "title": "Define the critical result",
+      "summary": "Which operation or result shows that the workload is usable?",
+      "description": "Platform availability alone cannot establish that the result people rely on is available.",
+      "sourceClass": "user",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 100,
+      "tags": [
+        "request",
+        "route"
+      ],
+      "question": {
+        "id": "Q_CRITICAL_ROUTE",
+        "gap_refs": [
+          "G_CRITICAL_ROUTE"
+        ],
+        "question": "Which operation or result shows the workload is usable?",
+        "rationale": "Names the result to evaluate without assuming an endpoint or architecture.",
+        "widget": { "type": "text" }
+      },
+      "decisionKey": "workload.criticalResult",
+      "dependsOn": [],
+      "resolutionChannel": "user",
+      "answerState": "unanswered",
+      "proposalMode": "none",
+      "priorityFactors": {
+        "decisionImpact": 5,
+        "downstreamGain": 5,
+        "uncertainty": 5,
+        "answerBurden": 2
+      }
+    },
+    {
+      "id": "Q_HEALTH_OBJECTIVE",
+      "kind": "question",
+      "title": "Set the availability objective",
+      "summary": "How much Healthy time should the critical outcome deliver?",
+      "description": "The objective is a workload promise and should not be replaced with the service's platform availability.",
+      "sourceClass": "user",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 86,
+      "tags": [
+        "objective"
+      ],
+      "question": {
+        "id": "Q_HEALTH_OBJECTIVE",
+        "gap_refs": [
+          "G_HEALTH_OBJECTIVE"
+        ],
+        "question": "What Healthy-time percentage should the selected outcome target?",
+        "rationale": "Sets the health objective for the selected outcome. Proposed: 99% as an explicit starting assumption.",
+        "widget": {
+          "type": "number",
+          "unit": "%",
+          "min": 0,
+          "max": 100,
+          "proposed": 99
+        }
+      },
+      "decisionKey": "workload.healthObjective",
+      "dependsOn": [],
+      "resolutionChannel": "user",
+      "answerState": "unanswered",
+      "proposalMode": "prefill",
+      "priorityFactors": {
+        "decisionImpact": 5,
+        "downstreamGain": 4,
+        "uncertainty": 4,
+        "answerBurden": 2
+      }
+    },
+    {
+      "id": "Q_ALERT_STATES",
+      "kind": "question",
+      "title": "Choose alerting states",
+      "summary": "Which entity states should notify the team?",
+      "description": "Degraded warnings can reduce surprise but can also add noise.",
+      "sourceClass": "user",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 95,
+      "tags": [
+        "alerts"
+      ],
+      "question": {
+        "id": "Q_ALERT_STATES",
+        "gap_refs": [
+          "G_ALERT_POLICY"
+        ],
+        "question": "Which health states should fire the workload alert?",
+        "rationale": "Controls alert timing. Proposed: Unhealthy only for the first version.",
+        "widget": {
+          "type": "multi_select",
+          "options": [
+            {
+              "value": "degraded",
+              "label": "Degraded"
+            },
+            {
+              "value": "unhealthy",
+              "label": "Unhealthy"
+            }
+          ],
+          "proposed": [
+            "unhealthy"
+          ]
+        }
+      },
+      "decisionKey": "workload.alertStates",
+      "dependsOn": [
+        "Q_ALERT_PLACEMENT"
+      ],
+      "resolutionChannel": "user",
+      "answerState": "unanswered",
+      "proposalMode": "prefill",
+      "priorityFactors": {
+        "decisionImpact": 5,
+        "downstreamGain": 4,
+        "uncertainty": 3,
+        "answerBurden": 1
+      }
+    },
+    {
+      "id": "Q_ALERT_SEVERITY",
+      "kind": "question",
+      "title": "Choose alert severity",
+      "summary": "How urgently should the team respond?",
+      "description": "Severity is operating policy, not something Reader access can infer safely.",
+      "sourceClass": "user",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 90,
+      "tags": [
+        "alerts",
+        "severity"
+      ],
+      "question": {
+        "id": "Q_ALERT_SEVERITY",
+        "gap_refs": [
+          "G_ALERT_POLICY"
+        ],
+        "question": "What severity should the unavailable-workload alert use?",
+        "rationale": "Sets the alert's operational urgency. Proposed: severity 1 for a critical user outage.",
+        "widget": {
+          "type": "single_select",
+          "options": [
+            {
+              "value": "0",
+              "label": "0 - Critical"
+            },
+            {
+              "value": "1",
+              "label": "1 - Error"
+            },
+            {
+              "value": "2",
+              "label": "2 - Warning"
+            },
+            {
+              "value": "3",
+              "label": "3 - Informational"
+            }
+          ],
+          "proposed": "1"
+        }
+      },
+      "decisionKey": "workload.alertSeverity",
+      "dependsOn": [
+        "Q_ALERT_STATES"
+      ],
+      "resolutionChannel": "user",
+      "answerState": "unanswered",
+      "proposalMode": "prefill",
+      "priorityFactors": {
+        "decisionImpact": 4,
+        "downstreamGain": 2,
+        "uncertainty": 2,
+        "answerBurden": 1
+      }
+    },
+    {
+      "id": "Q_ALERT_RECIPIENT",
+      "kind": "question",
+      "title": "Name the alert recipient",
+      "summary": "Who owns the response and receives the notification?",
+      "description": "Action-group receivers can be inventoried; who should own the incident is an intent decision.",
+      "sourceClass": "user",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 92,
+      "tags": [
+        "alerts",
+        "ownership"
+      ],
+      "question": {
+        "id": "Q_ALERT_RECIPIENT",
+        "gap_refs": [
+          "G_ALERT_RECIPIENT"
+        ],
+        "question": "Which team or person should receive the workload alert?",
+        "rationale": "The alert is actionable only when it reaches an accountable owner.",
+        "widget": {
+          "type": "text"
+        }
+      },
+      "decisionKey": "workload.alertRecipient",
+      "dependsOn": [
+        "Q_ALERT_STATES"
+      ],
+      "resolutionChannel": "user",
+      "answerState": "unanswered",
+      "proposalMode": "none",
+      "priorityFactors": {
+        "decisionImpact": 5,
+        "downstreamGain": 4,
+        "uncertainty": 2,
+        "answerBurden": 2
+      }
+    },
+    {
+      "id": "Q_LATENCY",
+      "kind": "question",
+      "title": "Set unacceptable latency",
+      "summary": "How slow is too slow for the chosen route?",
+      "description": "Use one threshold per named journey or component; a single generic timeout rarely fits every flow.",
+      "sourceClass": "user",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 78,
+      "tags": [
+        "latency",
+        "threshold"
+      ],
+      "question": {
+        "id": "Q_LATENCY",
+        "gap_refs": [
+          "G_LATENCY"
+        ],
+        "question": "After how many seconds is the critical route too slow?",
+        "rationale": "Sets the unhealthy latency threshold. Proposed: 3 seconds until observed traffic supports a tighter limit.",
+        "widget": {
+          "type": "number",
+          "unit": "s",
+          "min": 0.1,
+          "max": 60,
+          "proposed": 3
+        }
+      },
+      "decisionKey": "request.latencyLimit",
+      "dependsOn": [
+        "Q_CRITICAL_ROUTE"
+      ],
+      "resolutionChannel": "user",
+      "answerState": "unanswered",
+      "proposalMode": "prefill",
+      "priorityFactors": {
+        "decisionImpact": 4,
+        "downstreamGain": 3,
+        "uncertainty": 4,
+        "answerBurden": 1
+      }
+    },
+    {
+      "id": "Q_IMPACT",
+      "kind": "question",
+      "title": "Set dependency impact",
+      "summary": "What happens to the flow when the selected dependency fails?",
+      "description": "A fallback or optional dependency can have Limited or Suppressed impact; a required dependency keeps Standard impact.",
+      "sourceClass": "user",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 83,
+      "tags": [
+        "rollup",
+        "impact"
+      ],
+      "question": {
+        "id": "Q_IMPACT",
+        "gap_refs": [
+          "G_IMPACT"
+        ],
+        "question": "How should a cache or secondary dependency failure affect the selected flow?",
+        "rationale": "Makes rollup match actual fallback behavior.",
+        "widget": {
+          "type": "single_select",
+          "options": [
+            {
+              "value": "standard",
+              "label": "Same as a required dependency"
+            },
+            {
+              "value": "limited",
+              "label": "At most Degraded"
+            },
+            {
+              "value": "suppressed",
+              "label": "Visible but does not affect the flow"
+            }
+          ],
+          "proposed": "limited"
+        }
+      },
+      "decisionKey": "flow.dependencyImpact",
+      "dependsOn": [
+        "Q_DEPENDENCY_TOPOLOGY"
+      ],
+      "resolutionChannel": "user",
+      "answerState": "unanswered",
+      "proposalMode": "prefill",
+      "priorityFactors": {
+        "decisionImpact": 5,
+        "downstreamGain": 4,
+        "uncertainty": 4,
+        "answerBurden": 1
+      }
+    },
+    {
+      "id": "Q_REGIONS",
+      "kind": "question",
+      "title": "Confirm deployed regions",
+      "summary": "Which regions hold active, standby or read-only copies?",
+      "description": "Resource location can supply facts, but the active and standby roles may depend on workload intent.",
+      "sourceClass": "user",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 93,
+      "tags": [
+        "regional",
+        "scope"
+      ],
+      "question": {
+        "id": "Q_REGIONS",
+        "gap_refs": [
+          "G_REGIONAL_ROLES"
+        ],
+        "question": "Which regions are active, standby or read-only for the selected workload?",
+        "rationale": "Defines whether a regional-failure scenario has an independent target.",
+        "widget": {
+          "type": "text"
+        }
+      },
+      "decisionKey": "regional.roles",
+      "dependsOn": [
+        "E_RESOURCE_INVENTORY"
+      ],
+      "resolutionChannel": "user",
+      "answerState": "unanswered",
+      "proposalMode": "none",
+      "priorityFactors": {
+        "decisionImpact": 5,
+        "downstreamGain": 5,
+        "uncertainty": 5,
+        "answerBurden": 2
+      }
+    },
+    {
+      "id": "Q_TRAFFIC_SHIFT",
+      "kind": "question",
+      "title": "Choose the traffic shift",
+      "summary": "What makes the entry point move traffic to another region?",
+      "description": "Automatic, manual and operator-approved failover have different signals and action requirements.",
+      "sourceClass": "user",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 91,
+      "tags": [
+        "regional",
+        "failover"
+      ],
+      "question": {
+        "id": "Q_TRAFFIC_SHIFT",
+        "gap_refs": [
+          "G_FAILOVER_POLICY"
+        ],
+        "question": "How should traffic move when a regional origin fails?",
+        "rationale": "Connects origin health to automatic, manual or operator-approved behavior.",
+        "widget": {
+          "type": "single_select",
+          "options": [
+            {
+              "value": "automatic",
+              "label": "Automatic by the global entry point"
+            },
+            {
+              "value": "operator",
+              "label": "Operator after confirmation"
+            },
+            {
+              "value": "manual",
+              "label": "Manual runbook only"
+            }
+          ],
+          "proposed": "automatic"
+        }
+      },
+      "decisionKey": "regional.trafficShift",
+      "dependsOn": [
+        "Q_REGIONS"
+      ],
+      "resolutionChannel": "user",
+      "answerState": "unanswered",
+      "proposalMode": "prefill",
+      "priorityFactors": {
+        "decisionImpact": 5,
+        "downstreamGain": 4,
+        "uncertainty": 4,
+        "answerBurden": 2
+      }
+    },
+    {
+      "id": "Q_STATE_REPLICATION",
+      "kind": "question",
+      "resourceTypes": ["Microsoft.Sql/servers/databases", "Microsoft.Cache/redis", "Microsoft.Storage/storageAccounts"],
+      "title": "Confirm state continuity",
+      "summary": "Can the destination region read and write the data users need?",
+      "description": "A second compute region does not imply that its stateful dependency is failover-ready.",
+      "sourceClass": "user",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 94,
+      "tags": [
+        "regional",
+        "database"
+      ],
+      "question": {
+        "id": "Q_STATE_REPLICATION",
+        "gap_refs": [
+          "G_STATE_REPLICATION"
+        ],
+        "question": "What state remains available if the primary region fails?",
+        "rationale": "Separates stateless traffic failover from actual service continuity.",
+        "widget": {
+          "type": "single_select",
+          "options": [
+            {
+              "value": "read-write",
+              "label": "Read and write in the secondary region"
+            },
+            {
+              "value": "read-only",
+              "label": "Read-only in the secondary region"
+            },
+            {
+              "value": "rebuild",
+              "label": "State can be rebuilt after failover"
+            },
+            {
+              "value": "none",
+              "label": "No usable secondary state"
+            }
+          ],
+          "allow_other": true
+        }
+      },
+      "decisionKey": "regional.stateContinuity",
+      "dependsOn": [
+        "Q_REGIONS"
+      ],
+      "resolutionChannel": "user",
+      "answerState": "unanswered",
+      "proposalMode": "none",
+      "priorityFactors": {
+        "decisionImpact": 5,
+        "downstreamGain": 5,
+        "uncertainty": 5,
+        "answerBurden": 2
+      }
+    },
+    {
+      "id": "Q_QUEUE_AGE",
+      "kind": "question",
+      "title": "Set acceptable queue age",
+      "summary": "When is queued work too old?",
+      "description": "Queue age becomes a business or user promise, rather than a generic service quota.",
+      "sourceClass": "user",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 82,
+      "tags": [
+        "queue",
+        "threshold"
+      ],
+      "question": {
+        "id": "Q_QUEUE_AGE",
+        "gap_refs": [
+          "G_QUEUE_AGE"
+        ],
+        "question": "After how many minutes is queued work too old?",
+        "rationale": "Sets the oldest-message-age threshold for the async flow.",
+        "widget": {
+          "type": "number",
+          "unit": "min",
+          "min": 1,
+          "max": 1440
+        }
+      },
+      "decisionKey": "async.maximumAge",
+      "dependsOn": [
+        "Q_QUEUE_OUTCOME"
+      ],
+      "resolutionChannel": "user",
+      "answerState": "unanswered",
+      "proposalMode": "none",
+      "priorityFactors": {
+        "decisionImpact": 4,
+        "downstreamGain": 3,
+        "uncertainty": 4,
+        "answerBurden": 1
+      }
+    },
+    {
+      "id": "O_FRESH_DATA",
+      "kind": "outcome",
+      "title": "Keep data fresh for its consumer",
+      "summary": "New source data becomes usable in the promised destination inside an accepted lag.",
+      "description": "Name the consumer and acceptable delay without assuming how the data is transported or stored.",
+      "sourceClass": "user",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 80,
+      "workloadClasses": ["interactive", "api", "mcp", "middleware", "capability", "workflow", "data", "batch", "ai", "other"],
+      "tags": [
+        "ingestion",
+        "freshness",
+        "data"
+      ]
+    },
+    {
+      "id": "O_FINISH_BATCH",
+      "kind": "outcome",
+      "title": "Finish scheduled work on time",
+      "summary": "A finite job completes its required output before its deadline.",
+      "description": "Idle time between runs can be healthy. The schedule, deadline, success criterion, and output consumer determine health.",
+      "sourceClass": "user",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 78,
+      "workloadClasses": ["workflow", "data", "batch", "other"],
+      "tags": [
+        "batch",
+        "schedule",
+        "completion"
+      ]
+    },
+    {
+      "id": "O_GROUNDED_AI",
+      "kind": "outcome",
+      "title": "Return a grounded AI answer",
+      "summary": "The caller receives an acceptable answer supported by relevant information.",
+      "description": "Describe the answer and its supporting information without assuming a model provider or retrieval architecture.",
+      "sourceClass": "user",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 76,
+      "workloadClasses": ["interactive", "api", "mcp", "capability", "workflow", "ai", "other"],
+      "tags": [
+        "ai",
+        "grounding",
+        "answer"
+      ]
+    },
+    {
+      "id": "O_AZURE_SQL_AVAILABILITY",
+      "kind": "outcome",
+      "title": "Know when Azure SQL is unavailable",
+      "summary": "An owner can see when an Azure SQL database is unavailable.",
+      "description": "This resource-specific goal does not establish which workload depends on the database.",
+      "sourceClass": "user",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 70,
+      "tags": ["availability", "azure-sql"],
+      "resourceRequirements": [
+        {
+          "label": "Azure SQL database",
+          "anyOf": ["Microsoft.Sql/servers/databases"]
+        }
+      ]
+    },
+    {
+      "id": "Q_DEPENDENCY_TOPOLOGY",
+      "kind": "question",
+      "title": "Name the flow dependencies",
+      "summary": "Name the dependencies relevant to the selected result.",
+      "description": "A selected resource type does not establish a dependency or its role.",
+      "sourceClass": "user",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 95,
+      "tags": ["topology", "user input"],
+      "question": {
+        "id": "Q_DEPENDENCY_TOPOLOGY",
+        "gap_refs": ["G_DEPENDENCY_TOPOLOGY"],
+        "question": "Which dependencies are essential to the named flow?",
+        "rationale": "Names the topology before choosing dependency impact or alert placement.",
+        "widget": { "type": "text" }
+      },
+      "decisionKey": "flow.essentialDependencies",
+      "dependsOn": ["Q_CRITICAL_ROUTE"],
+      "resolutionChannel": "user",
+      "answerState": "unanswered",
+      "proposalMode": "none",
+      "priorityFactors": { "decisionImpact": 5, "downstreamGain": 5, "uncertainty": 5, "answerBurden": 2 }
+    },
+    {
+      "id": "Q_SQL_RESOURCE",
+      "kind": "question",
+      "resourceTypes": ["Microsoft.Sql/servers/databases"],
+      "title": "Choose the Azure SQL database",
+      "summary": "Identify the database whose availability matters.",
+      "description": "A selected resource type does not identify a particular database.",
+      "sourceClass": "user",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 90,
+      "tags": ["azure-sql", "scope"],
+      "question": {
+        "id": "Q_SQL_RESOURCE",
+        "gap_refs": ["G_SQL_RESOURCE"],
+        "question": "Which Azure SQL database should be monitored?",
+        "rationale": "Scopes availability to a selected database rather than the resource type alone.",
+        "widget": { "type": "select_resource", "resource_types": ["Microsoft.Sql/servers/databases"] }
+      },
+      "decisionKey": "sql.database",
+      "dependsOn": [],
+      "resolutionChannel": "user",
+      "answerState": "unanswered",
+      "proposalMode": "none",
+      "priorityFactors": { "decisionImpact": 5, "downstreamGain": 5, "uncertainty": 5, "answerBurden": 2 }
+    },
+    {
+      "id": "Q_SQL_VISIBILITY",
+      "kind": "question",
+      "resourceTypes": ["Microsoft.Sql/servers/databases"],
+      "title": "Choose how to surface SQL availability",
+      "summary": "Choose how the database owner learns about unavailability.",
+      "description": "The monitoring policy is an owner decision, not an inventory fact.",
+      "sourceClass": "user",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 86,
+      "tags": ["azure-sql", "policy"],
+      "question": {
+        "id": "Q_SQL_VISIBILITY",
+        "gap_refs": ["G_SQL_VISIBILITY"],
+        "question": "How should owners learn when this database is unavailable?",
+        "rationale": "Selects the visibility policy after the database is identified.",
+        "widget": {
+          "type": "single_select",
+          "options": [
+            { "value": "dashboard", "label": "Health view" },
+            { "value": "alert", "label": "Alert" },
+            { "value": "both", "label": "Health view and alert" }
+          ]
+        }
+      },
+      "decisionKey": "sql.availabilityVisibility",
+      "dependsOn": ["Q_SQL_RESOURCE"],
+      "resolutionChannel": "user",
+      "answerState": "unanswered",
+      "proposalMode": "none",
+      "priorityFactors": { "decisionImpact": 4, "downstreamGain": 4, "uncertainty": 4, "answerBurden": 2 }
+    },
+    {
+      "id": "Q_WORK_COMPLETION",
+      "kind": "question",
+      "title": "Define completed work",
+      "summary": "Name the result that makes background work complete.",
+      "description": "Completion is a user or business result, not a particular delivery mechanism.",
+      "sourceClass": "user",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 90,
+      "tags": ["completion", "work"],
+      "question": {
+        "id": "Q_WORK_COMPLETION",
+        "gap_refs": ["G_WORK_COMPLETION"],
+        "question": "What result makes this background work complete?",
+        "rationale": "Names the outcome before choosing an implementation pattern.",
+        "widget": { "type": "text" }
+      },
+      "decisionKey": "work.completion",
+      "dependsOn": [],
+      "resolutionChannel": "user",
+      "answerState": "unanswered",
+      "proposalMode": "none",
+      "priorityFactors": { "decisionImpact": 5, "downstreamGain": 5, "uncertainty": 5, "answerBurden": 2 }
+    },
+    {
+      "id": "Q_CONTINUITY_RESULT",
+      "kind": "question",
+      "title": "Define the continuity result",
+      "summary": "Name what must remain available during a regional failure.",
+      "description": "The continuity promise is independent of the pattern used to achieve it.",
+      "sourceClass": "user",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 94,
+      "tags": ["continuity", "outcome"],
+      "question": {
+        "id": "Q_CONTINUITY_RESULT",
+        "gap_refs": ["G_CONTINUITY_RESULT"],
+        "question": "What must remain available if a region fails?",
+        "rationale": "Defines the continuity promise before selecting a failover pattern.",
+        "widget": { "type": "text" }
+      },
+      "decisionKey": "continuity.result",
+      "dependsOn": [],
+      "resolutionChannel": "user",
+      "answerState": "unanswered",
+      "proposalMode": "none",
+      "priorityFactors": { "decisionImpact": 5, "downstreamGain": 5, "uncertainty": 5, "answerBurden": 2 }
+    },
+    {
+      "id": "S_DATA_INGESTION",
+      "kind": "scenario",
+      "title": "Data ingestion and freshness",
+      "summary": "Follow source events through processing into the destination a consumer can use.",
+      "description": "A stream, capture path, and batch copy can share resources while producing different freshness promises. Treat the combination as a hypothesis until a consumer and schedule are confirmed.",
+      "sourceClass": "research",
+      "resolution": "proposed",
+      "confidence": "inferred",
+      "priority": 84,
+      "workloadClasses": ["interactive", "api", "mcp", "middleware", "capability", "workflow", "data", "batch", "ai", "other"],
+      "triggerTypes": ["Microsoft.EventHub/namespaces", "Microsoft.DataFactory/factories"],
+      "tags": [
+        "ingestion",
+        "stream",
+        "freshness"
+      ],
+      "resourceRequirements": [
+        {
+          "label": "Ingestion or pipeline",
+          "anyOf": [
+            "Microsoft.EventHub/namespaces",
+            "Microsoft.DataFactory/factories"
+          ]
+        },
+        {
+          "label": "Business-data destination",
+          "anyOf": [
+            "Microsoft.Storage/storageAccounts",
+            "Microsoft.Sql/servers/databases"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "S_BATCH_WORK",
+      "kind": "scenario",
+      "title": "Batch and finite work",
+      "summary": "Judge the last required run, next schedule, and output rather than whether a pool is always running.",
+      "description": "Batch, timer, scheduled pipeline, and Container Apps jobs are finite by design. Zero active workers can be healthy between deadlines.",
+      "sourceClass": "research",
+      "resolution": "proposed",
+      "confidence": "inferred",
+      "priority": 79,
+      "workloadClasses": ["workflow", "data", "batch", "other"],
+      "triggerTypes": ["Microsoft.Batch/batchAccounts", "Microsoft.DataFactory/factories", "Microsoft.Web/sites/functions", "Microsoft.App/containerApps"],
+      "tags": [
+        "batch",
+        "schedule",
+        "finite"
+      ],
+      "resourceRequirements": [
+        {
+          "label": "Finite-work runtime",
+          "anyOf": [
+            "Microsoft.Batch/batchAccounts",
+            "Microsoft.DataFactory/factories",
+            "Microsoft.Web/sites/functions",
+            "Microsoft.App/containerApps"
+          ]
+        },
+        {
+          "label": "Input or output storage",
+          "anyOf": [
+            "Microsoft.Storage/storageAccounts"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "S_MANAGED_AI",
+      "kind": "scenario",
+      "title": "Managed AI response",
+      "summary": "Separate caller, orchestration, model, retrieval, and state failures behind an answer.",
+      "description": "A provisioned model or nearby search service does not prove the selected app calls it. Content filtering, throttling, stale grounding, and service faults need separate interpretation.",
+      "sourceClass": "research",
+      "resolution": "proposed",
+      "confidence": "inferred",
+      "priority": 77,
+      "workloadClasses": ["interactive", "api", "mcp", "capability", "workflow", "ai", "other"],
+      "triggerTypes": ["Microsoft.CognitiveServices/accounts", "Microsoft.Search/searchServices"],
+      "tags": [
+        "ai",
+        "model",
+        "retrieval"
+      ],
+      "resourceRequirements": [
+        {
+          "label": "Application caller",
+          "anyOf": [
+            "Microsoft.Web/sites",
+            "Microsoft.App/containerApps"
+          ]
+        },
+        {
+          "label": "Model endpoint",
+          "anyOf": [
+            "Microsoft.CognitiveServices/accounts"
+          ]
+        },
+        {
+          "label": "Grounding or state",
+          "anyOf": [
+            "Microsoft.Search/searchServices",
+            "Microsoft.Storage/storageAccounts",
+            "Microsoft.Sql/servers/databases"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "F_INGEST_DATA",
+      "kind": "flow",
+      "title": "Make new data usable",
+      "summary": "Source records reach the hot store, archive, or curated output selected by the consumer.",
+      "description": "Do not collapse capture, stream processing, and batch movement into one flow when they promise different freshness.",
+      "sourceClass": "user",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 83,
+      "tags": [
+        "ingestion",
+        "freshness"
+      ]
+    },
+    {
+      "id": "F_RUN_BATCH",
+      "kind": "flow",
+      "title": "Run scheduled work",
+      "summary": "The required trigger starts a finite execution and produces the expected output.",
+      "description": "The flow includes the starter, execution, business-output check, and deadline.",
+      "sourceClass": "user",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 77,
+      "tags": [
+        "batch",
+        "schedule"
+      ]
+    },
+    {
+      "id": "F_AI_ANSWER",
+      "kind": "flow",
+      "title": "Return a grounded answer",
+      "summary": "The caller reaches orchestration, retrieval, and the selected model, then receives an acceptable response.",
+      "description": "Separate platform availability from throttling, content filtering, authorization, grounding freshness, and answer quality.",
+      "sourceClass": "user",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 75,
+      "tags": [
+        "ai",
+        "grounding"
+      ]
+    },
+    {
+      "id": "C_STREAM",
+      "kind": "component",
+      "resourceTypes": ["Microsoft.EventHub/namespaces", "Microsoft.DataFactory/factories"],
+      "title": "Ingestion path",
+      "summary": "Consumes source events and advances a freshness contract for one destination.",
+      "description": "Resource uptime is insufficient when a job, consumer group, or sink stalls independently.",
+      "sourceClass": "research",
+      "resolution": "proposed",
+      "confidence": "inferred",
+      "priority": 80,
+      "tags": [
+        "ingestion",
+        "stream"
+      ]
+    },
+    {
+      "id": "C_JOB",
+      "kind": "component",
+      "resourceTypes": ["Microsoft.Batch/batchAccounts", "Microsoft.DataFactory/factories", "Microsoft.Web/sites/functions", "Microsoft.App/containerApps"],
+      "title": "Finite-work execution",
+      "summary": "Runs on demand or schedule and stops after producing its required output.",
+      "description": "A stopped executor is not a failure until the selected schedule or deadline says work should be active.",
+      "sourceClass": "research",
+      "resolution": "proposed",
+      "confidence": "inferred",
+      "priority": 75,
+      "tags": [
+        "batch",
+        "job"
+      ]
+    },
+    {
+      "id": "C_AI_CALLER",
+      "kind": "component",
+      "resourceTypes": ["Microsoft.Web/sites", "Microsoft.App/containerApps"],
+      "title": "AI application caller",
+      "summary": "Starts the selected model interaction and receives the caller-visible result.",
+      "description": "The caller's role stays separate from the model endpoint so transport, model, and grounding evidence do not collapse.",
+      "sourceClass": "research",
+      "resolution": "proposed",
+      "confidence": "inferred",
+      "priority": 76,
+      "tags": [
+        "ai",
+        "caller"
+      ]
+    },
+    {
+      "id": "C_AI_RETRIEVAL",
+      "kind": "component",
+      "resourceTypes": ["Microsoft.Search/searchServices", "Microsoft.Storage/storageAccounts", "Microsoft.Sql/servers/databases"],
+      "title": "Grounding and retrieval",
+      "summary": "Supplies current documents or state to the model interaction.",
+      "description": "A healthy search endpoint can still answer from stale or wrong data; indexer success and query success are different evidence.",
+      "sourceClass": "research",
+      "resolution": "proposed",
+      "confidence": "inferred",
+      "priority": 74,
+      "tags": [
+        "ai",
+        "retrieval"
+      ]
+    },
+    {
+      "id": "C_AI_MODEL",
+      "kind": "component",
+      "resourceTypes": ["Microsoft.CognitiveServices/accounts"],
+      "title": "Model interaction",
+      "summary": "Calls the selected model and classifies service, throttle, authorization, and content-filter outcomes.",
+      "description": "HTTP success does not prove the answer is correct or grounded.",
+      "sourceClass": "research",
+      "resolution": "proposed",
+      "confidence": "inferred",
+      "priority": 74,
+      "tags": [
+        "ai",
+        "model"
+      ]
+    },
+    {
+      "id": "C_OBSERVABILITY",
+      "kind": "component",
+      "resourceTypes": ["Microsoft.Insights/components"],
+      "title": "Workload telemetry",
+      "summary": "Supplies request, dependency, availability, and data-plane evidence for the selected flow.",
+      "description": "Reader-visible configuration does not prove that the app emits useful data or that the workspace is queryable for the selected model identity.",
+      "sourceClass": "reader",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 86,
+      "tags": [
+        "observability",
+        "telemetry"
+      ]
+    },
+    {
+      "id": "R_STREAM",
+      "kind": "resource",
+      "title": "Ingestion and pipeline resources",
+      "summary": "An Event Hubs, Data Factory, or sink resource suggested by inventory.",
+      "description": "The exact consumer group, pipeline, trigger, and destination remain separate Reader or user-owned facts.",
+      "sourceClass": "inventory",
+      "resolution": "proposed",
+      "confidence": "proposed",
+      "priority": 68,
+      "tags": [
+        "ingestion",
+        "azure resource"
+      ],
+      "resourceTypes": [
+        "Microsoft.EventHub/namespaces",
+        "Microsoft.DataFactory/factories",
+        "Microsoft.Storage/storageAccounts"
+      ]
+    },
+    {
+      "id": "R_BATCH",
+      "kind": "resource",
+      "title": "Finite-work resources",
+      "summary": "Batch, Data Factory, Functions, Container Apps job, or storage resources from inventory.",
+      "description": "A resource type can suggest a finite workload, but not its trigger, deadline, or output.",
+      "sourceClass": "inventory",
+      "resolution": "proposed",
+      "confidence": "proposed",
+      "priority": 66,
+      "tags": [
+        "batch",
+        "azure resource"
+      ],
+      "resourceTypes": [
+        "Microsoft.Batch/batchAccounts",
+        "Microsoft.DataFactory/factories",
+        "Microsoft.Web/sites/functions",
+        "Microsoft.App/containerApps",
+        "Microsoft.Storage/storageAccounts"
+      ]
+    },
+    {
+      "id": "R_AI",
+      "kind": "resource",
+      "title": "Managed AI resources",
+      "summary": "AI, search, and state resources selected from inventory.",
+      "description": "Co-location does not prove the app, model, search index, and state store form one answer flow.",
+      "sourceClass": "inventory",
+      "resolution": "proposed",
+      "confidence": "proposed",
+      "priority": 65,
+      "tags": [
+        "ai",
+        "azure resource"
+      ],
+      "resourceTypes": [
+        "Microsoft.CognitiveServices/accounts",
+        "Microsoft.Search/searchServices",
+        "Microsoft.Storage/storageAccounts"
+      ]
+    },
+    {
+      "id": "R_OBSERVABILITY",
+      "kind": "resource",
+      "title": "Application Insights component",
+      "summary": "An Application Insights resource that may hold request, dependency, and availability evidence.",
+      "description": "The component exists independently of the question of whether this workload emits data into it during the selected window.",
+      "sourceClass": "inventory",
+      "resolution": "proposed",
+      "confidence": "proposed",
+      "priority": 70,
+      "tags": [
+        "observability",
+        "azure resource"
+      ],
+      "resourceTypes": [
+        "Microsoft.Insights/components"
+      ],
+      "evidence": [
+        {
+          "label": "Sample inventory: appi-11cd"
+        }
+      ]
+    },
+    {
+      "id": "E_RESOURCE_INVENTORY",
+      "kind": "evidence",
+      "title": "Resource inventory and configuration",
+      "summary": "Reader-visible IDs, types, locations, tags, SKU, and configured links inside the selected scope.",
+      "description": "Resource Graph is eventually consistent and can hide inaccessible scope. Record query time and scope; confirm missing properties with a direct read before inferring absence.",
+      "sourceClass": "reader",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 96,
+      "tags": [
+        "reader",
+        "inventory",
+        "scope"
+      ],
+      "evidenceState": "unknown"
+    },
+    {
+      "id": "E_DIAGNOSTIC_SETTINGS",
+      "kind": "evidence",
+      "title": "Diagnostic destinations",
+      "summary": "Reader can list per-resource diagnostic categories and destinations.",
+      "description": "A setting proves routing is configured, not that data arrives or that the caller can read the destination. Use observed, absent, denied, unsupported, or unknown distinctly.",
+      "sourceClass": "reader",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 86,
+      "tags": [
+        "reader",
+        "diagnostics",
+        "logs"
+      ],
+      "evidenceState": "unknown"
+    },
+    {
+      "id": "E_RESOURCE_HEALTH",
+      "kind": "evidence",
+      "title": "Resource Health result",
+      "summary": "Read platform availability, reason, category, and reported time where the resource type is supported.",
+      "description": "Available is not an application success. Unknown, absent, unsupported, and denied are separate outcomes and must not be silently promoted to Unhealthy.",
+      "sourceClass": "reader",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 90,
+      "tags": [
+        "reader",
+        "resource health",
+        "unknown"
+      ],
+      "evidenceState": "unknown"
+    },
+    {
+      "id": "E_ACTIVITY_LOG",
+      "kind": "evidence",
+      "title": "Activity and provenance",
+      "summary": "Read control-plane operations, caller, correlation, and timestamps inside the retained window.",
+      "description": "Activity Log is provenance for configuration changes, not data-plane health or an ownership system. A caller identity is an actor, not necessarily the accountable owner.",
+      "sourceClass": "reader",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 82,
+      "tags": [
+        "reader",
+        "provenance",
+        "activity"
+      ],
+      "evidenceState": "unknown"
+    },
+    {
+      "id": "E_WORKSPACE_QUERY",
+      "kind": "evidence",
+      "title": "Workspace or telemetry read",
+      "summary": "Probe request, dependency, availability, resource-log, or custom-query tables through the available workspace identity.",
+      "description": "Configuration and Reader access do not prove the model identity can execute the exact query. Record observed, no_data, denied, unsupported, or not_run separately.",
+      "sourceClass": "reader",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 92,
+      "tags": [
+        "reader",
+        "telemetry",
+        "access"
+      ],
+      "evidenceState": "unknown"
+    },
+    {
+      "id": "E_SIGNAL_VERIFICATION",
+      "kind": "evidence",
+      "title": "24-hour signal sample",
+      "summary": "Verify that the exact metric or query returns numeric data over the chosen grain and dimensions.",
+      "description": "Store unit, newest point, sample count, query window, and verification status. A definition only proves the metric is offered; it does not prove an idle resource has data.",
+      "sourceClass": "reader",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 94,
+      "tags": [
+        "measurement",
+        "signal",
+        "verification"
+      ],
+      "evidenceState": "unknown"
+    },
+    {
+      "id": "SG_RESOURCE_HEALTH",
+      "kind": "signal",
+      "title": "Resource Health availability",
+      "summary": "Use the free platform availability signal only for supported resource types.",
+      "description": "Treat Resource Health Unknown as missing platform information, not as proof of customer impact. Pair it with workload evidence because Available does not prove the data plane works.",
+      "sourceClass": "reader",
+      "resolution": "available",
+      "confidence": "proposed",
+      "priority": 95,
+      "tags": [
+        "resource health",
+        "availability"
+      ]
+    },
+    {
+      "id": "SG_ZERO_SAFE_FAILURES",
+      "kind": "signal",
+      "title": "Zero-safe failure count",
+      "summary": "Return numeric zero during quiet periods when a named failure class has no matching events.",
+      "description": "A scalar KQL count can avoid Unknown during idle periods, but zero traffic remains ambiguous. Pair it with a liveness or synthetic signal for critical flows.",
+      "sourceClass": "reader",
+      "resolution": "available",
+      "confidence": "proposed",
+      "priority": 94,
+      "tags": [
+        "failure",
+        "zero-safe",
+        "quiet"
+      ]
+    },
+    {
+      "id": "SG_QUIET_LIVENESS",
+      "kind": "signal",
+      "title": "Quiet-period liveness",
+      "summary": "Keep a synthetic probe or regular platform heartbeat on the entity so quiet traffic is not mistaken for proof of service health.",
+      "description": "Use only a signal that is expected to emit when idle. Activity-based latency, ratios, and filtered errors may remain Unknown without traffic.",
+      "sourceClass": "reader",
+      "resolution": "available",
+      "confidence": "proposed",
+      "priority": 93,
+      "tags": [
+        "quiet",
+        "liveness",
+        "synthetic"
+      ]
+    },
+    {
+      "id": "SG_QUEUE_COMPLETION",
+      "kind": "signal",
+      "title": "Queued-work completion",
+      "summary": "Count failed or completed downstream work separately from API acceptance and queue ingress.",
+      "description": "A healthy intake can coexist with a stalled consumer. Queue age, dead letters, and output completion answer different questions.",
+      "sourceClass": "reader",
+      "resolution": "available",
+      "confidence": "proposed",
+      "priority": 89,
+      "tags": [
+        "queue",
+        "completion",
+        "worker"
+      ]
+    },
+    {
+      "id": "SG_DATA_FRESHNESS",
+      "kind": "signal",
+      "title": "Destination freshness",
+      "summary": "Measure the newest usable data or accepted event age at the selected consumer completion point.",
+      "description": "Pipeline status, capture status, and hot-store freshness are separate clocks. Choose the clock named by the consumer promise.",
+      "sourceClass": "reader",
+      "resolution": "available",
+      "confidence": "proposed",
+      "priority": 88,
+      "tags": [
+        "ingestion",
+        "freshness",
+        "lag"
+      ]
+    },
+    {
+      "id": "SG_BATCH_OUTPUT",
+      "kind": "signal",
+      "title": "Batch completion and output",
+      "summary": "Combine the latest required-run result with proof that the expected output exists and is usable.",
+      "description": "Exit code zero, all tasks successful, and downstream output present can be different decisions. Zero active work is valid between schedules.",
+      "sourceClass": "reader",
+      "resolution": "available",
+      "confidence": "proposed",
+      "priority": 86,
+      "tags": [
+        "batch",
+        "output",
+        "schedule"
+      ]
+    },
+    {
+      "id": "SG_AI_ERRORS",
+      "kind": "signal",
+      "title": "Classified AI call outcomes",
+      "summary": "Separate successful calls, throttling, service faults, authorization failures, and accepted content-filter outcomes.",
+      "description": "Do not merge every non-200 response into model downtime. Threshold each outcome according to the selected caller contract.",
+      "sourceClass": "reader",
+      "resolution": "available",
+      "confidence": "proposed",
+      "priority": 87,
+      "tags": [
+        "ai",
+        "throttle",
+        "errors"
+      ]
+    },
+    {
+      "id": "SG_RETRIEVAL_FRESHNESS",
+      "kind": "signal",
+      "title": "Grounding freshness",
+      "summary": "Measure index update or source freshness independently of search and model availability.",
+      "description": "A model can answer from stale or absent grounding data while both the model endpoint and search service stay Available.",
+      "sourceClass": "reader",
+      "resolution": "available",
+      "confidence": "proposed",
+      "priority": 84,
+      "tags": [
+        "ai",
+        "retrieval",
+        "freshness"
+      ]
+    },
+    {
+      "id": "D_SIGNAL_POLICY",
+      "kind": "decision",
+      "title": "Quiet and Unknown policy",
+      "summary": "Choose what inactivity, stale evaluation, missing samples, and denied reads mean for the selected outcome.",
+      "description": "WorstOf does not turn Unknown into Degraded. Missing telemetry should escalate only through an explicit heartbeat, threshold strategy, or separately actionable policy.",
+      "sourceClass": "user",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 91,
+      "tags": [
+        "signals",
+        "unknown",
+        "quiet"
+      ]
+    },
+    {
+      "id": "Q_ALERT_PLACEMENT",
+      "kind": "question",
+      "title": "Choose the alerting entity",
+      "summary": "Place the alert at the root, flow, or component that has an accountable owner and reachable state.",
+      "description": "A child Limited-impact failure can make a root only Degraded. Placement must follow expected state transitions rather than dashboard hierarchy.",
+      "sourceClass": "user",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 98,
+      "tags": [
+        "alerts",
+        "placement",
+        "rollup"
+      ],
+      "question": {
+        "id": "Q_ALERT_PLACEMENT",
+        "gap_refs": [
+          "G_ALERT_PLACEMENT"
+        ],
+        "question": "Which entity should own the actionable workload alert?",
+        "rationale": "The selected entity must reach the desired alerting state and have a response owner.",
+        "widget": {
+          "type": "single_select",
+          "options": [
+            {
+              "value": "root",
+              "label": "Root outcome"
+            },
+            {
+              "value": "flow",
+              "label": "Critical flow"
+            },
+            {
+              "value": "component",
+              "label": "Owning component"
+            }
+          ],
+          "proposed": "flow"
+        }
+      },
+      "decisionKey": "workload.alertPlacement",
+      "dependsOn": ["Q_CRITICAL_ROUTE", "Q_DEPENDENCY_TOPOLOGY", "Q_IMPACT"],
+      "resolutionChannel": "user",
+      "answerState": "unanswered",
+      "proposalMode": "prefill",
+      "priorityFactors": {
+        "decisionImpact": 5,
+        "downstreamGain": 5,
+        "uncertainty": 4,
+        "answerBurden": 2
+      }
+    },
+    {
+      "id": "Q_IDLE_BEHAVIOR",
+      "kind": "question",
+      "title": "Define healthy idle behavior",
+      "summary": "Decide whether no activity is healthy, expected Unknown, or evidence of a problem.",
+      "description": "Scale-to-zero compute, passive regions, and scheduled work can be healthy without requests.",
+      "sourceClass": "user",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 90,
+      "tags": [
+        "quiet",
+        "idle",
+        "unknown"
+      ],
+      "question": {
+        "id": "Q_IDLE_BEHAVIOR",
+        "gap_refs": [
+          "G_IDLE_BEHAVIOR"
+        ],
+        "question": "Can this workload be healthy when no work is occurring?",
+        "rationale": "Determines whether quiet telemetry needs a synthetic or regular liveness signal.",
+        "widget": {
+          "type": "boolean",
+          "proposed": true
+        }
+      },
+      "decisionKey": "workload.idleSemantics",
+      "dependsOn": [
+        "Q_CRITICAL_ROUTE"
+      ],
+      "resolutionChannel": "user",
+      "answerState": "unanswered",
+      "proposalMode": "prefill",
+      "priorityFactors": {
+        "decisionImpact": 5,
+        "downstreamGain": 4,
+        "uncertainty": 5,
+        "answerBurden": 1
+      }
+    },
+    {
+      "id": "Q_MISSING_EVIDENCE",
+      "kind": "question",
+      "title": "Choose missing-evidence behavior",
+      "summary": "Decide whether empty, stale, or denied observations remain visible, degrade the flow, or trigger a separate monitor.",
+      "description": "WorstOf plus ignoreUnknown false does not make Unknown degrade a parent.",
+      "sourceClass": "user",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 92,
+      "tags": [
+        "unknown",
+        "telemetry",
+        "rollup"
+      ],
+      "question": {
+        "id": "Q_MISSING_EVIDENCE",
+        "gap_refs": [
+          "G_MISSING_EVIDENCE"
+        ],
+        "question": "What should missing or stale telemetry do to this outcome?",
+        "rationale": "Missing evidence is a policy choice; it is not automatically Unhealthy.",
+        "widget": {
+          "type": "single_select",
+          "options": [
+            {
+              "value": "visible",
+              "label": "Stay visible as Unknown"
+            },
+            {
+              "value": "degrade",
+              "label": "Degrade through an explicit policy"
+            },
+            {
+              "value": "alert",
+              "label": "Trigger a separate evaluation or alert"
+            }
+          ],
+          "proposed": "visible"
+        }
+      },
+      "decisionKey": "workload.missingEvidencePolicy",
+      "dependsOn": [
+        "Q_IDLE_BEHAVIOR"
+      ],
+      "resolutionChannel": "user",
+      "answerState": "unanswered",
+      "proposalMode": "prefill",
+      "priorityFactors": {
+        "decisionImpact": 5,
+        "downstreamGain": 4,
+        "uncertainty": 5,
+        "answerBurden": 2
+      }
+    },
+    {
+      "id": "Q_CACHE_ROLE",
+      "kind": "question",
+      "resourceTypes": ["Microsoft.Cache/redis"],
+      "title": "Name the cache role",
+      "summary": "Separate a derived cache, session store, queue-like buffer, or system of record.",
+      "description": "An outage in a derived cache need not stop a flow, while lost session state or an authoritative store can be critical.",
+      "sourceClass": "user",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 87,
+      "tags": [
+        "cache",
+        "dependency",
+        "impact"
+      ],
+      "question": {
+        "id": "Q_CACHE_ROLE",
+        "gap_refs": [
+          "G_CACHE_ROLE"
+        ],
+        "question": "What role does the selected cache play in this flow?",
+        "rationale": "Sets whether cache failure is required, recoverable, or irrelevant.",
+        "widget": {
+          "type": "single_select",
+          "options": [
+            {
+              "value": "derived",
+              "label": "Derived cache"
+            },
+            {
+              "value": "session",
+              "label": "Session state"
+            },
+            {
+              "value": "buffer",
+              "label": "Queue-like buffer"
+            },
+            {
+              "value": "record",
+              "label": "System of record"
+            },
+            {
+              "value": "unused",
+              "label": "Not used by this flow"
+            }
+          ],
+          "proposed": "derived"
+        }
+      },
+      "decisionKey": "request.cacheRole",
+      "dependsOn": [
+        "Q_CRITICAL_ROUTE"
+      ],
+      "resolutionChannel": "user",
+      "answerState": "unanswered",
+      "proposalMode": "prefill",
+      "priorityFactors": {
+        "decisionImpact": 5,
+        "downstreamGain": 4,
+        "uncertainty": 4,
+        "answerBurden": 1
+      }
+    },
+    {
+      "id": "Q_AUTHORITATIVE_STORE",
+      "kind": "question",
+      "resourceTypes": ["Microsoft.Cache/redis"],
+      "title": "Select the authoritative store",
+      "summary": "Name the store that proves a write or state transition completed for this flow.",
+      "description": "A nearby database, cache, private endpoint, or connection string is not proof that it is the selected flow dependency.",
+      "sourceClass": "user",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 93,
+      "tags": [
+        "database",
+        "state",
+        "resource"
+      ],
+      "question": {
+        "id": "Q_AUTHORITATIVE_STORE",
+        "gap_refs": [
+          "G_AUTHORITATIVE_STORE"
+        ],
+        "question": "Which resource is authoritative for this request path?",
+        "rationale": "Separates the flow state dependency from optional caches and nearby resources.",
+        "widget": {
+          "type": "select_resource",
+          "resource_types": [
+            "Microsoft.Sql/servers/databases",
+            "Microsoft.Cache/redis",
+            "Microsoft.Storage/storageAccounts"
+          ]
+        }
+      },
+      "decisionKey": "request.authoritativeStore",
+      "dependsOn": [
+        "Q_CACHE_ROLE"
+      ],
+      "resolutionChannel": "user",
+      "answerState": "unanswered",
+      "proposalMode": "none",
+      "priorityFactors": {
+        "decisionImpact": 5,
+        "downstreamGain": 5,
+        "uncertainty": 4,
+        "answerBurden": 2
+      }
+    },
+    {
+      "id": "Q_SIGNAL_WINDOW",
+      "kind": "question",
+      "title": "Assume an evaluation window",
+      "summary": "Use a visible technical starting point for platform metrics until source latency or live samples justify another value.",
+      "description": "Safe technical defaults are assumptions, not user questions. Critical flow policy can still replace them later.",
+      "sourceClass": "assumption",
+      "resolution": "proposed",
+      "confidence": "proposed",
+      "priority": 50,
+      "tags": [
+        "signal",
+        "window",
+        "assumption"
+      ],
+      "question": {
+        "id": "Q_SIGNAL_WINDOW",
+        "gap_refs": [
+          "G_SIGNAL_WINDOW"
+        ],
+        "question": "Should the prototype use a five-minute platform metric window and refresh interval?",
+        "rationale": "Assumption: PT5M is a reversible starting point for regular platform metrics. Resource logs and synthetic probes require longer windows.",
+        "widget": {
+          "type": "single_select",
+          "options": [
+            {
+              "value": "PT5M",
+              "label": "Five minutes"
+            },
+            {
+              "value": "PT15M",
+              "label": "Fifteen minutes"
+            }
+          ],
+          "proposed": "PT5M"
+        }
+      },
+      "decisionKey": "platform.metricWindow",
+      "dependsOn": [],
+      "resolutionChannel": "assumption",
+      "answerState": "unanswered",
+      "proposalMode": "assumption",
+      "priorityFactors": {
+        "decisionImpact": 2,
+        "downstreamGain": 2,
+        "uncertainty": 1,
+        "answerBurden": 1
+      }
+    },
+    {
+      "id": "Q_QUEUE_OUTCOME",
+      "kind": "question",
+      "title": "Define queue completion",
+      "summary": "Decide whether the caller is done at acceptance, enqueue, or downstream completion.",
+      "description": "A successful HTTP response does not prove that a worker wrote the promised result.",
+      "sourceClass": "user",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 96,
+      "tags": [
+        "queue",
+        "completion",
+        "api"
+      ],
+      "question": {
+        "id": "Q_QUEUE_OUTCOME",
+        "gap_refs": [
+          "G_QUEUE_OUTCOME"
+        ],
+        "question": "When is the queued operation complete for its caller?",
+        "rationale": "Separates intake success from business completion and chooses the flow signals.",
+        "widget": {
+          "type": "single_select",
+          "options": [
+            {
+              "value": "accepted",
+              "label": "Request accepted"
+            },
+            {
+              "value": "enqueued",
+              "label": "Message enqueued"
+            },
+            {
+              "value": "completed",
+              "label": "Downstream work completed"
+            },
+            {
+              "value": "visible",
+              "label": "Result visible to the caller"
+            }
+          ],
+          "proposed": "completed"
+        }
+      },
+      "decisionKey": "async.completionPoint",
+      "dependsOn": [],
+      "resolutionChannel": "user",
+      "answerState": "unanswered",
+      "proposalMode": "prefill",
+      "priorityFactors": {
+        "decisionImpact": 5,
+        "downstreamGain": 5,
+        "uncertainty": 5,
+        "answerBurden": 2
+      }
+    },
+    {
+      "id": "Q_QUEUE_DEADLETTER",
+      "kind": "question",
+      "title": "Classify dead letters",
+      "summary": "Decide whether dead-lettered messages are failed business work or an expected rejection path.",
+      "description": "A quiet active queue can coexist with a growing dead-letter queue and a failed user outcome.",
+      "sourceClass": "user",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 89,
+      "tags": [
+        "queue",
+        "dead letter",
+        "policy"
+      ],
+      "question": {
+        "id": "Q_QUEUE_DEADLETTER",
+        "gap_refs": [
+          "G_QUEUE_DEADLETTER"
+        ],
+        "question": "Does a dead-lettered message represent a failed operation for this flow?",
+        "rationale": "Controls the dead-letter signal and its impact on the selected outcome.",
+        "widget": {
+          "type": "boolean",
+          "proposed": true
+        }
+      },
+      "decisionKey": "async.deadLetterMeaning",
+      "dependsOn": [
+        "Q_QUEUE_OUTCOME"
+      ],
+      "resolutionChannel": "user",
+      "answerState": "unanswered",
+      "proposalMode": "prefill",
+      "priorityFactors": {
+        "decisionImpact": 4,
+        "downstreamGain": 4,
+        "uncertainty": 4,
+        "answerBurden": 1
+      }
+    },
+    {
+      "id": "Q_INGESTION_POINT",
+      "kind": "question",
+      "title": "Choose the freshness result",
+      "summary": "Name where new data must be usable by its consumer.",
+      "description": "The consumer's completion point is independent of the transport or storage pattern.",
+      "sourceClass": "user",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 96,
+      "tags": [
+        "ingestion",
+        "freshness",
+        "endpoint"
+      ],
+      "question": {
+        "id": "Q_INGESTION_POINT",
+        "gap_refs": [
+          "G_INGESTION_POINT"
+        ],
+        "question": "Where must new data be usable for the consumer?",
+        "rationale": "Names the completion point that freshness, lag, and failure signals must measure.",
+        "widget": { "type": "text" }
+      },
+      "decisionKey": "ingestion.completionPoint",
+      "dependsOn": [],
+      "resolutionChannel": "user",
+      "answerState": "unanswered",
+      "proposalMode": "none",
+      "priorityFactors": {
+        "decisionImpact": 5,
+        "downstreamGain": 5,
+        "uncertainty": 5,
+        "answerBurden": 2
+      }
+    },
+    {
+      "id": "Q_INGESTION_LAG",
+      "kind": "question",
+      "title": "Set acceptable ingestion lag",
+      "summary": "Turn source age and destination visibility into a workload freshness promise.",
+      "description": "Capture interval, stream watermark, and batch report window are different clocks.",
+      "sourceClass": "user",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 89,
+      "tags": [
+        "ingestion",
+        "freshness",
+        "threshold"
+      ],
+      "question": {
+        "id": "Q_INGESTION_LAG",
+        "gap_refs": [
+          "G_INGESTION_LAG"
+        ],
+        "question": "How many minutes behind the source is unacceptable for this destination?",
+        "rationale": "Sets the freshness threshold after the completion point is named.",
+        "widget": {
+          "type": "number",
+          "unit": "min",
+          "min": 1,
+          "max": 1440,
+          "proposed": 15
+        }
+      },
+      "decisionKey": "ingestion.maximumLag",
+      "dependsOn": [
+        "Q_INGESTION_POINT"
+      ],
+      "resolutionChannel": "user",
+      "answerState": "unanswered",
+      "proposalMode": "prefill",
+      "priorityFactors": {
+        "decisionImpact": 5,
+        "downstreamGain": 4,
+        "uncertainty": 4,
+        "answerBurden": 1
+      }
+    },
+    {
+      "id": "Q_BATCH_DEADLINE",
+      "kind": "question",
+      "title": "Set the batch deadline",
+      "summary": "Name when the required run should finish, including its recurrence.",
+      "description": "No active worker and a scaled-to-zero pool can be healthy between schedules.",
+      "sourceClass": "user",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 95,
+      "tags": [
+        "batch",
+        "deadline",
+        "schedule"
+      ],
+      "question": {
+        "id": "Q_BATCH_DEADLINE",
+        "gap_refs": [
+          "G_BATCH_DEADLINE"
+        ],
+        "question": "When must each required batch run finish?",
+        "rationale": "A deadline is required to interpret idle execution and late output as health.",
+        "widget": {
+          "type": "text"
+        }
+      },
+      "decisionKey": "batch.deadline",
+      "dependsOn": [],
+      "resolutionChannel": "user",
+      "answerState": "unanswered",
+      "proposalMode": "none",
+      "priorityFactors": {
+        "decisionImpact": 5,
+        "downstreamGain": 5,
+        "uncertainty": 5,
+        "answerBurden": 2
+      }
+    },
+    {
+      "id": "Q_BATCH_SUCCESS",
+      "kind": "question",
+      "title": "Define batch success",
+      "summary": "Choose whether process exit, all tasks, or readable downstream output proves completion.",
+      "description": "A task can exit successfully without producing the business output.",
+      "sourceClass": "user",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 93,
+      "tags": [
+        "batch",
+        "output",
+        "success"
+      ],
+      "question": {
+        "id": "Q_BATCH_SUCCESS",
+        "gap_refs": [
+          "G_BATCH_SUCCESS"
+        ],
+        "question": "What proves the batch run completed correctly?",
+        "rationale": "Selects the outcome signal beyond executor or storage availability.",
+        "widget": {
+          "type": "single_select",
+          "options": [
+            {
+              "value": "exit",
+              "label": "Execution exited successfully"
+            },
+            {
+              "value": "tasks",
+              "label": "All required tasks succeeded"
+            },
+            {
+              "value": "output",
+              "label": "Expected output exists and is usable"
+            }
+          ],
+          "proposed": "output"
+        }
+      },
+      "decisionKey": "batch.successProof",
+      "dependsOn": [],
+      "resolutionChannel": "user",
+      "answerState": "unanswered",
+      "proposalMode": "prefill",
+      "priorityFactors": {
+        "decisionImpact": 5,
+        "downstreamGain": 4,
+        "uncertainty": 4,
+        "answerBurden": 2
+      }
+    },
+    {
+      "id": "Q_BATCH_IDLE",
+      "kind": "question",
+      "title": "Classify idle executors",
+      "summary": "Confirm that no active work between schedules is healthy rather than an outage.",
+      "description": "Finite Container Apps jobs and Batch pools can be stopped or scaled to zero by design.",
+      "sourceClass": "user",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 84,
+      "tags": [
+        "batch",
+        "idle",
+        "schedule"
+      ],
+      "question": {
+        "id": "Q_BATCH_IDLE",
+        "gap_refs": [
+          "G_BATCH_IDLE"
+        ],
+        "question": "Is an executor with zero active work healthy between required runs?",
+        "rationale": "Prevents a normal finite-work lifecycle from being modeled as continuous compute health.",
+        "widget": {
+          "type": "boolean",
+          "proposed": true
+        }
+      },
+      "decisionKey": "batch.idleSemantics",
+      "dependsOn": [
+        "Q_BATCH_DEADLINE"
+      ],
+      "resolutionChannel": "user",
+      "answerState": "unanswered",
+      "proposalMode": "prefill",
+      "priorityFactors": {
+        "decisionImpact": 4,
+        "downstreamGain": 3,
+        "uncertainty": 4,
+        "answerBurden": 1
+      }
+    },
+    {
+      "id": "Q_AI_OUTCOME",
+      "kind": "question",
+      "title": "Define the AI caller outcome",
+      "summary": "Choose chat, indexed data, batch embedding, or a direct model call as the primary outcome.",
+      "description": "A model deployment alone does not name the business flow or the caller.",
+      "sourceClass": "user",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 97,
+      "tags": [
+        "ai",
+        "outcome",
+        "scope"
+      ],
+      "question": {
+        "id": "Q_AI_OUTCOME",
+        "gap_refs": [
+          "G_AI_OUTCOME"
+        ],
+        "question": "What result should this AI workload deliver?",
+        "rationale": "Separates synchronous answers, index updates, batch embeddings, and direct model calls.",
+        "widget": {
+          "type": "single_select",
+          "options": [
+            {
+              "value": "chat",
+              "label": "Grounded chat answer"
+            },
+            {
+              "value": "index",
+              "label": "Indexed document is searchable"
+            },
+            {
+              "value": "batch",
+              "label": "Batch embedding or generation completes"
+            },
+            {
+              "value": "direct",
+              "label": "Direct model call succeeds"
+            }
+          ],
+          "proposed": "chat"
+        }
+      },
+      "decisionKey": "ai.callerOutcome",
+      "dependsOn": [],
+      "resolutionChannel": "user",
+      "answerState": "unanswered",
+      "proposalMode": "prefill",
+      "priorityFactors": {
+        "decisionImpact": 5,
+        "downstreamGain": 5,
+        "uncertainty": 5,
+        "answerBurden": 2
+      }
+    },
+    {
+      "id": "Q_AI_RETRIEVAL",
+      "kind": "question",
+      "title": "Name the grounding source",
+      "summary": "Choose the knowledge source that must support grounded answers.",
+      "description": "A healthy search endpoint can still serve stale or wrong data.",
+      "sourceClass": "user",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 91,
+      "tags": [
+        "ai",
+        "retrieval",
+        "freshness"
+      ],
+      "question": {
+        "id": "Q_AI_RETRIEVAL",
+        "gap_refs": [
+          "G_AI_RETRIEVAL"
+        ],
+        "question": "Which knowledge source must support the answer?",
+        "rationale": "Names the source independently of its freshness target.",
+        "widget": {
+          "type": "text"
+        }
+      },
+      "decisionKey": "ai.groundingSource",
+      "dependsOn": [],
+      "resolutionChannel": "user",
+      "answerState": "unanswered",
+      "proposalMode": "none",
+      "priorityFactors": {
+        "decisionImpact": 5,
+        "downstreamGain": 4,
+        "uncertainty": 5,
+        "answerBurden": 3
+      }
+    },
+    {
+      "id": "Q_AI_FRESHNESS",
+      "kind": "question",
+      "title": "Set grounding freshness",
+      "summary": "Set how old grounding data may be for an acceptable answer.",
+      "description": "Freshness is a separate promise from the identity of the knowledge source.",
+      "sourceClass": "user",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 88,
+      "tags": ["ai", "grounding", "freshness"],
+      "question": {
+        "id": "Q_AI_FRESHNESS",
+        "gap_refs": ["G_AI_FRESHNESS"],
+        "question": "How many minutes old may the grounding data be?",
+        "rationale": "Sets a freshness target after the knowledge source is named.",
+        "widget": { "type": "number", "unit": "min", "min": 0 }
+      },
+      "decisionKey": "ai.groundingFreshness",
+      "dependsOn": ["Q_AI_RETRIEVAL"],
+      "resolutionChannel": "user",
+      "answerState": "unanswered",
+      "proposalMode": "none",
+      "priorityFactors": { "decisionImpact": 4, "downstreamGain": 4, "uncertainty": 4, "answerBurden": 1 }
+    },
+    {
+      "id": "Q_AI_FILTER",
+      "kind": "question",
+      "title": "Classify content-filter blocks",
+      "summary": "Decide when a policy block is expected refusal, failed request, or an incident.",
+      "description": "Content-filter responses are not equivalent to a model service outage.",
+      "sourceClass": "user",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 86,
+      "tags": [
+        "ai",
+        "content filter",
+        "policy"
+      ],
+      "question": {
+        "id": "Q_AI_FILTER",
+        "gap_refs": [
+          "G_AI_FILTER"
+        ],
+        "question": "Should accepted content-filter refusals count as healthy, degraded, or failed?",
+        "rationale": "Prevents filtering from being mixed with model service or transport failure.",
+        "widget": {
+          "type": "single_select",
+          "options": [
+            {
+              "value": "healthy",
+              "label": "Healthy refusal"
+            },
+            {
+              "value": "degraded",
+              "label": "Degraded experience"
+            },
+            {
+              "value": "failed",
+              "label": "Failed caller outcome"
+            }
+          ],
+          "proposed": "healthy"
+        }
+      },
+      "decisionKey": "ai.contentFilterPolicy",
+      "dependsOn": [
+        "Q_AI_OUTCOME"
+      ],
+      "resolutionChannel": "user",
+      "answerState": "unanswered",
+      "proposalMode": "prefill",
+      "priorityFactors": {
+        "decisionImpact": 4,
+        "downstreamGain": 3,
+        "uncertainty": 4,
+        "answerBurden": 1
+      }
+    },
+    {
+      "id": "Q_AI_THROTTLE",
+      "kind": "question",
+      "title": "Set AI throttle tolerance",
+      "summary": "Choose when retryable 429 responses make the caller outcome unacceptable.",
+      "description": "A single throttled call may be normal, while sustained or repeated 429s can miss the user promise.",
+      "sourceClass": "user",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 84,
+      "tags": [
+        "ai",
+        "throttle",
+        "threshold"
+      ],
+      "question": {
+        "id": "Q_AI_THROTTLE",
+        "gap_refs": [
+          "G_AI_THROTTLE"
+        ],
+        "question": "What sustained throttling rate or retry delay is unacceptable for this AI flow?",
+        "rationale": "Converts model quota and 429 behavior into a caller-owned threshold.",
+        "widget": {
+          "type": "number",
+          "unit": "%",
+          "min": 0,
+          "max": 100,
+          "proposed": 5
+        }
+      },
+      "decisionKey": "ai.throttleLimit",
+      "dependsOn": [
+        "Q_AI_OUTCOME"
+      ],
+      "resolutionChannel": "user",
+      "answerState": "unanswered",
+      "proposalMode": "prefill",
+      "priorityFactors": {
+        "decisionImpact": 4,
+        "downstreamGain": 3,
+        "uncertainty": 4,
+        "answerBurden": 1
+      }
+    },
+    {
+      "id": "Q_EXISTING_RULE",
+      "kind": "question",
+      "title": "Reuse overlapping alerts",
+      "summary": "After inventory, retain, migrate, correlate, or suppress an existing rule with equivalent coverage.",
+      "description": "Do not suppress an existing rule until the new entity-state alert has equivalent scope, state, severity, and action routing.",
+      "sourceClass": "user",
+      "resolution": "open",
+      "confidence": "proposed",
+      "priority": 78,
+      "tags": [
+        "alerts",
+        "existing rule",
+        "migration"
+      ],
+      "question": {
+        "id": "Q_EXISTING_RULE",
+        "gap_refs": [
+          "G_EXISTING_RULE"
+        ],
+        "question": "What should happen to an overlapping existing alert rule?",
+        "rationale": "Reader evidence can find the rule; operating policy decides whether to keep, replace, correlate, or suppress it.",
+        "widget": {
+          "type": "single_select",
+          "options": [
+            {
+              "value": "retain",
+              "label": "Retain both"
+            },
+            {
+              "value": "migrate",
+              "label": "Migrate to the health-model alert"
+            },
+            {
+              "value": "correlate",
+              "label": "Correlate the two rules"
+            },
+            {
+              "value": "suppress",
+              "label": "Suppress after equivalent coverage is verified"
+            }
+          ],
+          "proposed": "correlate"
+        }
+      },
+      "decisionKey": "workload.existingAlertDisposition",
+      "dependsOn": [
+        "E_ALERT_INVENTORY",
+        "Q_ALERT_PLACEMENT",
+        "Q_ALERT_STATES"
+      ],
+      "suppressedByAbsentEvidence": [
+        "E_ALERT_INVENTORY"
+      ],
+      "resolutionChannel": "user",
+      "answerState": "unanswered",
+      "proposalMode": "prefill",
+      "priorityFactors": {
+        "decisionImpact": 4,
+        "downstreamGain": 3,
+        "uncertainty": 4,
+        "answerBurden": 2
+      }
+    }
+  ],
+  "edges": [
+    { "id": "outcome-critical-result", "source": "O_WEBSITE_AVAILABLE", "target": "Q_CRITICAL_ROUTE", "relation": "answers" },
+    { "id": "outcome-alert-policy", "source": "O_WEBSITE_AVAILABLE", "target": "D_ALERT_POLICY", "relation": "requires" },
+    { "id": "outcome-signal-policy", "source": "O_WEBSITE_AVAILABLE", "target": "D_SIGNAL_POLICY", "relation": "requires" },
+    { "id": "outcome-rollup", "source": "O_WEBSITE_AVAILABLE", "target": "D_ROLLUP", "relation": "requires" },
+    { "id": "rollup-topology", "source": "D_ROLLUP", "target": "Q_DEPENDENCY_TOPOLOGY", "relation": "answers" },
+    { "id": "continuity-result", "source": "O_REGIONAL_CONTINUITY", "target": "Q_CONTINUITY_RESULT", "relation": "answers" },
+    { "id": "continuity-objective", "source": "O_REGIONAL_CONTINUITY", "target": "Q_HEALTH_OBJECTIVE", "relation": "answers" },
+    { "id": "checkout-result", "source": "O_COMPLETE_CHECKOUT", "target": "Q_CRITICAL_ROUTE", "relation": "answers" },
+    { "id": "work-result", "source": "O_FINISH_JOBS", "target": "Q_WORK_COMPLETION", "relation": "answers" },
+    { "id": "freshness-result", "source": "O_FRESH_DATA", "target": "Q_INGESTION_POINT", "relation": "answers" },
+    { "id": "batch-deadline-result", "source": "O_FINISH_BATCH", "target": "Q_BATCH_DEADLINE", "relation": "answers" },
+    { "id": "batch-success-result", "source": "O_FINISH_BATCH", "target": "Q_BATCH_SUCCESS", "relation": "answers" },
+    { "id": "ai-grounding-result", "source": "O_GROUNDED_AI", "target": "Q_AI_RETRIEVAL", "relation": "answers" },
+    { "id": "ai-grounding-freshness", "source": "Q_AI_RETRIEVAL", "target": "Q_AI_FRESHNESS", "relation": "details" },
+    { "id": "sql-resource-health", "source": "O_AZURE_SQL_AVAILABILITY", "target": "SG_RESOURCE_HEALTH", "relation": "measures" },
+    { "id": "sql-resource-question", "source": "O_AZURE_SQL_AVAILABILITY", "target": "Q_SQL_RESOURCE", "relation": "answers" },
+    { "id": "sql-visibility-question", "source": "Q_SQL_RESOURCE", "target": "Q_SQL_VISIBILITY", "relation": "details" },
+    {
+      "id": "o-website-scenario",
+      "source": "O_WEBSITE_AVAILABLE",
+      "target": "S_WEBSITE_AVAILABILITY",
+      "relation": "suggests",
+      "label": "possible pattern"
+    },
+    {
+      "id": "website-flow",
+      "source": "S_WEBSITE_AVAILABILITY",
+      "target": "F_PAGE_LOAD",
+      "relation": "requires",
+      "label": "tracks"
+    },
+    {
+      "id": "website-policy",
+      "source": "S_WEBSITE_AVAILABILITY",
+      "target": "D_ALERT_POLICY",
+      "relation": "requires",
+      "label": "alerts through"
+    },
+    {
+      "id": "page-edge",
+      "source": "F_PAGE_LOAD",
+      "target": "C_EDGE",
+      "relation": "requires"
+    },
+    {
+      "id": "page-web",
+      "source": "F_PAGE_LOAD",
+      "target": "C_WEB",
+      "relation": "requires"
+    },
+    {
+      "id": "page-data",
+      "source": "F_PAGE_LOAD",
+      "target": "C_DATA",
+      "relation": "requires"
+    },
+    {
+      "id": "edge-resource",
+      "source": "C_EDGE",
+      "target": "R_EDGE",
+      "relation": "requires"
+    },
+    {
+      "id": "web-resource",
+      "source": "C_WEB",
+      "target": "R_WEB",
+      "relation": "requires"
+    },
+    {
+      "id": "data-resource",
+      "source": "C_DATA",
+      "target": "R_DATA",
+      "relation": "requires"
+    },
+    {
+      "id": "edge-outside",
+      "source": "C_EDGE",
+      "target": "SG_OUTSIDE_AVAILABILITY",
+      "relation": "measures"
+    },
+    {
+      "id": "edge-origin",
+      "source": "C_EDGE",
+      "target": "SG_ORIGIN_HEALTH",
+      "relation": "measures"
+    },
+    {
+      "id": "web-errors",
+      "source": "C_WEB",
+      "target": "SG_HTTP_FAILURES",
+      "relation": "measures"
+    },
+    {
+      "id": "web-latency",
+      "source": "C_WEB",
+      "target": "SG_RESPONSE_LATENCY",
+      "relation": "measures"
+    },
+    {
+      "id": "data-health",
+      "source": "C_DATA",
+      "target": "SG_DATA_HEALTH",
+      "relation": "measures"
+    },
+    {
+      "id": "outside-route",
+      "source": "SG_OUTSIDE_AVAILABILITY",
+      "target": "Q_CRITICAL_ROUTE",
+      "relation": "answers"
+    },
+    {
+      "id": "latency-question",
+      "source": "SG_RESPONSE_LATENCY",
+      "target": "Q_LATENCY",
+      "relation": "answers"
+    },
+    {
+      "id": "metric-evidence-outside",
+      "source": "E_METRIC_INVENTORY",
+      "target": "SG_OUTSIDE_AVAILABILITY",
+      "relation": "enables"
+    },
+    {
+      "id": "metric-evidence-errors",
+      "source": "E_METRIC_INVENTORY",
+      "target": "SG_HTTP_FAILURES",
+      "relation": "enables"
+    },
+    {
+      "id": "metric-evidence-latency",
+      "source": "E_METRIC_INVENTORY",
+      "target": "SG_RESPONSE_LATENCY",
+      "relation": "enables"
+    },
+    {
+      "id": "metric-evidence-origin",
+      "source": "E_METRIC_INVENTORY",
+      "target": "SG_ORIGIN_HEALTH",
+      "relation": "enables"
+    },
+    {
+      "id": "policy-states",
+      "source": "D_ALERT_POLICY",
+      "target": "Q_ALERT_STATES",
+      "relation": "answers"
+    },
+    {
+      "id": "policy-severity",
+      "source": "D_ALERT_POLICY",
+      "target": "Q_ALERT_SEVERITY",
+      "relation": "answers"
+    },
+    {
+      "id": "policy-recipient",
+      "source": "D_ALERT_POLICY",
+      "target": "Q_ALERT_RECIPIENT",
+      "relation": "answers"
+    },
+    {
+      "id": "policy-existing",
+      "source": "D_ALERT_POLICY",
+      "target": "E_ALERT_INVENTORY",
+      "relation": "details"
+    },
+    {
+      "id": "website-objective",
+      "source": "O_WEBSITE_AVAILABLE",
+      "target": "Q_HEALTH_OBJECTIVE",
+      "relation": "answers"
+    },
+    {
+      "id": "checkout-objective",
+      "source": "O_COMPLETE_CHECKOUT",
+      "target": "Q_HEALTH_OBJECTIVE",
+      "relation": "answers"
+    },
+    {
+      "id": "o-regional-scenario",
+      "source": "O_REGIONAL_CONTINUITY",
+      "target": "S_REGIONAL_FAILOVER",
+      "relation": "suggests"
+    },
+    {
+      "id": "regional-flow",
+      "source": "S_REGIONAL_FAILOVER",
+      "target": "F_ROUTE_REGION",
+      "relation": "requires"
+    },
+    {
+      "id": "regional-edge",
+      "source": "F_ROUTE_REGION",
+      "target": "C_EDGE",
+      "relation": "requires"
+    },
+    {
+      "id": "regional-web",
+      "source": "F_ROUTE_REGION",
+      "target": "C_WEB",
+      "relation": "requires"
+    },
+    {
+      "id": "regional-data",
+      "source": "F_ROUTE_REGION",
+      "target": "C_DATA",
+      "relation": "requires"
+    },
+    {
+      "id": "regional-policy",
+      "source": "S_REGIONAL_FAILOVER",
+      "target": "D_FAILOVER_POLICY",
+      "relation": "requires"
+    },
+    {
+      "id": "regional-regions",
+      "source": "D_FAILOVER_POLICY",
+      "target": "Q_REGIONS",
+      "relation": "answers"
+    },
+    {
+      "id": "regional-shift",
+      "source": "D_FAILOVER_POLICY",
+      "target": "Q_TRAFFIC_SHIFT",
+      "relation": "answers"
+    },
+    {
+      "id": "regional-state",
+      "source": "D_FAILOVER_POLICY",
+      "target": "Q_STATE_REPLICATION",
+      "relation": "answers"
+    },
+    {
+      "id": "regional-rollup",
+      "source": "S_REGIONAL_FAILOVER",
+      "target": "D_ROLLUP",
+      "relation": "requires"
+    },
+    {
+      "id": "rollup-question",
+      "source": "D_ROLLUP",
+      "target": "Q_IMPACT",
+      "relation": "answers"
+    },
+    {
+      "id": "checkout-web",
+      "source": "F_CHECKOUT",
+      "target": "C_WEB",
+      "relation": "suggests"
+    },
+    {
+      "id": "checkout-critical-operation",
+      "source": "F_CHECKOUT",
+      "target": "Q_CRITICAL_ROUTE",
+      "relation": "details"
+    },
+    {
+      "id": "checkout-data",
+      "source": "F_CHECKOUT",
+      "target": "C_DATA",
+      "relation": "suggests"
+    },
+    {
+      "id": "checkout-rollup",
+      "source": "F_CHECKOUT",
+      "target": "D_ROLLUP",
+      "relation": "requires"
+    },
+    {
+      "id": "async-scenario",
+      "source": "O_FINISH_JOBS",
+      "target": "S_ASYNC_WORK",
+      "relation": "suggests"
+    },
+    {
+      "id": "async-flow",
+      "source": "S_ASYNC_WORK",
+      "target": "F_PROCESS_JOB",
+      "relation": "requires"
+    },
+    {
+      "id": "async-queue",
+      "source": "F_PROCESS_JOB",
+      "target": "C_QUEUE",
+      "relation": "requires"
+    },
+    {
+      "id": "queue-resource",
+      "source": "C_QUEUE",
+      "target": "R_QUEUE",
+      "relation": "requires"
+    },
+    {
+      "id": "queue-signal",
+      "source": "C_QUEUE",
+      "target": "SG_QUEUE_AGE",
+      "relation": "measures"
+    },
+    {
+      "id": "queue-question",
+      "source": "SG_QUEUE_AGE",
+      "target": "Q_QUEUE_AGE",
+      "relation": "answers"
+    },
+    {
+      "id": "page-observability",
+      "source": "F_PAGE_LOAD",
+      "target": "C_OBSERVABILITY",
+      "relation": "requires"
+    },
+    {
+      "id": "checkout-observability",
+      "source": "F_CHECKOUT",
+      "target": "C_OBSERVABILITY",
+      "relation": "suggests"
+    },
+    {
+      "id": "observability-resource",
+      "source": "C_OBSERVABILITY",
+      "target": "R_OBSERVABILITY",
+      "relation": "requires"
+    },
+    {
+      "id": "observability-workspace",
+      "source": "R_OBSERVABILITY",
+      "target": "E_WORKSPACE_QUERY",
+      "relation": "details"
+    },
+    {
+      "id": "edge-resource-evidence",
+      "source": "R_EDGE",
+      "target": "E_RESOURCE_INVENTORY",
+      "relation": "details"
+    },
+    {
+      "id": "web-resource-evidence",
+      "source": "R_WEB",
+      "target": "E_RESOURCE_INVENTORY",
+      "relation": "details"
+    },
+    {
+      "id": "web-diagnostics",
+      "source": "R_WEB",
+      "target": "E_DIAGNOSTIC_SETTINGS",
+      "relation": "details"
+    },
+    {
+      "id": "web-workspace",
+      "source": "R_WEB",
+      "target": "E_WORKSPACE_QUERY",
+      "relation": "details"
+    },
+    {
+      "id": "data-resource-evidence",
+      "source": "R_DATA",
+      "target": "E_RESOURCE_INVENTORY",
+      "relation": "details"
+    },
+    {
+      "id": "data-resource-health",
+      "source": "R_DATA",
+      "target": "E_RESOURCE_HEALTH",
+      "relation": "details"
+    },
+    {
+      "id": "resource-health-signal",
+      "source": "C_DATA",
+      "target": "SG_RESOURCE_HEALTH",
+      "relation": "measures"
+    },
+    {
+      "id": "web-platform-health",
+      "source": "C_WEB",
+      "target": "SG_RESOURCE_HEALTH",
+      "relation": "measures"
+    },
+    {
+      "id": "web-zero-safe",
+      "source": "C_WEB",
+      "target": "SG_ZERO_SAFE_FAILURES",
+      "relation": "measures"
+    },
+    {
+      "id": "web-quiet-liveness",
+      "source": "C_WEB",
+      "target": "SG_QUIET_LIVENESS",
+      "relation": "measures"
+    },
+    {
+      "id": "outside-signal-verification",
+      "source": "SG_OUTSIDE_AVAILABILITY",
+      "target": "E_SIGNAL_VERIFICATION",
+      "relation": "details"
+    },
+    {
+      "id": "errors-workspace-query",
+      "source": "SG_HTTP_FAILURES",
+      "target": "E_WORKSPACE_QUERY",
+      "relation": "details"
+    },
+    {
+      "id": "errors-signal-verification",
+      "source": "SG_HTTP_FAILURES",
+      "target": "E_SIGNAL_VERIFICATION",
+      "relation": "details"
+    },
+    {
+      "id": "latency-signal-verification",
+      "source": "SG_RESPONSE_LATENCY",
+      "target": "E_SIGNAL_VERIFICATION",
+      "relation": "details"
+    },
+    {
+      "id": "sync-signal-policy",
+      "source": "S_WEBSITE_AVAILABILITY",
+      "target": "D_SIGNAL_POLICY",
+      "relation": "requires"
+    },
+    {
+      "id": "signal-policy-idle",
+      "source": "D_SIGNAL_POLICY",
+      "target": "Q_IDLE_BEHAVIOR",
+      "relation": "answers"
+    },
+    {
+      "id": "signal-policy-unknown",
+      "source": "D_SIGNAL_POLICY",
+      "target": "Q_MISSING_EVIDENCE",
+      "relation": "answers"
+    },
+    {
+      "id": "signal-policy-window",
+      "source": "D_SIGNAL_POLICY",
+      "target": "Q_SIGNAL_WINDOW",
+      "relation": "answers"
+    },
+    {
+      "id": "signal-policy-verified",
+      "source": "D_SIGNAL_POLICY",
+      "target": "E_SIGNAL_VERIFICATION",
+      "relation": "details"
+    },
+    {
+      "id": "policy-placement",
+      "source": "D_ALERT_POLICY",
+      "target": "Q_ALERT_PLACEMENT",
+      "relation": "answers"
+    },
+    {
+      "id": "policy-existing-rule",
+      "source": "S_WEBSITE_AVAILABILITY",
+      "target": "Q_EXISTING_RULE",
+      "relation": "answers"
+    },
+    {
+      "id": "alert-inventory-existing-rule",
+      "source": "E_ALERT_INVENTORY",
+      "target": "Q_EXISTING_RULE",
+      "relation": "enables"
+    },
+    {
+      "id": "checkout-cache-role",
+      "source": "S_WEBSITE_AVAILABILITY",
+      "target": "Q_CACHE_ROLE",
+      "relation": "answers"
+    },
+    {
+      "id": "regional-cache-role",
+      "source": "S_REGIONAL_FAILOVER",
+      "target": "Q_CACHE_ROLE",
+      "relation": "answers"
+    },
+    {
+      "id": "cache-authoritative-store",
+      "source": "Q_CACHE_ROLE",
+      "target": "Q_AUTHORITATIVE_STORE",
+      "relation": "details"
+    },
+    {
+      "id": "signal-activity-provenance",
+      "source": "C_EDGE",
+      "target": "E_ACTIVITY_LOG",
+      "relation": "details"
+    },
+    {
+      "id": "fresh-data-scenario",
+      "source": "O_FRESH_DATA",
+      "target": "S_DATA_INGESTION",
+      "relation": "suggests",
+      "label": "possible pattern"
+    },
+    {
+      "id": "ingestion-flow",
+      "source": "S_DATA_INGESTION",
+      "target": "F_INGEST_DATA",
+      "relation": "requires",
+      "label": "tracks"
+    },
+    {
+      "id": "ingestion-component",
+      "source": "F_INGEST_DATA",
+      "target": "C_STREAM",
+      "relation": "requires"
+    },
+    {
+      "id": "ingestion-resource",
+      "source": "C_STREAM",
+      "target": "R_STREAM",
+      "relation": "requires"
+    },
+    {
+      "id": "ingestion-freshness",
+      "source": "C_STREAM",
+      "target": "SG_DATA_FRESHNESS",
+      "relation": "measures"
+    },
+    {
+      "id": "ingestion-failure",
+      "source": "C_STREAM",
+      "target": "SG_ZERO_SAFE_FAILURES",
+      "relation": "measures"
+    },
+    {
+      "id": "ingestion-point",
+      "source": "SG_DATA_FRESHNESS",
+      "target": "Q_INGESTION_POINT",
+      "relation": "answers"
+    },
+    {
+      "id": "ingestion-lag",
+      "source": "Q_INGESTION_POINT",
+      "target": "Q_INGESTION_LAG",
+      "relation": "details"
+    },
+    {
+      "id": "stream-resource-inventory",
+      "source": "R_STREAM",
+      "target": "E_RESOURCE_INVENTORY",
+      "relation": "details"
+    },
+    {
+      "id": "stream-metrics",
+      "source": "R_STREAM",
+      "target": "E_METRIC_INVENTORY",
+      "relation": "details"
+    },
+    {
+      "id": "stream-diagnostics",
+      "source": "R_STREAM",
+      "target": "E_DIAGNOSTIC_SETTINGS",
+      "relation": "details"
+    },
+    {
+      "id": "batch-outcome-scenario",
+      "source": "O_FINISH_BATCH",
+      "target": "S_BATCH_WORK",
+      "relation": "suggests",
+      "label": "possible pattern"
+    },
+    {
+      "id": "batch-scenario-flow",
+      "source": "S_BATCH_WORK",
+      "target": "F_RUN_BATCH",
+      "relation": "requires",
+      "label": "tracks"
+    },
+    {
+      "id": "batch-flow-component",
+      "source": "F_RUN_BATCH",
+      "target": "C_JOB",
+      "relation": "requires"
+    },
+    {
+      "id": "batch-component-resource",
+      "source": "C_JOB",
+      "target": "R_BATCH",
+      "relation": "requires"
+    },
+    {
+      "id": "batch-component-signal",
+      "source": "C_JOB",
+      "target": "SG_BATCH_OUTPUT",
+      "relation": "measures"
+    },
+    {
+      "id": "batch-output-success",
+      "source": "SG_BATCH_OUTPUT",
+      "target": "Q_BATCH_SUCCESS",
+      "relation": "answers"
+    },
+    {
+      "id": "batch-output-deadline",
+      "source": "SG_BATCH_OUTPUT",
+      "target": "Q_BATCH_DEADLINE",
+      "relation": "answers"
+    },
+    {
+      "id": "batch-deadline-idle",
+      "source": "Q_BATCH_DEADLINE",
+      "target": "Q_BATCH_IDLE",
+      "relation": "details"
+    },
+    {
+      "id": "batch-resource-inventory",
+      "source": "R_BATCH",
+      "target": "E_RESOURCE_INVENTORY",
+      "relation": "details"
+    },
+    {
+      "id": "batch-resource-metrics",
+      "source": "R_BATCH",
+      "target": "E_METRIC_INVENTORY",
+      "relation": "details"
+    },
+    {
+      "id": "ai-outcome-scenario",
+      "source": "O_GROUNDED_AI",
+      "target": "S_MANAGED_AI",
+      "relation": "suggests",
+      "label": "possible pattern"
+    },
+    {
+      "id": "ai-scenario-flow",
+      "source": "S_MANAGED_AI",
+      "target": "F_AI_ANSWER",
+      "relation": "requires",
+      "label": "tracks"
+    },
+    {
+      "id": "ai-flow-retrieval",
+      "source": "F_AI_ANSWER",
+      "target": "C_AI_RETRIEVAL",
+      "relation": "requires"
+    },
+    {
+      "id": "ai-flow-caller",
+      "source": "F_AI_ANSWER",
+      "target": "C_AI_CALLER",
+      "relation": "requires"
+    },
+    {
+      "id": "ai-caller-resource",
+      "source": "C_AI_CALLER",
+      "target": "R_WEB",
+      "relation": "requires"
+    },
+    {
+      "id": "ai-flow-model",
+      "source": "F_AI_ANSWER",
+      "target": "C_AI_MODEL",
+      "relation": "requires"
+    },
+    {
+      "id": "ai-retrieval-resource",
+      "source": "C_AI_RETRIEVAL",
+      "target": "R_AI",
+      "relation": "requires"
+    },
+    {
+      "id": "ai-model-resource",
+      "source": "C_AI_MODEL",
+      "target": "R_AI",
+      "relation": "requires"
+    },
+    {
+      "id": "ai-model-errors",
+      "source": "C_AI_MODEL",
+      "target": "SG_AI_ERRORS",
+      "relation": "measures"
+    },
+    {
+      "id": "ai-retrieval-freshness",
+      "source": "C_AI_RETRIEVAL",
+      "target": "SG_RETRIEVAL_FRESHNESS",
+      "relation": "measures"
+    },
+    {
+      "id": "ai-outcome-question",
+      "source": "SG_AI_ERRORS",
+      "target": "Q_AI_OUTCOME",
+      "relation": "answers"
+    },
+    {
+      "id": "ai-retrieval-question",
+      "source": "SG_RETRIEVAL_FRESHNESS",
+      "target": "Q_AI_RETRIEVAL",
+      "relation": "answers"
+    },
+    {
+      "id": "ai-filter-question",
+      "source": "Q_AI_OUTCOME",
+      "target": "Q_AI_FILTER",
+      "relation": "details"
+    },
+    {
+      "id": "ai-throttle-question",
+      "source": "Q_AI_OUTCOME",
+      "target": "Q_AI_THROTTLE",
+      "relation": "details"
+    },
+    {
+      "id": "ai-resource-inventory",
+      "source": "R_AI",
+      "target": "E_RESOURCE_INVENTORY",
+      "relation": "details"
+    },
+    {
+      "id": "ai-resource-metrics",
+      "source": "R_AI",
+      "target": "E_METRIC_INVENTORY",
+      "relation": "details"
+    },
+    {
+      "id": "queue-completion-signal",
+      "source": "C_QUEUE",
+      "target": "SG_QUEUE_COMPLETION",
+      "relation": "measures"
+    },
+    {
+      "id": "queue-completion-question",
+      "source": "SG_QUEUE_COMPLETION",
+      "target": "Q_QUEUE_OUTCOME",
+      "relation": "answers"
+    },
+    {
+      "id": "queue-outcome-age",
+      "source": "Q_QUEUE_OUTCOME",
+      "target": "Q_QUEUE_AGE",
+      "relation": "details"
+    },
+    {
+      "id": "queue-outcome-deadletter",
+      "source": "Q_QUEUE_OUTCOME",
+      "target": "Q_QUEUE_DEADLETTER",
+      "relation": "details"
+    },
+    {
+      "id": "async-observability",
+      "source": "F_PROCESS_JOB",
+      "target": "C_OBSERVABILITY",
+      "relation": "requires"
+    },
+    {
+      "id": "async-processor",
+      "source": "F_PROCESS_JOB",
+      "target": "C_QUEUE_WORKER",
+      "relation": "requires"
+    },
+    {
+      "id": "queue-worker-resource",
+      "source": "C_QUEUE_WORKER",
+      "target": "R_WEB",
+      "relation": "requires"
+    },
+    {
+      "id": "resource-health-regional",
+      "source": "C_EDGE",
+      "target": "SG_RESOURCE_HEALTH",
+      "relation": "measures"
+    },
+    {
+      "id": "zero-safe-verification",
+      "source": "SG_ZERO_SAFE_FAILURES",
+      "target": "E_SIGNAL_VERIFICATION",
+      "relation": "details"
+    },
+    {
+      "id": "quiet-liveness-verification",
+      "source": "SG_QUIET_LIVENESS",
+      "target": "E_SIGNAL_VERIFICATION",
+      "relation": "details"
+    },
+    {
+      "id": "resource-health-evidence",
+      "source": "SG_RESOURCE_HEALTH",
+      "target": "E_RESOURCE_HEALTH",
+      "relation": "details"
+    },
+    {
+      "id": "metric-inventory-verification",
+      "source": "E_METRIC_INVENTORY",
+      "target": "E_SIGNAL_VERIFICATION",
+      "relation": "details"
+    },
+    {
+      "id": "queue-resource-metrics",
+      "source": "R_QUEUE",
+      "target": "E_METRIC_INVENTORY",
+      "relation": "details"
+    },
+    {
+      "id": "queue-resource-health",
+      "source": "R_QUEUE",
+      "target": "E_RESOURCE_HEALTH",
+      "relation": "details"
+    },
+    {
+      "id": "checkout-outcome-flow",
+      "source": "O_COMPLETE_CHECKOUT",
+      "target": "F_CHECKOUT",
+      "relation": "details",
+      "label": "describes flow"
+    }
+  ],
+  "research": [
+    {
+      "id": "health-ontology",
+      "title": "Health model ontology",
+      "model": "GPT-6.2 Sol",
+      "report": "docs/research/question-graph/01-health-ontology.md"
+    },
+    {
+      "id": "reader-evidence",
+      "title": "Reader evidence",
+      "model": "Claude Sonnet 5.5",
+      "report": "docs/research/question-graph/02-reader-evidence.md"
+    },
+    {
+      "id": "signal-selection",
+      "title": "Signal selection",
+      "model": "Gemini 4 Neon",
+      "report": "docs/research/question-graph/03-signal-selection.md"
+    },
+    {
+      "id": "resource-scenarios",
+      "title": "Resource scenarios",
+      "model": "Grok 4.7",
+      "report": "docs/research/question-graph/04-resource-scenarios.md"
+    },
+    {
+      "id": "question-priority",
+      "title": "Question priority",
+      "model": "MAI Code 2",
+      "report": "docs/research/question-graph/05-question-priority.md"
+    },
+    {
+      "id": "alert-rollup",
+      "title": "Alert and rollup semantics",
+      "model": "GPT-6.1 Terra",
+      "report": "docs/research/question-graph/06-alert-rollup.md"
+    },
+    {
+      "id": "repo-integration",
+      "title": "Repository integration",
+      "model": "Claude Haiku 5.5",
+      "report": "docs/research/question-graph/07-repo-integration.md"
+    },
+    {
+      "id": "graph-experience",
+      "title": "Graph experience",
+      "model": "Gemini 4 Hydrogen",
+      "report": "docs/research/question-graph/08-graph-experience.md"
+    }
+  ]
+}
