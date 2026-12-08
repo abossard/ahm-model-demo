@@ -9,6 +9,11 @@ export const patchSchema = z.strictObject({
 });
 
 export type UiPatch = z.infer<typeof patchSchema>;
+export type UiPatchInput = Readonly<{
+  op: UiPatch["op"];
+  path: string;
+  value: unknown;
+}>;
 
 const elementSchema = z.strictObject({
   type: z.string(),
@@ -38,7 +43,7 @@ function readElement(value: unknown): UIElement {
   return { type, props: validated.data, children };
 }
 
-export function applyPatch(spec: Spec, patch: UiPatch): Spec {
+export function applyPatch(spec: Spec, patch: UiPatchInput): Spec {
   if (patch.path === "/root") {
     if (patch.op !== "add" || spec.root || typeof patch.value !== "string"
       || !Object.hasOwn(spec.elements, patch.value)) {

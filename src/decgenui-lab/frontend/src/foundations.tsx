@@ -26,7 +26,7 @@ function showTree(spec: Spec, id: string, prefix = ""): string[] {
 
 export function Foundations({ onTrace, onAction }: {
   onTrace(lines: string[]): void;
-  onAction(actionId: string): void;
+  onAction?(actionId: string): void;
 }) {
   return (
     <section className="lab-panel foundations" aria-labelledby="foundations-heading">

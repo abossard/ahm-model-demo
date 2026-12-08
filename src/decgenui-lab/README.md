@@ -7,9 +7,11 @@ there is no Node.js API, proxy, or middleware.
 
 - **Foundations:** five catalog primitives, an ID-based nested tree, and its
   individual patches. Click the sample button to trace a real HTTP action.
-- **Compositions:** multi-select resources, select or edit an answer, and
-  review the proposed topology, changes, and signal evidence before a local
-  confirmation. The generated canvas can also initiate the review actions.
+- **Compositions:** batch resource and answer edits, submit them with **Update**,
+  and review the proposed topology, changes, and signal evidence before a
+  local confirmation. Update history restores submitted answers without
+  rewriting earlier turns, and revising a restored turn creates a branch.
+  The generated canvas uses the same action adapter.
 - **Experiments:** replay the same fixture and inject a malformed or
   catalog-invalid record after a valid preview. Compare with the clean replay
   and step through the independent A2UI 1.0 surface.
@@ -20,7 +22,7 @@ src/decgenui-lab/
   backend/                 ASP.NET Core API, stream validation, and fixture
   backend.Tests/           HTTP contract tests
   frontend/
-    src/                   React workspace, Zustand, typed catalog and renderer
+    src/                   React workspace, Zustand trace, pure session FSM
       debug/               Trace inspector and A2UI player
       health/              Health-model builder, topology, and diff
     scripts/               Catalog exporter and drift check
@@ -31,16 +33,18 @@ src/decgenui-lab/
 
 ## Run it locally
 
-Use the .NET 8 SDK and Node.js 22.12+ (or 20.19+ on the Node 20 line). The
-projects are checked in: initialize them from the repository root with
-`dotnet restore src/decgenui-lab/DecGenUiLab.sln` and
-`npm --prefix src/decgenui-lab/frontend ci`, not with a new-project generator.
+Use the .NET 11 SDK and Node.js 22.12+ (or 20.19+ on the Node 20 line). The
+lab-local `global.json` selects SDK 11.0.100 with latest-patch roll-forward.
+Install the checked-in projects rather than using a new-project generator.
 
 ```sh
 # Terminal 1
-dotnet run --project src/decgenui-lab/backend --no-launch-profile -- --urls http://127.0.0.1:5081
+cd src/decgenui-lab
+dotnet restore DecGenUiLab.sln
+dotnet run --project backend --no-launch-profile -- --urls http://127.0.0.1:5081
 
 # Terminal 2
+npm --prefix src/decgenui-lab/frontend ci
 npm --prefix src/decgenui-lab/frontend run dev
 ```
 
@@ -58,7 +62,9 @@ It writes screenshots to `frontend/test-results` by default. Set
 `LAB_SCREENSHOT_DIR` to an absolute directory to collect them elsewhere.
 
 ```sh
-dotnet test src/decgenui-lab/DecGenUiLab.sln
+cd src/decgenui-lab
+dotnet test DecGenUiLab.sln
+cd ../..
 npm --prefix src/decgenui-lab/frontend run build
 npm --prefix src/decgenui-lab/frontend test
 cd src/decgenui-lab/frontend
@@ -105,18 +111,61 @@ to validate the endpoint and an independent upstream example.
 
 The offline fixture is derived from the existing builder preview compiler and `tests/test_builder_plan.py`. With the web test environment from [`docs/development.md`](../../docs/development.md), regenerate it using `.venv-health-ui/bin/python src/decgenui-lab/tools/export_reviewed_plan.py`. Python is not needed to run the API or the .NET tests.
 
+## Interaction state architecture
+
+The composition flow separates facts from effects:
+
+```text
+Wire codecs + patch validator  <-  .NET / fetch
+             |
+             v
+      pure session FSM reducer  <-  commands/events with client-supplied IDs
+             |
+             v
+   GenerativeWorkspace adapter  ->  HTTP, trace, and stream side effects
+             |
+             v
+HealthBuilder + SessionHistory  ->  draft and history projection
+```
+
+`session.ts` owns no React, DOM, clock, random IDs, storage, or transport.
+`GenerativeWorkspace` supplies correlation IDs and timestamps, performs I/O,
+and commits pure transitions. `HealthBuilder` projects draft controls and
+review state; `SessionHistory` projects immutable display facts. Zustand keeps
+the protocol trace and section selection, not the authoritative reviewed-plan
+session.
+
+| Command or fact | Guard | Next state / effect |
+| --- | --- | --- |
+| Edit answers | No pending session action | Keep history unchanged; replace only the draft and dirty revision |
+| Update | No pending request | Freeze all answers, record the base snapshot, create a pending entry, and send one `preview-revision` request |
+| Preview receipt | Matching request ID | Freeze all patches and diff and commit one atomic result; preserve any newer local draft |
+| Update failure | Matching request ID | Retain submitted answers in a failed entry; keep the draft editable |
+| Restore | Restorable entry; no pending action | Copy submitted answers and review into a new draft view without a request or history mutation |
+| Update after restore | Restored entry is the base | Create a child of that entry so the prior branch remains intact |
+| Confirmation receipt | Active, clean, ready review with matching revision | Append a confirmed snapshot instead of rewriting the ready snapshot |
+| Duplicate, unknown, or late result | Correlation fails or the result is already terminal | Produce no observable transition |
+
+The reducer enforces the core invariants: snapshots are frozen; edits are not
+network effects; one request carries one complete answer set; a multi-patch
+reply is atomic; a reply cannot overwrite a newer draft; restore is a copy, not
+a rollback; and branches preserve `parentId`. Protocol validation remains in
+`api.ts` and `patches.ts`; history never reads wire data directly.
+
 ## Design boundaries
 
-| Functional requirement | Catalog + patch runtime | Reviewed plan + action contract | Replay + instrumentation |
-| --- | :---: | :---: | :---: |
-| Render and explain a nested tree | X | | |
-| Review and confirm a health-model revision | X | X | |
-| Reproduce and diagnose a failed revision stream | X | X | X |
+| Functional requirement | Catalog + patch runtime | Reviewed plan + action contract | Session FSM | Replay + instrumentation |
+| --- | :---: | :---: | :---: | :---: |
+| Render and explain a nested tree | X | | | |
+| Review and confirm a health-model revision | X | X | X | |
+| Batch, restore, and branch local answers | | X | X | |
+| Reproduce and diagnose a failed revision stream | X | X | | X |
 
 The lower-triangular dependency direction is intentional. Components don't
 know about transport or validation. The reviewed-plan fixture has no renderer
 dependencies. Replay consumes the same catalog and review contract without
-changing either.
+changing either. The session FSM depends on protocol-neutral review facts, not
+React or HTTP.
 
 The lab is a developer tool for reading the messages beside the UI. Design
 dials: Energy 1, Rhythm 2, Motion 1. The dark background separates diagrams
@@ -135,7 +184,8 @@ confirmation: **Apply** changes a live health model.
 The mock returns the same fixture for every valid prompt. To generate from a real prompt, supply a model and key through development user secrets. In OpenAI mode, prompts and the catalog are sent to the configured provider; fixture actions remain local and do not write to Azure.
 
 ```sh
-project=src/decgenui-lab/backend
+cd src/decgenui-lab
+project=backend
 dotnet user-secrets --project "$project" set Generator:Provider OpenAI
 dotnet user-secrets --project "$project" set OpenAI:Model '<model-id>'
 dotnet user-secrets --project "$project" set OpenAI:ApiKey '<api-key>'

@@ -10,6 +10,20 @@ import { foundationSpec, Foundations } from "./foundations";
 import { HealthBuilder } from "./health/HealthBuilder";
 import { applyPatch } from "./patches";
 import { SpecCanvas } from "./registry";
+import {
+  beginUpdate,
+  canUpdate,
+  completeUpdate,
+  confirm,
+  failUpdate,
+  getActiveEntry,
+  getActiveReview,
+  initializeSession,
+  localEdit,
+  restore,
+  selectHistory,
+} from "./session";
+import type { SessionAnswersEdit, SessionState } from "./session";
 import { useLab } from "./store";
 import type { Tier } from "./store";
 
@@ -23,21 +37,40 @@ const examplePrompt = "Show the proposed changes to the health model for the ord
 
 export function GenerativeWorkspace() {
   const lab = useLab();
-  const { record, initFixture } = lab;
+  const { record } = lab;
   const [fixture, setFixture] = useState<ReviewedPlan | null>(null);
   const [fixtureError, setFixtureError] = useState<string | null>(null);
   const [fixtureAttempt, setFixtureAttempt] = useState(0);
   const [prompt, setPrompt] = useState(examplePrompt);
   const [experiment, setExperiment] = useState<{ spec: Spec | null; diff: ModelDiff | null }>({ spec: null, diff: null });
+  const [session, setSession] = useState<SessionState>(() => initializeSession());
+  const sessionRef = useRef(session);
+  const interactionSequence = useRef(0);
+  const [auxiliaryPending, setAuxiliaryPending] = useState<"confirm-revision" | "acknowledge" | null>(null);
+  const auxiliaryPendingRef = useRef<"confirm-revision" | "acknowledge" | null>(null);
   const inspectedLines = useRef(0);
   const { spec, send, isStreaming, rawLines, error: generationError } = useUIStream({ api: generationUrl });
+
+  const commitSession = useCallback((next: SessionState) => {
+    sessionRef.current = next;
+    setSession(next);
+  }, []);
+
+  const nextInteractionId = useCallback((prefix: string) => {
+    interactionSequence.current += 1;
+    return `${prefix}-${Date.now().toString(36)}-${interactionSequence.current.toString(36)}`;
+  }, []);
 
   useEffect(() => {
     const abort = new AbortController();
     loadFixture(abort.signal).then(data => {
       if (abort.signal.aborted) return;
       setFixture(data);
-      initFixture(data);
+      commitSession(initializeSession({
+        resourceIds: [],
+        answer: data.answer,
+      }));
+      useLab.setState({ error: null, notice: null });
     }).catch((error: unknown) => {
       if (abort.signal.aborted) return;
       const reason = messageOf(error);
@@ -45,7 +78,7 @@ export function GenerativeWorkspace() {
       record({ protocol: "system", status: "rejected", title: "Reviewed fixture unavailable", raw: traceDetail(error) });
     });
     return () => abort.abort();
-  }, [fixtureAttempt, initFixture, record]);
+  }, [commitSession, fixtureAttempt, record]);
 
   useEffect(() => {
     for (const [index, raw] of rawLines.slice(inspectedLines.current).entries()) {
@@ -61,16 +94,28 @@ export function GenerativeWorkspace() {
   }, [generationError, record]);
 
   const overlay = useMemo(() => {
-    if (!spec || isStreaming || !lab.revision || spec.elements["model-preview"]?.type !== "DataTable"
+    const review = getActiveReview(session);
+    if (!spec || isStreaming || !review || spec.elements["model-preview"]?.type !== "DataTable"
       || spec.elements["revision-action"]?.props.actionId !== "preview-revision") {
       return { spec };
     }
     try {
-      return { spec: lab.revision.patches.reduce(applyPatch, spec) };
+      return {
+        spec: review.patches.reduce(
+          (next, patch) => applyPatch(next, patch),
+          spec,
+        ),
+      };
     } catch (error) {
       return { spec, problem: messageOf(error) };
     }
-  }, [isStreaming, lab.revision, spec]);
+  }, [isStreaming, session, spec]);
+
+  const history = useMemo(() => selectHistory(session), [session]);
+  const activeEntry = getActiveEntry(session);
+  const activeReview = getActiveReview(session);
+  const confirmed = activeEntry?.status === "confirmed";
+  const pending = session.pendingRequest !== null || auxiliaryPending !== null;
 
   useEffect(() => {
     if (overlay.problem) {
@@ -90,52 +135,248 @@ export function GenerativeWorkspace() {
     void send(instruction);
   }
 
+  function rejectAction(actionId: string, reason: string) {
+    record({ protocol: "action", status: "rejected", title: actionId, raw: reason });
+    useLab.setState({ error: reason, notice: null });
+  }
+
+  function setAuxiliaryAction(actionId: "confirm-revision" | "acknowledge" | null) {
+    auxiliaryPendingRef.current = actionId;
+    setAuxiliaryPending(actionId);
+  }
+
+  function editDraft(edit: SessionAnswersEdit) {
+    const current = sessionRef.current;
+    if (current.pendingRequest || auxiliaryPendingRef.current) return;
+    const next = localEdit(current, edit);
+    if (next === current) return;
+    commitSession(next);
+    useLab.setState({ error: null, notice: null });
+  }
+
+  function restoreEntry(entryId: string) {
+    const current = sessionRef.current;
+    if (current.pendingRequest || auxiliaryPendingRef.current) {
+      useLab.setState({
+        error: "Wait for the pending action before restoring an update.",
+        notice: null,
+      });
+      return;
+    }
+    const next = restore(current, entryId);
+    if (next === current) {
+      useLab.setState({ error: "That update cannot be restored.", notice: null });
+      return;
+    }
+    commitSession(next);
+    useLab.setState({ error: null, notice: null });
+  }
+
   async function onAction(actionId: string) {
-    const state = useLab.getState();
-    if (state.pending || (actionId === "confirm-revision" && state.confirmed)) return;
-    let request: ActionRequest;
     if (actionId === "preview-revision") {
-      request = { actionId, payload: { resourceIds: state.selectedIds, answer: state.answer } };
-    } else if (actionId === "confirm-revision" && state.revision) {
-      request = { actionId, payload: { revision: state.revision.revision } };
-    } else if (actionId === "acknowledge") {
-      request = { actionId, payload: {} };
-    } else {
-      const reason = actionId === "confirm-revision" ? "Preview a revision before confirming." : "This action is not registered.";
-      record({ protocol: "action", status: "rejected", title: actionId, raw: reason });
-      useLab.setState({ error: reason, notice: null });
+      if (!fixture) {
+        rejectAction(actionId, "Load the reviewed plan before updating it.");
+        return;
+      }
+      const current = sessionRef.current;
+      if (!canUpdate(current) || auxiliaryPendingRef.current) {
+        rejectAction(actionId, "Wait for the pending action before starting another update.");
+        return;
+      }
+
+      const requestId = nextInteractionId("request");
+      const entryId = nextInteractionId("update");
+      const started = beginUpdate(current, requestId, entryId, Date.now());
+      if (!started.submission) {
+        rejectAction(actionId, "The update could not be started.");
+        return;
+      }
+      commitSession(started.state);
+
+      const request: ActionRequest = Object.freeze({
+        actionId,
+        payload: Object.freeze({
+          resourceIds: Object.freeze([...started.submission.answers.resourceIds]),
+          answer: started.submission.answers.answer,
+        }),
+      });
+      useLab.setState({ error: null, notice: null });
+      record({
+        protocol: "action",
+        status: "sent",
+        title: `${actionId} → /api/ui-action`,
+        raw: JSON.stringify(request),
+      });
+
+      try {
+        const rawReply = await runAction(request);
+        const reply = readPreview(rawReply);
+        const before = sessionRef.current;
+        const completed = completeUpdate(before, requestId, reply, Date.now());
+        if (completed !== before) {
+          commitSession(completed);
+          useLab.setState({ error: null, notice: null });
+        }
+        record({
+          protocol: "action",
+          status: "accepted",
+          title: `${actionId} reply${completed === before ? " (stale reply ignored)" : ""}`,
+          raw: JSON.stringify(rawReply),
+        });
+      } catch (error) {
+        const before = sessionRef.current;
+        const failed = failUpdate(before, requestId, error, Date.now());
+        if (failed !== before) {
+          commitSession(failed);
+          useLab.setState({ error: messageOf(error), notice: null });
+        }
+        record({
+          protocol: "action",
+          status: "rejected",
+          title: `${actionId} failed${failed === before ? " (stale reply ignored)" : ""}`,
+          raw: traceDetail(error),
+        });
+      }
       return;
     }
 
-    useLab.setState({ pending: true, error: null, notice: null });
-    record({ protocol: "action", status: "sent", title: `${actionId} → /api/ui-action`, raw: JSON.stringify(request) });
-    const isCurrent = () => useLab.getState().scopeVersion === state.scopeVersion;
-    try {
-      const rawReply = await runAction(request);
-      if (request.actionId === "preview-revision") {
-        const reply = readPreview(rawReply);
-        if (isCurrent()) useLab.setState({ revision: reply, confirmed: false });
-      } else {
+    if (actionId !== "confirm-revision" && actionId !== "acknowledge") {
+      rejectAction(actionId, "This action is not registered.");
+      return;
+    }
+
+    if (sessionRef.current.pendingRequest || auxiliaryPendingRef.current) {
+      rejectAction(actionId, "Wait for the pending action before starting another action.");
+      return;
+    }
+
+    if (actionId === "confirm-revision") {
+      const current = sessionRef.current;
+      const active = getActiveEntry(current);
+      if (!active || active.status !== "ready") {
+        rejectAction(
+          actionId,
+          active?.status === "confirmed"
+            ? "This revision is already confirmed."
+            : "Restore or update a ready revision before confirming.",
+        );
+        return;
+      }
+      if (current.dirty) {
+        rejectAction(actionId, "Update the draft before confirming this review.");
+        return;
+      }
+
+      const captured = {
+        entryId: active.id,
+        revision: active.review.revision,
+        draftRevision: current.draftRevision,
+      };
+      const request: ActionRequest = {
+        actionId,
+        payload: { revision: captured.revision },
+      };
+      setAuxiliaryAction(actionId);
+      useLab.setState({ error: null, notice: null });
+      record({
+        protocol: "action",
+        status: "sent",
+        title: `${actionId} → /api/ui-action`,
+        raw: JSON.stringify(request),
+      });
+
+      try {
+        const rawReply = await runAction(request);
         const receipt = readReceipt(rawReply);
-        if (receipt.actionId !== request.actionId
-          || (request.actionId === "confirm-revision" && receipt.revision !== request.payload.revision)) {
+        if (receipt.actionId !== actionId || receipt.revision !== captured.revision) {
           throw new Error("The receipt does not match the requested action.");
         }
-        if (receipt.actionId === "acknowledge") useLab.setState({ notice: ".NET accepted the sample action." });
-        else if (isCurrent()) useLab.setState({ confirmed: true });
+
+        const latest = sessionRef.current;
+        const latestActive = getActiveEntry(latest);
+        const isLive = latest.pendingRequest === null
+          && !latest.dirty
+          && latest.draftRevision === captured.draftRevision
+          && latestActive?.id === captured.entryId
+          && latestActive.status === "ready"
+          && latestActive.review.revision === captured.revision;
+        if (!isLive) {
+          const reason = "The confirmation receipt is stale; the active review did not change.";
+          useLab.setState({ error: reason, notice: null });
+          record({
+            protocol: "action",
+            status: "rejected",
+            title: `${actionId} reply (stale review)`,
+            raw: JSON.stringify(rawReply),
+          });
+          return;
+        }
+
+        const confirmedSession = confirm(
+          latest,
+          { entryId: captured.entryId },
+          captured.revision,
+          { snapshotId: nextInteractionId("confirmation"), createdAt: Date.now() },
+        );
+        if (confirmedSession === latest) {
+          throw new Error("The active review can no longer be confirmed.");
+        }
+        commitSession(confirmedSession);
+        useLab.setState({ error: null, notice: null });
+        record({
+          protocol: "action",
+          status: "accepted",
+          title: `${actionId} reply`,
+          raw: JSON.stringify(rawReply),
+        });
+      } catch (error) {
+        const reason = messageOf(error);
+        useLab.setState({ error: reason, notice: null });
+        record({
+          protocol: "action",
+          status: "rejected",
+          title: `${actionId} failed`,
+          raw: traceDetail(error),
+        });
+      } finally {
+        setAuxiliaryAction(null);
       }
+      return;
+    }
+
+    const request: ActionRequest = { actionId, payload: {} };
+    setAuxiliaryAction(actionId);
+    useLab.setState({ error: null, notice: null });
+    record({
+      protocol: "action",
+      status: "sent",
+      title: `${actionId} → /api/ui-action`,
+      raw: JSON.stringify(request),
+    });
+    try {
+      const rawReply = await runAction(request);
+      const receipt = readReceipt(rawReply);
+      if (receipt.actionId !== actionId) {
+        throw new Error("The receipt does not match the requested action.");
+      }
+      useLab.setState({ error: null, notice: ".NET accepted the sample action." });
       record({
         protocol: "action",
         status: "accepted",
-        title: `${actionId} reply${isCurrent() ? "" : " (previous scope)"}`,
+        title: `${actionId} reply`,
         raw: JSON.stringify(rawReply),
       });
     } catch (error) {
       const reason = messageOf(error);
-      if (isCurrent() || request.actionId === "acknowledge") useLab.setState({ error: reason });
-      record({ protocol: "action", status: "rejected", title: `${actionId} failed`, raw: traceDetail(error) });
+      useLab.setState({ error: reason });
+      record({
+        protocol: "action",
+        status: "rejected",
+        title: `${actionId} failed`,
+        raw: traceDetail(error),
+      });
     } finally {
-      useLab.setState({ pending: false });
+      setAuxiliaryAction(null);
     }
   }
 
@@ -143,14 +384,18 @@ export function GenerativeWorkspace() {
   const snapshot = lab.tier === "foundations" ? foundationSpec : lab.tier === "experiments" ? experiment.spec : {
     spec: overlay.spec,
     review: {
-      selectedIds: lab.selectedIds,
-      answer: lab.answer,
-      revision: lab.revision?.revision ?? null,
-      confirmed: lab.confirmed,
-      model: (lab.revision ? fixture?.after : fixture?.before) ?? null,
+      selectedIds: [...session.draft.resourceIds],
+      answer: session.draft.answer,
+      revision: activeReview?.revision ?? null,
+      confirmed,
+      model: (activeReview ? fixture?.after : fixture?.before) ?? null,
     },
   };
-  const visibleDiff = lab.tier === "experiments" ? experiment.diff : lab.tier === "compositions" ? lab.revision?.diff : null;
+  const visibleDiff = lab.tier === "experiments"
+    ? experiment.diff
+    : lab.tier === "compositions"
+      ? activeReview?.diff ?? null
+      : null;
 
   return (
     <>
@@ -194,19 +439,44 @@ export function GenerativeWorkspace() {
             </section>
             {lab.notice && <p className="lab-notice" role="status">{lab.notice}</p>}
             {lab.tier !== "compositions" && lab.error && <p className="lab-error" role="alert">{lab.error}</p>}
-            {lab.tier === "foundations" && <Foundations onAction={dispatch} onTrace={lines => {
+            {lab.tier === "foundations" && <Foundations onAction={pending ? undefined : dispatch} onTrace={lines => {
               lines.forEach((raw, index) => record({ protocol: "patch", status: "accepted", title: `Foundation patch ${index + 1}`, raw }));
             }} />}
             {lab.tier === "compositions" && (fixture ? (
               <div data-testid="health-builder">
-                <HealthBuilder fixture={fixture} selectedIds={lab.selectedIds} answer={lab.answer}
-                  revision={lab.revision} confirmed={lab.confirmed} pending={lab.pending} error={lab.error}
-                  onToggleResource={id => lab.setScope(lab.selectedIds.includes(id)
-                    ? lab.selectedIds.filter(item => item !== id) : [...lab.selectedIds, id], lab.answer)}
-                  onSelectAll={() => lab.setScope(lab.selectedIds.length === fixture.resources.length
-                    ? [] : fixture.resources.map(resource => resource.id), lab.answer)}
-                  onAnswerChange={answer => lab.setScope(lab.selectedIds, answer)}
-                  onPreview={() => dispatch("preview-revision")} onConfirm={() => dispatch("confirm-revision")} />
+                <HealthBuilder
+                  fixture={fixture}
+                  selectedIds={session.draft.resourceIds}
+                  answer={session.draft.answer}
+                  revision={activeReview}
+                  history={history}
+                  dirty={session.dirty}
+                  confirmed={confirmed}
+                  pending={pending}
+                  error={lab.error}
+                  onToggleResource={id => {
+                    const selectedIds = new Set(sessionRef.current.draft.resourceIds);
+                    if (selectedIds.has(id)) selectedIds.delete(id);
+                    else selectedIds.add(id);
+                    editDraft({
+                      resourceIds: fixture.resources
+                        .filter(resource => selectedIds.has(resource.id))
+                        .map(resource => resource.id),
+                    });
+                  }}
+                  onSelectAll={() => {
+                    const selectedIds = sessionRef.current.draft.resourceIds;
+                    editDraft({
+                      resourceIds: selectedIds.length === fixture.resources.length
+                        ? []
+                        : fixture.resources.map(resource => resource.id),
+                    });
+                  }}
+                  onAnswerChange={answer => editDraft({ answer })}
+                  onPreview={() => dispatch("preview-revision")}
+                  onConfirm={() => dispatch("confirm-revision")}
+                  onRestore={restoreEntry}
+                />
               </div>
             ) : (
               <section className="lab-panel fixture-wait" aria-label="Health model builder">
@@ -233,8 +503,8 @@ export function GenerativeWorkspace() {
               {generationError && <p className="lab-error" role="alert">{generationError.message}</p>}
               {overlay.problem && <p className="lab-error" role="alert">{overlay.problem}</p>}
               {overlay.spec?.root
-                ? <SpecCanvas spec={overlay.spec} loading={isStreaming} confirmed={lab.confirmed}
-                    onAction={isStreaming || lab.pending ? undefined : dispatch} />
+                ? <SpecCanvas spec={overlay.spec} loading={isStreaming} confirmed={confirmed}
+                    onAction={isStreaming || pending ? undefined : dispatch} />
                 : <p className="canvas-placeholder">{isStreaming
                   ? "Receiving patches. The UI appears when the stream sets the root."
                   : "Select Generate UI to see the result."}</p>}

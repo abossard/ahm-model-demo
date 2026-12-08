@@ -9,9 +9,12 @@ export const generationUrl = `${apiBase}/api/generate-ui`;
 export const actionUrl = `${apiBase}/api/ui-action`;
 
 export type ActionRequest =
-  | { actionId: "preview-revision"; payload: { resourceIds: string[]; answer: string } }
-  | { actionId: "confirm-revision"; payload: { revision: string } }
-  | { actionId: "acknowledge"; payload: Record<string, never> };
+  | Readonly<{
+      actionId: "preview-revision";
+      payload: Readonly<{ resourceIds: readonly string[]; answer: string }>;
+    }>
+  | Readonly<{ actionId: "confirm-revision"; payload: Readonly<{ revision: string }> }>
+  | Readonly<{ actionId: "acknowledge"; payload: Readonly<Record<string, never>> }>;
 
 const problemSchema = z.object({
   title: z.string().optional(),
@@ -26,11 +29,17 @@ const previewReplySchema = z.object({
   diff: diffSchema,
 });
 
-const receiptSchema = z.object({
-  actionId: z.enum(["confirm-revision", "acknowledge"]),
-  revision: z.string().optional(),
-  status: z.literal("confirmed"),
-});
+const receiptSchema = z.discriminatedUnion("actionId", [
+  z.strictObject({
+    actionId: z.literal("confirm-revision"),
+    revision: z.string(),
+    status: z.literal("confirmed"),
+  }),
+  z.strictObject({
+    actionId: z.literal("acknowledge"),
+    status: z.literal("confirmed"),
+  }),
+]);
 
 export async function expectSuccess(response: Response): Promise<Response> {
   if (response.ok) return response;

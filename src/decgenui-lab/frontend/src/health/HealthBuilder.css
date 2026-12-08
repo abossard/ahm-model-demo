@@ -166,6 +166,257 @@
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--hb-accent) 12%, transparent);
 }
 
+.health-history {
+  background: color-mix(in srgb, var(--hb-surface) 90%, #05090c 10%);
+  border: 1px solid var(--hb-line);
+  border-radius: 12px;
+  margin-top: 14px;
+  min-width: 0;
+  overflow: hidden;
+  padding: 18px;
+}
+
+.health-history__header {
+  align-items: flex-start;
+  display: flex;
+  gap: 18px;
+  justify-content: space-between;
+  min-width: 0;
+}
+
+.health-history__eyebrow,
+.health-history__card-label {
+  color: var(--hb-muted);
+  display: block;
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font-size: 0.59rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.health-history__header h3 {
+  font-size: 1.05rem;
+  letter-spacing: -0.02em;
+  margin: 3px 0 0;
+}
+
+.health-history__count,
+.health-history__status {
+  border: 1px solid var(--hb-line);
+  border-radius: 999px;
+  color: var(--hb-muted);
+  flex: 0 0 auto;
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font-size: 0.62rem;
+  padding: 4px 8px;
+}
+
+.health-history__pending,
+.health-history__empty {
+  color: var(--hb-muted);
+  font-size: 0.74rem;
+  margin: 13px 0 0;
+}
+
+.health-history__pending {
+  background: color-mix(in srgb, var(--hb-amber) 7%, transparent);
+  border: 1px solid color-mix(in srgb, var(--hb-amber) 28%, var(--hb-line));
+  border-radius: 8px;
+  color: var(--hb-amber);
+  padding: 8px 10px;
+}
+
+.health-history__barrier {
+  align-items: center;
+  background: color-mix(in srgb, var(--hb-amber) 8%, var(--hb-surface));
+  border: 1px solid color-mix(in srgb, var(--hb-amber) 42%, var(--hb-line));
+  border-radius: 10px;
+  display: flex;
+  gap: 18px;
+  justify-content: space-between;
+  margin-top: 13px;
+  padding: 12px;
+}
+
+.health-history__barrier strong {
+  font-size: 0.78rem;
+}
+
+.health-history__barrier p {
+  color: var(--hb-muted);
+  font-size: 0.69rem;
+  margin: 3px 0 0;
+}
+
+.health-history__barrier-actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.health-history__barrier .health-primary-button {
+  min-height: 34px;
+  padding: 6px 11px;
+}
+
+.health-history__list {
+  display: grid;
+  gap: 10px;
+  list-style: none;
+  margin: 13px -3px 0;
+  max-height: min(390px, 45vh);
+  overflow-y: auto;
+  padding: 3px;
+  scrollbar-color: var(--hb-line) transparent;
+  scrollbar-width: thin;
+}
+
+.health-history__list:empty {
+  display: none;
+}
+
+.health-history__entry {
+  background: var(--hb-surface-raised);
+  border: 1px solid var(--hb-line);
+  border-radius: 10px;
+  min-width: 0;
+  padding: 12px;
+}
+
+.health-history__entry[data-active] {
+  border-color: color-mix(in srgb, var(--hb-accent) 58%, var(--hb-line));
+  box-shadow: inset 3px 0 0 var(--hb-accent);
+}
+
+.health-history__entry-header,
+.health-history__entry-footer {
+  align-items: center;
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  min-width: 0;
+}
+
+.health-history__entry-header > div {
+  display: flex;
+  flex: 1 1 auto;
+  gap: 8px;
+  min-width: 0;
+}
+
+.health-history__entry-header strong {
+  flex: 0 0 auto;
+  font-size: 0.78rem;
+}
+
+.health-history__entry-header code {
+  color: var(--hb-muted);
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font-size: 0.58rem;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.health-history__status--ready {
+  border-color: color-mix(in srgb, var(--hb-amber) 45%, var(--hb-line));
+  color: var(--hb-amber);
+}
+
+.health-history__status--confirmed {
+  border-color: color-mix(in srgb, var(--hb-accent) 45%, var(--hb-line));
+  color: var(--hb-accent);
+}
+
+.health-history__status--failed {
+  border-color: color-mix(in srgb, var(--hb-red) 45%, var(--hb-line));
+  color: var(--hb-red);
+}
+
+.health-history__cards {
+  display: grid;
+  gap: 9px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: 10px;
+}
+
+.health-history__card {
+  background: var(--hb-surface-soft);
+  border: 1px solid color-mix(in srgb, var(--hb-line) 80%, transparent);
+  border-radius: 8px;
+  min-width: 0;
+  padding: 11px;
+}
+
+.health-history__card--result {
+  background:
+    linear-gradient(145deg, color-mix(in srgb, #79a9d6 4%, transparent), transparent 65%),
+    var(--hb-surface);
+}
+
+.health-history__action-copy,
+.health-history__card > strong {
+  display: block;
+  font-size: 0.75rem;
+  margin: 6px 0 0;
+}
+
+.health-history__card p,
+.health-history__answer {
+  color: var(--hb-muted);
+  font-size: 0.68rem;
+  margin: 5px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.health-history__answer {
+  color: var(--hb-ink);
+}
+
+.health-history__resources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.health-history__resources code {
+  background: color-mix(in srgb, var(--hb-line) 17%, transparent);
+  border-radius: 5px;
+  color: var(--hb-muted);
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font-size: 0.55rem;
+  overflow-wrap: anywhere;
+  padding: 2px 5px;
+}
+
+.health-history__error {
+  color: var(--hb-red);
+  display: block;
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font-size: 0.58rem;
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}
+
+.health-history__entry-footer {
+  align-items: flex-end;
+  margin-top: 10px;
+}
+
+.health-history__entry-footer > span {
+  color: var(--hb-muted);
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font-size: 0.56rem;
+}
+
+.health-history__restore {
+  flex: 0 0 auto;
+}
+
 .health-journey {
   list-style: none;
   margin: 0;
@@ -1296,6 +1547,20 @@
     padding: 24px 20px;
   }
 
+  .health-history__barrier,
+  .health-history__entry-footer {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .health-history__cards {
+    grid-template-columns: 1fr;
+  }
+
+  .health-history__restore {
+    align-self: flex-start;
+  }
+
   .health-builder__summary > div:not(.health-builder__state) {
     padding: 12px;
   }
@@ -1370,6 +1635,29 @@
     border-radius: 12px;
     margin: 0 -4px;
     padding: 22px 16px;
+  }
+
+  .health-history {
+    margin-left: -4px;
+    margin-right: -4px;
+    padding: 14px;
+  }
+
+  .health-history__list {
+    max-height: min(330px, 50vh);
+  }
+
+  .health-history__barrier-actions {
+    width: 100%;
+  }
+
+  .health-history__barrier-actions button {
+    flex: 1 1 120px;
+  }
+
+  .health-history__entry-header {
+    align-items: flex-start;
+    flex-wrap: wrap;
   }
 
   .health-builder__summary {
