@@ -1,0 +1,1490 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://decgenui-lab.local/a2ui/health-builder-state.schema.json",
+  "title": "Canonical A2UI Health Model Builder State",
+  "description": "Server-owned domain state, derived preview, and committed A2UI surface for one builder session.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "modelName",
+    "resourceGroup",
+    "location",
+    "workloadClass",
+    "architectureFlavor",
+    "outcomes",
+    "availableResources",
+    "selectedResourceIds",
+    "resourceOverrides",
+    "flows",
+    "answerLedger",
+    "openGaps",
+    "stage",
+    "chatHistory",
+    "compiledPreview",
+    "dataModelOwnership",
+    "surface"
+  ],
+  "properties": {
+    "modelName": {
+      "$ref": "model-resources.schema.json#/$defs/armName"
+    },
+    "resourceGroup": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 90
+    },
+    "location": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100
+    },
+    "workloadClass": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100
+    },
+    "architectureFlavor": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100
+    },
+    "outcomes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Outcome"
+      },
+      "uniqueItems": true
+    },
+    "availableResources": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/AzureResource"
+      }
+    },
+    "selectedResourceIds": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ArmResourceId"
+      },
+      "uniqueItems": true
+    },
+    "resourceOverrides": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/ArmResourceId"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/ResourceOverride"
+      }
+    },
+    "flows": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Flow"
+      }
+    },
+    "answerLedger": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/AnswerLedgerEntry"
+      }
+    },
+    "openGaps": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/OpenGap"
+      }
+    },
+    "stage": {
+      "$ref": "#/$defs/Stage"
+    },
+    "chatHistory": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ChatEntry"
+      }
+    },
+    "compiledPreview": {
+      "$ref": "#/$defs/CompiledPreview"
+    },
+    "dataModelOwnership": {
+      "$ref": "#/$defs/DataModelOwnership"
+    },
+    "surface": {
+      "$ref": "#/$defs/CommittedSurface"
+    }
+  },
+  "$defs": {
+    "ArmResourceId": {
+      "type": "string",
+      "pattern": "^/subscriptions/[^/\\s]+(?:/[^/\\s]+)+$",
+      "description": "A full Azure Resource Manager resource ID."
+    },
+    "Timestamp": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "JsonValue": {
+      "description": "Any JSON value.",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/JsonValue"
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          }
+        }
+      ]
+    },
+    "Impact": {
+      "type": "string",
+      "enum": [
+        "Limited",
+        "Standard",
+        "Suppressed"
+      ]
+    },
+    "Provenance": {
+      "type": "string",
+      "enum": [
+        "inventory",
+        "reader",
+        "measurement",
+        "assumption",
+        "user"
+      ]
+    },
+    "Stage": {
+      "type": "string",
+      "enum": [
+        "resources",
+        "model",
+        "review"
+      ]
+    },
+    "Outcome": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 260
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "healthObjective": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        }
+      }
+    },
+    "MetricDefinition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "displayName",
+        "metricNamespace",
+        "metricName",
+        "aggregationType",
+        "timeGrain",
+        "refreshInterval",
+        "dataUnit"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,127}$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 260
+        },
+        "metricNamespace": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "metricName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "aggregationType": {
+          "enum": [
+            "Average",
+            "Count",
+            "Maximum",
+            "Minimum",
+            "None",
+            "Total"
+          ]
+        },
+        "timeGrain": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "refreshInterval": {
+          "$ref": "model-resources.schema.json#/$defs/interval"
+        },
+        "dataUnit": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "dimensionFilter": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        },
+        "observedValue": {
+          "type": "number"
+        },
+        "observedAtUtc": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "evaluationRules": {
+          "$ref": "model-resources.schema.json#/$defs/evaluationRules"
+        }
+      }
+    },
+    "AzureResource": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "type",
+        "resourceGroup",
+        "location",
+        "availabilityState",
+        "metrics"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ArmResourceId"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 260
+        },
+        "type": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 260
+        },
+        "resourceGroup": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 90
+        },
+        "location": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "availabilityState": {
+          "enum": [
+            "Available",
+            "Degraded",
+            "Unavailable",
+            "Unknown"
+          ]
+        },
+        "availabilityObservedAtUtc": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "metrics": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MetricDefinition"
+          }
+        },
+        "tags": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "ResourceOverride": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "purpose",
+        "impact",
+        "provenance"
+      ],
+      "properties": {
+        "purpose": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "impact": {
+          "$ref": "#/$defs/Impact"
+        },
+        "provenance": {
+          "$ref": "#/$defs/Provenance"
+        }
+      }
+    },
+    "ResourceBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "resourceId",
+        "purpose",
+        "impact"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$"
+        },
+        "resourceId": {
+          "$ref": "#/$defs/ArmResourceId"
+        },
+        "purpose": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "impact": {
+          "$ref": "#/$defs/Impact"
+        }
+      }
+    },
+    "HealthSignal": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/MetricSignal"
+        },
+        {
+          "$ref": "#/$defs/LogSignal"
+        },
+        {
+          "$ref": "#/$defs/PrometheusSignal"
+        },
+        {
+          "$ref": "#/$defs/ResourceHealthSignal"
+        }
+      ],
+      "discriminator": {
+        "propertyName": "kind"
+      }
+    },
+    "MetricSignal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "kind",
+        "resourceId",
+        "definition",
+        "evaluationRules"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 260
+        },
+        "kind": {
+          "const": "AzureResourceMetric"
+        },
+        "resourceId": {
+          "$ref": "#/$defs/ArmResourceId"
+        },
+        "definition": {
+          "$ref": "#/$defs/MetricDefinition"
+        },
+        "evaluationRules": {
+          "$ref": "model-resources.schema.json#/$defs/evaluationRules"
+        },
+        "provenance": {
+          "$ref": "#/$defs/Provenance"
+        }
+      }
+    },
+    "LogSignal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "kind",
+        "workspaceResourceId",
+        "queryText",
+        "evaluationRules"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 260
+        },
+        "kind": {
+          "const": "LogAnalyticsQuery"
+        },
+        "workspaceResourceId": {
+          "$ref": "#/$defs/ArmResourceId"
+        },
+        "queryText": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 5000
+        },
+        "valueColumnName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "timeGrain": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "refreshInterval": {
+          "$ref": "model-resources.schema.json#/$defs/interval"
+        },
+        "dataUnit": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "evaluationRules": {
+          "$ref": "model-resources.schema.json#/$defs/evaluationRules"
+        },
+        "provenance": {
+          "$ref": "#/$defs/Provenance"
+        }
+      }
+    },
+    "PrometheusSignal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "kind",
+        "workspaceResourceId",
+        "queryText",
+        "evaluationRules"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 260
+        },
+        "kind": {
+          "const": "PrometheusMetricsQuery"
+        },
+        "workspaceResourceId": {
+          "$ref": "#/$defs/ArmResourceId"
+        },
+        "queryText": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 5000
+        },
+        "timeGrain": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "refreshInterval": {
+          "$ref": "model-resources.schema.json#/$defs/interval"
+        },
+        "dataUnit": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "evaluationRules": {
+          "$ref": "model-resources.schema.json#/$defs/evaluationRules"
+        },
+        "provenance": {
+          "$ref": "#/$defs/Provenance"
+        }
+      }
+    },
+    "ResourceHealthSignal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "kind",
+        "resourceId"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 260
+        },
+        "kind": {
+          "const": "AzureResourceHealth"
+        },
+        "resourceId": {
+          "$ref": "#/$defs/ArmResourceId"
+        },
+        "provenance": {
+          "$ref": "#/$defs/Provenance"
+        }
+      }
+    },
+    "Component": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "resourceBindings",
+        "signals"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 260
+        },
+        "purpose": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "impact": {
+          "$ref": "#/$defs/Impact"
+        },
+        "resourceBindings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ResourceBinding"
+          }
+        },
+        "signals": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/HealthSignal"
+          }
+        }
+      }
+    },
+    "Flow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "objective",
+        "components"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 260
+        },
+        "objective": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "failureScenario": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "healthObjective": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "components": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Component"
+          }
+        }
+      }
+    },
+    "AnswerLedgerEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "questionId",
+        "state",
+        "provenance",
+        "scopeHash",
+        "timestampUtc",
+        "sequence"
+      ],
+      "properties": {
+        "questionId": {
+          "type": "string",
+          "pattern": "^Q_[A-Z0-9_]+$"
+        },
+        "state": {
+          "enum": [
+            "known",
+            "unknown",
+            "declined",
+            "cleared"
+          ]
+        },
+        "value": {
+          "$ref": "#/$defs/JsonValue"
+        },
+        "provenance": {
+          "$ref": "#/$defs/Provenance"
+        },
+        "scopeHash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{16}$"
+        },
+        "timestampUtc": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "const": "known"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "required": [
+              "value"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "value"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "OpenGap": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "summary",
+        "provenance"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "questionId": {
+          "type": "string",
+          "pattern": "^Q_[A-Z0-9_]+$"
+        },
+        "targetEntityId": {
+          "type": "string",
+          "maxLength": 260
+        },
+        "targetResourceIds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ArmResourceId"
+          },
+          "uniqueItems": true
+        },
+        "severity": {
+          "enum": [
+            "info",
+            "warning",
+            "blocking"
+          ]
+        },
+        "provenance": {
+          "$ref": "#/$defs/Provenance"
+        }
+      }
+    },
+    "ChatEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "role",
+        "text",
+        "turnId",
+        "revision",
+        "timestampUtc"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "role": {
+          "enum": [
+            "user",
+            "assistant"
+          ]
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16000
+        },
+        "turnId": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 64
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "timestampUtc": {
+          "$ref": "#/$defs/Timestamp"
+        }
+      }
+    },
+    "PreviewEntity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "properties"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "model-resources.schema.json#/$defs/armName"
+        },
+        "properties": {
+          "$ref": "model-resources.schema.json#/$defs/entity"
+        }
+      }
+    },
+    "PreviewRelationship": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "properties"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "model-resources.schema.json#/$defs/armName"
+        },
+        "properties": {
+          "$ref": "model-resources.schema.json#/$defs/relationship"
+        }
+      }
+    },
+    "PreviewSignalDefinition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "properties"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "model-resources.schema.json#/$defs/armName"
+        },
+        "properties": {
+          "$ref": "model-resources.schema.json#/$defs/signalDefinition"
+        }
+      }
+    },
+    "PreviewModel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "entities",
+        "relationships",
+        "signalDefinitions"
+      ],
+      "properties": {
+        "entities": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PreviewEntity"
+          }
+        },
+        "relationships": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PreviewRelationship"
+          }
+        },
+        "signalDefinitions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PreviewSignalDefinition"
+          }
+        }
+      }
+    },
+    "DiffChange": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "op",
+        "kind",
+        "name",
+        "reason"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "op": {
+          "enum": [
+            "add",
+            "change",
+            "remove"
+          ]
+        },
+        "kind": {
+          "enum": [
+            "entity",
+            "relationship",
+            "signalDefinition"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 260
+        },
+        "before": {
+          "$ref": "#/$defs/JsonValue"
+        },
+        "after": {
+          "$ref": "#/$defs/JsonValue"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "add"
+              }
+            },
+            "required": [
+              "op"
+            ]
+          },
+          "then": {
+            "required": [
+              "after"
+            ],
+            "not": {
+              "required": [
+                "before"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "remove"
+              }
+            },
+            "required": [
+              "op"
+            ]
+          },
+          "then": {
+            "required": [
+              "before"
+            ],
+            "not": {
+              "required": [
+                "after"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "change"
+              }
+            },
+            "required": [
+              "op"
+            ]
+          },
+          "then": {
+            "required": [
+              "before",
+              "after"
+            ]
+          }
+        }
+      ]
+    },
+    "SignalVerification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "entity",
+        "signal",
+        "query",
+        "status"
+      ],
+      "properties": {
+        "entity": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 260
+        },
+        "signal": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 260
+        },
+        "query": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 5000
+        },
+        "status": {
+          "enum": [
+            "verified",
+            "not_run",
+            "denied",
+            "unsupported",
+            "unknown",
+            "failed"
+          ]
+        },
+        "value": {
+          "$ref": "#/$defs/JsonValue"
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 2000
+        }
+      }
+    },
+    "Finding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "severity",
+        "entity",
+        "text"
+      ],
+      "properties": {
+        "severity": {
+          "enum": [
+            "low",
+            "medium",
+            "high",
+            "blocking"
+          ]
+        },
+        "entity": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 260
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "changeIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "HealthDiff": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "summary",
+        "changes",
+        "verification",
+        "findings"
+      ],
+      "properties": {
+        "kind": {
+          "const": "diff"
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "changes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DiffChange"
+          }
+        },
+        "verification": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SignalVerification"
+          }
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Finding"
+          }
+        }
+      }
+    },
+    "Readiness": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "score",
+        "maxScore",
+        "maturity",
+        "answeredCount",
+        "openGapCount",
+        "blockerCount",
+        "warningCount",
+        "applyEligible"
+      ],
+      "properties": {
+        "score": {
+          "type": "number",
+          "minimum": 0
+        },
+        "maxScore": {
+          "type": "number",
+          "minimum": 1
+        },
+        "maturity": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "answeredCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "openGapCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "blockerCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "warningCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "applyEligible": {
+          "type": "boolean"
+        }
+      }
+    },
+    "Milestone": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "label",
+        "status"
+      ],
+      "properties": {
+        "id": {
+          "enum": [
+            "resources",
+            "model",
+            "review"
+          ]
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "active",
+            "done",
+            "stale"
+          ]
+        },
+        "detail": {
+          "type": "string",
+          "maxLength": 1000
+        }
+      }
+    },
+    "DomainError": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "message"
+      ],
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "path": {
+          "type": "string",
+          "pattern": "^/"
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "repairable": {
+          "type": "boolean"
+        }
+      }
+    },
+    "CompiledPreview": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaVersion",
+        "scopeHash",
+        "compiledAtUtc",
+        "model",
+        "diff",
+        "signals",
+        "readiness",
+        "milestones",
+        "domainErrors"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": "1.0.0"
+        },
+        "scopeHash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{16}$"
+        },
+        "compiledAtUtc": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "model": {
+          "$ref": "#/$defs/PreviewModel"
+        },
+        "diff": {
+          "$ref": "#/$defs/HealthDiff"
+        },
+        "signals": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/HealthSignal"
+          }
+        },
+        "readiness": {
+          "$ref": "#/$defs/Readiness"
+        },
+        "milestones": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Milestone"
+          }
+        },
+        "domainErrors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DomainError"
+          }
+        }
+      }
+    },
+    "DataModelOwnership": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "serverOwnedPaths",
+        "surfaceOwnedPaths",
+        "agentWriteRule"
+      ],
+      "properties": {
+        "serverOwnedPaths": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "const": "/model"
+            },
+            {
+              "const": "/diff"
+            },
+            {
+              "const": "/signals"
+            },
+            {
+              "const": "/gaps"
+            },
+            {
+              "const": "/readiness"
+            },
+            {
+              "const": "/milestones"
+            },
+            {
+              "const": "/resources"
+            },
+            {
+              "const": "/stage"
+            }
+          ],
+          "items": false,
+          "minItems": 8,
+          "maxItems": 8
+        },
+        "surfaceOwnedPaths": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "const": "/draft"
+            },
+            {
+              "const": "/ui"
+            }
+          ],
+          "items": false,
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "agentWriteRule": {
+          "const": "A2UIBuilderAgent may submit updateDataModel writes only below /draft or /ui. The server derives every server-owned root."
+        }
+      },
+      "description": "Frozen ownership policy. Server-owned roots carry compiled CloudHealth truth; only /draft and /ui accept A2UI form updates."
+    },
+    "SurfaceDataModel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "model",
+        "diff",
+        "signals",
+        "gaps",
+        "readiness",
+        "milestones",
+        "resources",
+        "stage",
+        "draft",
+        "ui"
+      ],
+      "properties": {
+        "model": {
+          "$ref": "#/$defs/PreviewModel"
+        },
+        "diff": {
+          "$ref": "#/$defs/HealthDiff"
+        },
+        "signals": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/HealthSignal"
+          }
+        },
+        "gaps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/OpenGap"
+          }
+        },
+        "readiness": {
+          "$ref": "#/$defs/Readiness"
+        },
+        "milestones": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Milestone"
+          }
+        },
+        "resources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AzureResource"
+          }
+        },
+        "stage": {
+          "$ref": "#/$defs/Stage"
+        },
+        "draft": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "ui": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      }
+    },
+    "CommittedComponent": {
+      "type": "object",
+      "required": [
+        "id",
+        "component"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "component": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": true
+    },
+    "CommittedSurface": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "surfaceId",
+        "catalogId",
+        "revision",
+        "components",
+        "dataModel",
+        "messages",
+        "updatedAtUtc"
+      ],
+      "properties": {
+        "surfaceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "catalogId": {
+          "const": "https://decgenui-lab.local/a2ui/catalogs/health-builder/catalog.json"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "components": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/CommittedComponent"
+          }
+        },
+        "dataModel": {
+          "$ref": "#/$defs/SurfaceDataModel"
+        },
+        "messages": {
+          "type": "array",
+          "items": {
+            "$ref": "v1_0/agent_to_renderer.json"
+          }
+        },
+        "updatedAtUtc": {
+          "$ref": "#/$defs/Timestamp"
+        }
+      }
+    }
+  }
+}

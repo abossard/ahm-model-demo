@@ -1,0 +1,865 @@
+{
+  "schemaVersion": "1.0.0",
+  "subscriptionId": "00000000-0000-4000-8000-000000000001",
+  "workloads": [
+    {
+      "id": "contoso-commerce",
+      "name": "Contoso commerce platform",
+      "description": "A synchronous storefront that serves pages, reads a catalog, and commits purchases.",
+      "resourceGroup": "rg-contoso-commerce-prod",
+      "location": "eastus2",
+      "workloadClass": "interactive",
+      "architectureFlavor": "spa",
+      "outcomes": [
+        {
+          "id": "O_STOREFRONT_AVAILABLE",
+          "name": "Browse the storefront",
+          "summary": "Customers can browse products and complete checkout.",
+          "healthObjective": 99.9
+        }
+      ],
+      "resourceIds": [
+        "/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/rg-contoso-commerce-prod/providers/Microsoft.Cdn/profiles/fd-contoso-global/afdEndpoints/storefront",
+        "/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/rg-contoso-commerce-prod/providers/Microsoft.Web/sites/app-contoso-store",
+        "/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/rg-contoso-commerce-prod/providers/Microsoft.Sql/servers/sql-contoso-store/databases/commerce",
+        "/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/rg-contoso-commerce-prod/providers/Microsoft.DocumentDB/databaseAccounts/cosmos-contoso-catalog",
+        "/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/rg-contoso-commerce-prod/providers/Microsoft.Storage/storageAccounts/stcontosoprod01",
+        "/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/rg-contoso-commerce-prod/providers/Microsoft.KeyVault/vaults/kv-contoso-prod",
+        "/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/rg-contoso-commerce-prod/providers/Microsoft.Cache/Redis/cache-contoso-prod"
+      ]
+    },
+    {
+      "id": "contoso-orders",
+      "name": "Contoso order processing",
+      "description": "An event-driven API and worker system that accepts and completes customer orders.",
+      "resourceGroup": "rg-contoso-orders-prod",
+      "location": "westeurope",
+      "workloadClass": "workflow",
+      "architectureFlavor": "queue",
+      "outcomes": [
+        {
+          "id": "O_ORDER_PROCESSING",
+          "name": "Complete order processing",
+          "summary": "Accepted orders progress and finish inside the expected time window.",
+          "healthObjective": 99.5
+        }
+      ],
+      "resourceIds": [
+        "/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/rg-contoso-orders-prod/providers/Microsoft.Network/applicationGateways/agw-contoso-orders",
+        "/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/rg-contoso-orders-prod/providers/Microsoft.App/containerApps/ca-contoso-order-api",
+        "/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/rg-contoso-orders-prod/providers/Microsoft.App/containerApps/ca-contoso-order-worker",
+        "/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/rg-contoso-orders-prod/providers/Microsoft.ServiceBus/namespaces/sb-contoso-orders",
+        "/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/rg-contoso-orders-prod/providers/Microsoft.DocumentDB/databaseAccounts/cosmos-contoso-orders",
+        "/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/rg-contoso-orders-prod/providers/Microsoft.Storage/storageAccounts/stcontosoorders01",
+        "/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/rg-contoso-orders-prod/providers/Microsoft.KeyVault/vaults/kv-contoso-orders"
+      ]
+    }
+  ],
+  "resources": [
+    {
+      "id": "/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/rg-contoso-commerce-prod/providers/Microsoft.Cdn/profiles/fd-contoso-global/afdEndpoints/storefront",
+      "name": "storefront",
+      "type": "Microsoft.Cdn/profiles/afdEndpoints",
+      "resourceGroup": "rg-contoso-commerce-prod",
+      "location": "global",
+      "availabilityState": "Available",
+      "availabilityObservedAtUtc": "2026-12-08T15:00:00Z",
+      "metrics": [
+        {
+          "id": "origin-health",
+          "displayName": "Origin health percentage",
+          "metricNamespace": "Microsoft.Cdn/profiles/afdEndpoints",
+          "metricName": "OriginHealthPercentage",
+          "aggregationType": "Average",
+          "timeGrain": "PT5M",
+          "refreshInterval": "PT5M",
+          "dataUnit": "Percent",
+          "observedValue": 99.9,
+          "observedAtUtc": "2026-12-08T15:00:00Z",
+          "evaluationRules": {
+            "unhealthyRule": {
+              "operator": "LessThan",
+              "threshold": 95
+            },
+            "degradedRule": {
+              "operator": "LessThan",
+              "threshold": 99.0
+            }
+          }
+        },
+        {
+          "id": "edge-latency",
+          "displayName": "Total latency",
+          "metricNamespace": "Microsoft.Cdn/profiles/afdEndpoints",
+          "metricName": "TotalLatency",
+          "aggregationType": "Average",
+          "timeGrain": "PT5M",
+          "refreshInterval": "PT5M",
+          "dataUnit": "Milliseconds",
+          "observedValue": 42,
+          "observedAtUtc": "2026-12-08T15:00:00Z",
+          "evaluationRules": {
+            "unhealthyRule": {
+              "operator": "GreaterThan",
+              "threshold": 1000
+            },
+            "degradedRule": {
+              "operator": "GreaterThan",
+              "threshold": 600
+            }
+          }
+        }
+      ],
+      "tags": {
+        "workload": "commerce"
+      }
+    },
+    {
+      "id": "/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/rg-contoso-commerce-prod/providers/Microsoft.Web/sites/app-contoso-store",
+      "name": "app-contoso-store",
+      "type": "Microsoft.Web/sites",
+      "resourceGroup": "rg-contoso-commerce-prod",
+      "location": "eastus2",
+      "availabilityState": "Available",
+      "availabilityObservedAtUtc": "2026-12-08T15:00:00Z",
+      "metrics": [
+        {
+          "id": "http-five-xx",
+          "displayName": "HTTP 5xx responses",
+          "metricNamespace": "Microsoft.Web/sites",
+          "metricName": "Http5xx",
+          "aggregationType": "Total",
+          "timeGrain": "PT5M",
+          "refreshInterval": "PT5M",
+          "dataUnit": "Count",
+          "observedValue": 0,
+          "observedAtUtc": "2026-12-08T15:00:00Z",
+          "evaluationRules": {
+            "unhealthyRule": {
+              "operator": "GreaterThan",
+              "threshold": 10
+            },
+            "degradedRule": {
+              "operator": "GreaterThan",
+              "threshold": 1
+            }
+          }
+        },
+        {
+          "id": "response-time",
+          "displayName": "Average response time",
+          "metricNamespace": "Microsoft.Web/sites",
+          "metricName": "AverageResponseTime",
+          "aggregationType": "Average",
+          "timeGrain": "PT5M",
+          "refreshInterval": "PT5M",
+          "dataUnit": "Seconds",
+          "observedValue": 0.34,
+          "observedAtUtc": "2026-12-08T15:00:00Z",
+          "evaluationRules": {
+            "unhealthyRule": {
+              "operator": "GreaterThan",
+              "threshold": 3
+            },
+            "degradedRule": {
+              "operator": "GreaterThan",
+              "threshold": 1.5
+            }
+          }
+        }
+      ],
+      "tags": {
+        "workload": "commerce",
+        "tier": "frontend"
+      }
+    },
+    {
+      "id": "/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/rg-contoso-commerce-prod/providers/Microsoft.Sql/servers/sql-contoso-store/databases/commerce",
+      "name": "commerce",
+      "type": "Microsoft.Sql/servers/databases",
+      "resourceGroup": "rg-contoso-commerce-prod",
+      "location": "eastus2",
+      "availabilityState": "Available",
+      "availabilityObservedAtUtc": "2026-12-08T15:00:00Z",
+      "metrics": [
+        {
+          "id": "sql-cpu",
+          "displayName": "SQL CPU percentage",
+          "metricNamespace": "Microsoft.Sql/servers/databases",
+          "metricName": "cpu_percent",
+          "aggregationType": "Average",
+          "timeGrain": "PT5M",
+          "refreshInterval": "PT5M",
+          "dataUnit": "Percent",
+          "observedValue": 37,
+          "observedAtUtc": "2026-12-08T15:00:00Z",
+          "evaluationRules": {
+            "unhealthyRule": {
+              "operator": "GreaterThan",
+              "threshold": 90
+            },
+            "degradedRule": {
+              "operator": "GreaterThan",
+              "threshold": 75
+            }
+          }
+        },
+        {
+          "id": "sql-deadlocks",
+          "displayName": "SQL deadlocks",
+          "metricNamespace": "Microsoft.Sql/servers/databases",
+          "metricName": "deadlock",
+          "aggregationType": "Total",
+          "timeGrain": "PT5M",
+          "refreshInterval": "PT5M",
+          "dataUnit": "Count",
+          "observedValue": 0,
+          "observedAtUtc": "2026-12-08T15:00:00Z",
+          "evaluationRules": {
+            "unhealthyRule": {
+              "operator": "GreaterThan",
+              "threshold": 2
+            },
+            "degradedRule": {
+              "operator": "GreaterThan",
+              "threshold": 0
+            }
+          }
+        }
+      ],
+      "tags": {
+        "workload": "commerce",
+        "data": "transactional"
+      }
+    },
+    {
+      "id": "/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/rg-contoso-commerce-prod/providers/Microsoft.DocumentDB/databaseAccounts/cosmos-contoso-catalog",
+      "name": "cosmos-contoso-catalog",
+      "type": "Microsoft.DocumentDB/databaseAccounts",
+      "resourceGroup": "rg-contoso-commerce-prod",
+      "location": "eastus2",
+      "availabilityState": "Available",
+      "availabilityObservedAtUtc": "2026-12-08T15:00:00Z",
+      "metrics": [
+        {
+          "id": "cosmos-availability",
+          "displayName": "Cosmos DB availability",
+          "metricNamespace": "Microsoft.DocumentDB/databaseAccounts",
+          "metricName": "Availability",
+          "aggregationType": "Average",
+          "timeGrain": "PT5M",
+          "refreshInterval": "PT5M",
+          "dataUnit": "Percent",
+          "observedValue": 99.99,
+          "observedAtUtc": "2026-12-08T15:00:00Z",
+          "evaluationRules": {
+            "unhealthyRule": {
+              "operator": "LessThan",
+              "threshold": 99.0
+            },
+            "degradedRule": {
+              "operator": "LessThan",
+              "threshold": 99.9
+            }
+          }
+        },
+        {
+          "id": "cosmos-ru",
+          "displayName": "Normalized RU consumption",
+          "metricNamespace": "Microsoft.DocumentDB/databaseAccounts",
+          "metricName": "NormalizedRUConsumption",
+          "aggregationType": "Maximum",
+          "timeGrain": "PT5M",
+          "refreshInterval": "PT5M",
+          "dataUnit": "Percent",
+          "observedValue": 41,
+          "observedAtUtc": "2026-12-08T15:00:00Z",
+          "evaluationRules": {
+            "unhealthyRule": {
+              "operator": "GreaterThan",
+              "threshold": 90
+            },
+            "degradedRule": {
+              "operator": "GreaterThan",
+              "threshold": 80
+            }
+          }
+        }
+      ],
+      "tags": {
+        "workload": "commerce",
+        "data": "catalog"
+      }
+    },
+    {
+      "id": "/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/rg-contoso-commerce-prod/providers/Microsoft.Storage/storageAccounts/stcontosoprod01",
+      "name": "stcontosoprod01",
+      "type": "Microsoft.Storage/storageAccounts",
+      "resourceGroup": "rg-contoso-commerce-prod",
+      "location": "eastus2",
+      "availabilityState": "Available",
+      "availabilityObservedAtUtc": "2026-12-08T15:00:00Z",
+      "metrics": [
+        {
+          "id": "storage-availability",
+          "displayName": "Storage availability",
+          "metricNamespace": "Microsoft.Storage/storageAccounts",
+          "metricName": "Availability",
+          "aggregationType": "Average",
+          "timeGrain": "PT5M",
+          "refreshInterval": "PT5M",
+          "dataUnit": "Percent",
+          "observedValue": 100,
+          "observedAtUtc": "2026-12-08T15:00:00Z",
+          "evaluationRules": {
+            "unhealthyRule": {
+              "operator": "LessThan",
+              "threshold": 99.0
+            },
+            "degradedRule": {
+              "operator": "LessThan",
+              "threshold": 99.9
+            }
+          }
+        },
+        {
+          "id": "storage-latency",
+          "displayName": "End-to-end success latency",
+          "metricNamespace": "Microsoft.Storage/storageAccounts",
+          "metricName": "SuccessE2ELatency",
+          "aggregationType": "Average",
+          "timeGrain": "PT5M",
+          "refreshInterval": "PT5M",
+          "dataUnit": "Milliseconds",
+          "observedValue": 18,
+          "observedAtUtc": "2026-12-08T15:00:00Z",
+          "evaluationRules": {
+            "unhealthyRule": {
+              "operator": "GreaterThan",
+              "threshold": 500
+            },
+            "degradedRule": {
+              "operator": "GreaterThan",
+              "threshold": 250
+            }
+          }
+        }
+      ],
+      "tags": {
+        "workload": "commerce"
+      }
+    },
+    {
+      "id": "/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/rg-contoso-commerce-prod/providers/Microsoft.KeyVault/vaults/kv-contoso-prod",
+      "name": "kv-contoso-prod",
+      "type": "Microsoft.KeyVault/vaults",
+      "resourceGroup": "rg-contoso-commerce-prod",
+      "location": "eastus2",
+      "availabilityState": "Available",
+      "availabilityObservedAtUtc": "2026-12-08T15:00:00Z",
+      "metrics": [
+        {
+          "id": "vault-availability",
+          "displayName": "Key Vault availability",
+          "metricNamespace": "Microsoft.KeyVault/vaults",
+          "metricName": "Availability",
+          "aggregationType": "Average",
+          "timeGrain": "PT5M",
+          "refreshInterval": "PT5M",
+          "dataUnit": "Percent",
+          "observedValue": 100,
+          "observedAtUtc": "2026-12-08T15:00:00Z",
+          "evaluationRules": {
+            "unhealthyRule": {
+              "operator": "LessThan",
+              "threshold": 99.0
+            },
+            "degradedRule": {
+              "operator": "LessThan",
+              "threshold": 99.9
+            }
+          }
+        },
+        {
+          "id": "vault-latency",
+          "displayName": "Key Vault service API latency",
+          "metricNamespace": "Microsoft.KeyVault/vaults",
+          "metricName": "ServiceApiLatency",
+          "aggregationType": "Average",
+          "timeGrain": "PT5M",
+          "refreshInterval": "PT5M",
+          "dataUnit": "Milliseconds",
+          "observedValue": 26,
+          "observedAtUtc": "2026-12-08T15:00:00Z",
+          "evaluationRules": {
+            "unhealthyRule": {
+              "operator": "GreaterThan",
+              "threshold": 1000
+            },
+            "degradedRule": {
+              "operator": "GreaterThan",
+              "threshold": 500
+            }
+          }
+        }
+      ],
+      "tags": {
+        "workload": "commerce"
+      }
+    },
+    {
+      "id": "/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/rg-contoso-commerce-prod/providers/Microsoft.Cache/Redis/cache-contoso-prod",
+      "name": "cache-contoso-prod",
+      "type": "Microsoft.Cache/Redis",
+      "resourceGroup": "rg-contoso-commerce-prod",
+      "location": "eastus2",
+      "availabilityState": "Available",
+      "availabilityObservedAtUtc": "2026-12-08T15:00:00Z",
+      "metrics": [
+        {
+          "id": "redis-cpu",
+          "displayName": "Redis server load",
+          "metricNamespace": "Microsoft.Cache/Redis",
+          "metricName": "serverLoad",
+          "aggregationType": "Average",
+          "timeGrain": "PT5M",
+          "refreshInterval": "PT5M",
+          "dataUnit": "Percent",
+          "observedValue": 31,
+          "observedAtUtc": "2026-12-08T15:00:00Z",
+          "evaluationRules": {
+            "unhealthyRule": {
+              "operator": "GreaterThan",
+              "threshold": 90
+            },
+            "degradedRule": {
+              "operator": "GreaterThan",
+              "threshold": 75
+            }
+          }
+        },
+        {
+          "id": "redis-connections",
+          "displayName": "Redis connected clients",
+          "metricNamespace": "Microsoft.Cache/Redis",
+          "metricName": "connectedclients",
+          "aggregationType": "Average",
+          "timeGrain": "PT5M",
+          "refreshInterval": "PT5M",
+          "dataUnit": "Count",
+          "observedValue": 84,
+          "observedAtUtc": "2026-12-08T15:00:00Z",
+          "evaluationRules": {
+            "unhealthyRule": {
+              "operator": "GreaterThan",
+              "threshold": 10000
+            },
+            "degradedRule": {
+              "operator": "GreaterThan",
+              "threshold": 8000
+            }
+          }
+        }
+      ],
+      "tags": {
+        "workload": "commerce"
+      }
+    },
+    {
+      "id": "/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/rg-contoso-orders-prod/providers/Microsoft.Network/applicationGateways/agw-contoso-orders",
+      "name": "agw-contoso-orders",
+      "type": "Microsoft.Network/applicationGateways",
+      "resourceGroup": "rg-contoso-orders-prod",
+      "location": "westeurope",
+      "availabilityState": "Available",
+      "availabilityObservedAtUtc": "2026-12-08T15:00:00Z",
+      "metrics": [
+        {
+          "id": "gateway-unhealthy-hosts",
+          "displayName": "Unhealthy host count",
+          "metricNamespace": "Microsoft.Network/applicationGateways",
+          "metricName": "UnhealthyHostCount",
+          "aggregationType": "Average",
+          "timeGrain": "PT5M",
+          "refreshInterval": "PT5M",
+          "dataUnit": "Count",
+          "observedValue": 0,
+          "observedAtUtc": "2026-12-08T15:00:00Z",
+          "evaluationRules": {
+            "unhealthyRule": {
+              "operator": "GreaterThan",
+              "threshold": 0
+            },
+            "degradedRule": {
+              "operator": "GreaterThan",
+              "threshold": 0
+            }
+          }
+        },
+        {
+          "id": "gateway-failed-requests",
+          "displayName": "Failed requests",
+          "metricNamespace": "Microsoft.Network/applicationGateways",
+          "metricName": "FailedRequests",
+          "aggregationType": "Total",
+          "timeGrain": "PT5M",
+          "refreshInterval": "PT5M",
+          "dataUnit": "Count",
+          "observedValue": 1,
+          "observedAtUtc": "2026-12-08T15:00:00Z",
+          "evaluationRules": {
+            "unhealthyRule": {
+              "operator": "GreaterThan",
+              "threshold": 10
+            },
+            "degradedRule": {
+              "operator": "GreaterThan",
+              "threshold": 2
+            }
+          }
+        }
+      ],
+      "tags": {
+        "workload": "orders"
+      }
+    },
+    {
+      "id": "/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/rg-contoso-orders-prod/providers/Microsoft.App/containerApps/ca-contoso-order-api",
+      "name": "ca-contoso-order-api",
+      "type": "Microsoft.App/containerApps",
+      "resourceGroup": "rg-contoso-orders-prod",
+      "location": "westeurope",
+      "availabilityState": "Available",
+      "availabilityObservedAtUtc": "2026-12-08T15:00:00Z",
+      "metrics": [
+        {
+          "id": "orders-http-requests",
+          "displayName": "Order API requests",
+          "metricNamespace": "Microsoft.App/containerApps",
+          "metricName": "Requests",
+          "aggregationType": "Total",
+          "timeGrain": "PT5M",
+          "refreshInterval": "PT5M",
+          "dataUnit": "Count",
+          "observedValue": 1240,
+          "observedAtUtc": "2026-12-08T15:00:00Z",
+          "evaluationRules": {
+            "unhealthyRule": {
+              "operator": "Equal",
+              "threshold": 0
+            }
+          }
+        },
+        {
+          "id": "orders-replicas",
+          "displayName": "Ready replicas",
+          "metricNamespace": "Microsoft.App/containerApps",
+          "metricName": "Replicas",
+          "aggregationType": "Average",
+          "timeGrain": "PT5M",
+          "refreshInterval": "PT5M",
+          "dataUnit": "Count",
+          "observedValue": 3,
+          "observedAtUtc": "2026-12-08T15:00:00Z",
+          "evaluationRules": {
+            "unhealthyRule": {
+              "operator": "LessThan",
+              "threshold": 1
+            }
+          }
+        }
+      ],
+      "tags": {
+        "workload": "orders",
+        "role": "api"
+      }
+    },
+    {
+      "id": "/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/rg-contoso-orders-prod/providers/Microsoft.App/containerApps/ca-contoso-order-worker",
+      "name": "ca-contoso-order-worker",
+      "type": "Microsoft.App/containerApps",
+      "resourceGroup": "rg-contoso-orders-prod",
+      "location": "westeurope",
+      "availabilityState": "Degraded",
+      "availabilityObservedAtUtc": "2026-12-08T15:00:00Z",
+      "metrics": [
+        {
+          "id": "worker-restarts",
+          "displayName": "Container restarts",
+          "metricNamespace": "Microsoft.App/containerApps",
+          "metricName": "RestartCount",
+          "aggregationType": "Total",
+          "timeGrain": "PT5M",
+          "refreshInterval": "PT5M",
+          "dataUnit": "Count",
+          "observedValue": 4,
+          "observedAtUtc": "2026-12-08T15:00:00Z",
+          "evaluationRules": {
+            "unhealthyRule": {
+              "operator": "GreaterThan",
+              "threshold": 10
+            },
+            "degradedRule": {
+              "operator": "GreaterThan",
+              "threshold": 3
+            }
+          }
+        },
+        {
+          "id": "worker-replicas",
+          "displayName": "Worker replicas",
+          "metricNamespace": "Microsoft.App/containerApps",
+          "metricName": "Replicas",
+          "aggregationType": "Average",
+          "timeGrain": "PT5M",
+          "refreshInterval": "PT5M",
+          "dataUnit": "Count",
+          "observedValue": 2,
+          "observedAtUtc": "2026-12-08T15:00:00Z",
+          "evaluationRules": {
+            "unhealthyRule": {
+              "operator": "LessThan",
+              "threshold": 1
+            }
+          }
+        }
+      ],
+      "tags": {
+        "workload": "orders",
+        "role": "worker"
+      }
+    },
+    {
+      "id": "/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/rg-contoso-orders-prod/providers/Microsoft.ServiceBus/namespaces/sb-contoso-orders",
+      "name": "sb-contoso-orders",
+      "type": "Microsoft.ServiceBus/namespaces",
+      "resourceGroup": "rg-contoso-orders-prod",
+      "location": "westeurope",
+      "availabilityState": "Available",
+      "availabilityObservedAtUtc": "2026-12-08T15:00:00Z",
+      "metrics": [
+        {
+          "id": "queue-active-messages",
+          "displayName": "Active queue messages",
+          "metricNamespace": "Microsoft.ServiceBus/namespaces",
+          "metricName": "ActiveMessages",
+          "aggregationType": "Average",
+          "timeGrain": "PT5M",
+          "refreshInterval": "PT5M",
+          "dataUnit": "Count",
+          "observedValue": 37,
+          "observedAtUtc": "2026-12-08T15:00:00Z",
+          "evaluationRules": {
+            "unhealthyRule": {
+              "operator": "GreaterThan",
+              "threshold": 5000
+            },
+            "degradedRule": {
+              "operator": "GreaterThan",
+              "threshold": 1000
+            }
+          }
+        },
+        {
+          "id": "service-bus-errors",
+          "displayName": "Service Bus server errors",
+          "metricNamespace": "Microsoft.ServiceBus/namespaces",
+          "metricName": "ServerErrors",
+          "aggregationType": "Total",
+          "timeGrain": "PT5M",
+          "refreshInterval": "PT5M",
+          "dataUnit": "Count",
+          "observedValue": 0,
+          "observedAtUtc": "2026-12-08T15:00:00Z",
+          "evaluationRules": {
+            "unhealthyRule": {
+              "operator": "GreaterThan",
+              "threshold": 5
+            },
+            "degradedRule": {
+              "operator": "GreaterThan",
+              "threshold": 0
+            }
+          }
+        }
+      ],
+      "tags": {
+        "workload": "orders"
+      }
+    },
+    {
+      "id": "/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/rg-contoso-orders-prod/providers/Microsoft.DocumentDB/databaseAccounts/cosmos-contoso-orders",
+      "name": "cosmos-contoso-orders",
+      "type": "Microsoft.DocumentDB/databaseAccounts",
+      "resourceGroup": "rg-contoso-orders-prod",
+      "location": "westeurope",
+      "availabilityState": "Available",
+      "availabilityObservedAtUtc": "2026-12-08T15:00:00Z",
+      "metrics": [
+        {
+          "id": "orders-cosmos-availability",
+          "displayName": "Order store availability",
+          "metricNamespace": "Microsoft.DocumentDB/databaseAccounts",
+          "metricName": "Availability",
+          "aggregationType": "Average",
+          "timeGrain": "PT5M",
+          "refreshInterval": "PT5M",
+          "dataUnit": "Percent",
+          "observedValue": 99.99,
+          "observedAtUtc": "2026-12-08T15:00:00Z",
+          "evaluationRules": {
+            "unhealthyRule": {
+              "operator": "LessThan",
+              "threshold": 99.0
+            },
+            "degradedRule": {
+              "operator": "LessThan",
+              "threshold": 99.9
+            }
+          }
+        },
+        {
+          "id": "orders-cosmos-throttle",
+          "displayName": "Throttled requests",
+          "metricNamespace": "Microsoft.DocumentDB/databaseAccounts",
+          "metricName": "ThrottledRequests",
+          "aggregationType": "Total",
+          "timeGrain": "PT5M",
+          "refreshInterval": "PT5M",
+          "dataUnit": "Count",
+          "observedValue": 2,
+          "observedAtUtc": "2026-12-08T15:00:00Z",
+          "evaluationRules": {
+            "unhealthyRule": {
+              "operator": "GreaterThan",
+              "threshold": 50
+            },
+            "degradedRule": {
+              "operator": "GreaterThan",
+              "threshold": 5
+            }
+          }
+        }
+      ],
+      "tags": {
+        "workload": "orders"
+      }
+    },
+    {
+      "id": "/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/rg-contoso-orders-prod/providers/Microsoft.Storage/storageAccounts/stcontosoorders01",
+      "name": "stcontosoorders01",
+      "type": "Microsoft.Storage/storageAccounts",
+      "resourceGroup": "rg-contoso-orders-prod",
+      "location": "westeurope",
+      "availabilityState": "Available",
+      "availabilityObservedAtUtc": "2026-12-08T15:00:00Z",
+      "metrics": [
+        {
+          "id": "orders-storage-availability",
+          "displayName": "Order blob availability",
+          "metricNamespace": "Microsoft.Storage/storageAccounts",
+          "metricName": "Availability",
+          "aggregationType": "Average",
+          "timeGrain": "PT5M",
+          "refreshInterval": "PT5M",
+          "dataUnit": "Percent",
+          "observedValue": 100,
+          "observedAtUtc": "2026-12-08T15:00:00Z",
+          "evaluationRules": {
+            "unhealthyRule": {
+              "operator": "LessThan",
+              "threshold": 99.0
+            },
+            "degradedRule": {
+              "operator": "LessThan",
+              "threshold": 99.9
+            }
+          }
+        },
+        {
+          "id": "orders-storage-latency",
+          "displayName": "Order blob latency",
+          "metricNamespace": "Microsoft.Storage/storageAccounts",
+          "metricName": "SuccessE2ELatency",
+          "aggregationType": "Average",
+          "timeGrain": "PT5M",
+          "refreshInterval": "PT5M",
+          "dataUnit": "Milliseconds",
+          "observedValue": 21,
+          "observedAtUtc": "2026-12-08T15:00:00Z",
+          "evaluationRules": {
+            "unhealthyRule": {
+              "operator": "GreaterThan",
+              "threshold": 500
+            },
+            "degradedRule": {
+              "operator": "GreaterThan",
+              "threshold": 250
+            }
+          }
+        }
+      ],
+      "tags": {
+        "workload": "orders"
+      }
+    },
+    {
+      "id": "/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/rg-contoso-orders-prod/providers/Microsoft.KeyVault/vaults/kv-contoso-orders",
+      "name": "kv-contoso-orders",
+      "type": "Microsoft.KeyVault/vaults",
+      "resourceGroup": "rg-contoso-orders-prod",
+      "location": "westeurope",
+      "availabilityState": "Available",
+      "availabilityObservedAtUtc": "2026-12-08T15:00:00Z",
+      "metrics": [
+        {
+          "id": "orders-vault-availability",
+          "displayName": "Order secrets availability",
+          "metricNamespace": "Microsoft.KeyVault/vaults",
+          "metricName": "Availability",
+          "aggregationType": "Average",
+          "timeGrain": "PT5M",
+          "refreshInterval": "PT5M",
+          "dataUnit": "Percent",
+          "observedValue": 100,
+          "observedAtUtc": "2026-12-08T15:00:00Z",
+          "evaluationRules": {
+            "unhealthyRule": {
+              "operator": "LessThan",
+              "threshold": 99.0
+            },
+            "degradedRule": {
+              "operator": "LessThan",
+              "threshold": 99.9
+            }
+          }
+        },
+        {
+          "id": "orders-vault-latency",
+          "displayName": "Order secrets latency",
+          "metricNamespace": "Microsoft.KeyVault/vaults",
+          "metricName": "ServiceApiLatency",
+          "aggregationType": "Average",
+          "timeGrain": "PT5M",
+          "refreshInterval": "PT5M",
+          "dataUnit": "Milliseconds",
+          "observedValue": 30,
+          "observedAtUtc": "2026-12-08T15:00:00Z",
+          "evaluationRules": {
+            "unhealthyRule": {
+              "operator": "GreaterThan",
+              "threshold": 1000
+            },
+            "degradedRule": {
+              "operator": "GreaterThan",
+              "threshold": 500
+            }
+          }
+        }
+      ],
+      "tags": {
+        "workload": "orders"
+      }
+    }
+  ]
+}
