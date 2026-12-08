@@ -1,0 +1,27 @@
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DecGenUiLab.Api", "backend\DecGenUiLab.Api.csproj", "{79E89742-CC1C-41BC-BC5E-C5AD7F343AD6}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DecGenUiLab.Api.Tests", "backend.Tests\DecGenUiLab.Api.Tests.csproj", "{1F70D215-BFC1-45CF-B29F-9EEEC498BC7D}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{79E89742-CC1C-41BC-BC5E-C5AD7F343AD6}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{79E89742-CC1C-41BC-BC5E-C5AD7F343AD6}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{79E89742-CC1C-41BC-BC5E-C5AD7F343AD6}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{79E89742-CC1C-41BC-BC5E-C5AD7F343AD6}.Release|Any CPU.Build.0 = Release|Any CPU
+		{1F70D215-BFC1-45CF-B29F-9EEEC498BC7D}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{1F70D215-BFC1-45CF-B29F-9EEEC498BC7D}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{1F70D215-BFC1-45CF-B29F-9EEEC498BC7D}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{1F70D215-BFC1-45CF-B29F-9EEEC498BC7D}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+EndGlobal

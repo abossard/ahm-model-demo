@@ -19,6 +19,8 @@ cd ahm-model-demo
 
 With Node.js 26, `make` and `uv` installed, run the [local startup commands](docs/development.md#without-azure). Open [the local app](http://127.0.0.1:8080) and select **Orders API**. Click **Why is Orders API Degraded?** to reproduce the walkthrough. The sample uses a scripted assistant and keeps your session in memory until you stop the server.
 
+To inspect a health-model revision at the UI protocol level, run the standalone [decgenui-lab](src/decgenui-lab/README.md). Its React and ASP.NET Core workbench uses a credential-free fixture.
+
 ### Deploy to your Azure subscription
 
 Install the Azure CLI (`az`), Azure Developer CLI (`azd`), Bash, `jq` and `curl`. Check your model quota and permissions to create resources, custom roles, role assignments and app registrations. An Entra administrator must grant consent before users can access Azure through the app. [Prerequisites](docs/development.md#prerequisites) · [Model quota](infra/README.md#foundry)
