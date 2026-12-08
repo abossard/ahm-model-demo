@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UserSecretsId>decgenui-lab-backend</UserSecretsId>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="JsonSchema.Net" Version="9.7.1" />
+    <PackageReference Include="Microsoft.Extensions.AI" Version="10.11.1" />
+    <PackageReference Include="Microsoft.Extensions.AI.OpenAI" Version="10.11.1" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="../shared/component-catalog.json" Link="component-catalog.json"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Update="Fixtures/reviewed-plan.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

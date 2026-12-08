@@ -1,0 +1,125 @@
+{
+  "components": {
+    "LayoutGrid": {
+      "description": "An even grid of child elements.",
+      "hasChildren": true,
+      "props": {
+        "type": "object",
+        "properties": {
+          "columns": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 6
+          }
+        },
+        "required": [
+          "columns"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "Card": {
+      "description": "A titled container that can nest other components.",
+      "hasChildren": true,
+      "props": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "Metric": {
+      "description": "A value with a label and an optional trend.",
+      "hasChildren": false,
+      "props": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          },
+          "trend": {
+            "type": "string",
+            "enum": [
+              "up",
+              "down",
+              "neutral"
+            ]
+          }
+        },
+        "required": [
+          "label",
+          "value"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "DataTable": {
+      "description": "Labeled columns and rows of plain text.",
+      "hasChildren": false,
+      "props": {
+        "type": "object",
+        "properties": {
+          "headers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "headers",
+          "rows"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "ActionButton": {
+      "description": "A button that emits an action ID to the host.",
+      "hasChildren": false,
+      "props": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "actionId": {
+            "type": "string"
+          },
+          "variant": {
+            "type": "string",
+            "enum": [
+              "primary",
+              "secondary"
+            ]
+          }
+        },
+        "required": [
+          "label",
+          "actionId"
+        ],
+        "additionalProperties": false
+      }
+    }
+  }
+}

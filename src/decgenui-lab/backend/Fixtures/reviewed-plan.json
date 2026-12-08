@@ -1,0 +1,593 @@
+{
+  "title": "Workload operation",
+  "resources": [
+    {
+      "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/other/providers/Microsoft.Web/sites/web",
+      "label": "web"
+    },
+    {
+      "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/other/providers/Microsoft.Web/sites/cache",
+      "label": "cache"
+    },
+    {
+      "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/other/providers/Microsoft.Web/sites/api",
+      "label": "api"
+    }
+  ],
+  "answer": "Customers can complete orders.",
+  "before": {
+    "entities": [
+      {
+        "name": "orders-health",
+        "properties": {}
+      }
+    ],
+    "signalDefinitions": [],
+    "relationships": []
+  },
+  "after": {
+    "entities": [
+      {
+        "name": "orders-health",
+        "properties": {
+          "canvasPosition": {
+            "x": 280,
+            "y": 40
+          },
+          "signalGroups": {
+            "dependencies": {
+              "aggregationType": "WorstOf",
+              "ignoreUnknown": false
+            }
+          }
+        }
+      },
+      {
+        "name": "orders-health-component-1-1",
+        "properties": {
+          "canvasPosition": {
+            "x": 160,
+            "y": 380
+          },
+          "signalGroups": {
+            "dependencies": {
+              "aggregationType": "WorstOf",
+              "ignoreUnknown": false
+            }
+          },
+          "displayName": "Request handler",
+          "impact": "Standard"
+        }
+      },
+      {
+        "name": "orders-health-component-2-1",
+        "properties": {
+          "canvasPosition": {
+            "x": 520,
+            "y": 380
+          },
+          "signalGroups": {
+            "dependencies": {
+              "aggregationType": "WorstOf",
+              "ignoreUnknown": false
+            }
+          },
+          "displayName": "Request handler",
+          "impact": "Standard"
+        }
+      },
+      {
+        "name": "orders-health-flow-1",
+        "properties": {
+          "canvasPosition": {
+            "x": 160,
+            "y": 210
+          },
+          "signalGroups": {
+            "dependencies": {
+              "aggregationType": "WorstOf",
+              "ignoreUnknown": false
+            }
+          },
+          "displayName": "Browse",
+          "impact": "Standard"
+        }
+      },
+      {
+        "name": "orders-health-flow-2",
+        "properties": {
+          "canvasPosition": {
+            "x": 520,
+            "y": 210
+          },
+          "signalGroups": {
+            "dependencies": {
+              "aggregationType": "WorstOf",
+              "ignoreUnknown": false
+            }
+          },
+          "displayName": "Checkout",
+          "impact": "Standard"
+        }
+      },
+      {
+        "name": "orders-health-resource-1",
+        "properties": {
+          "canvasPosition": {
+            "x": 40,
+            "y": 550
+          },
+          "signalGroups": {
+            "dependencies": {
+              "aggregationType": "WorstOf",
+              "ignoreUnknown": false
+            },
+            "azureResource": {
+              "authenticationSetting": "auth-system",
+              "azureResourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/other/providers/Microsoft.Web/sites/web",
+              "resourceHealth": {
+                "enabled": "Disabled"
+              },
+              "signals": [
+                {
+                  "name": "workload-metric",
+                  "displayName": "Http5xx",
+                  "signalKind": "AzureResourceMetric",
+                  "metricName": "Http5xx",
+                  "metricNamespace": "Microsoft.Web/sites",
+                  "aggregationType": "Total",
+                  "timeGrain": "PT5M",
+                  "refreshInterval": "PT5M",
+                  "evaluationRules": {
+                    "unhealthyRule": {
+                      "operator": "GreaterThan",
+                      "threshold": 5
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "displayName": "web",
+          "impact": "Limited"
+        }
+      },
+      {
+        "name": "orders-health-resource-2",
+        "properties": {
+          "canvasPosition": {
+            "x": 280,
+            "y": 550
+          },
+          "signalGroups": {
+            "dependencies": {
+              "aggregationType": "WorstOf",
+              "ignoreUnknown": false
+            },
+            "azureResource": {
+              "authenticationSetting": "auth-system",
+              "azureResourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/other/providers/Microsoft.Web/sites/cache",
+              "resourceHealth": {
+                "enabled": "Disabled"
+              }
+            }
+          },
+          "displayName": "cache",
+          "impact": "Limited"
+        }
+      },
+      {
+        "name": "orders-health-resource-3",
+        "properties": {
+          "canvasPosition": {
+            "x": 520,
+            "y": 550
+          },
+          "signalGroups": {
+            "dependencies": {
+              "aggregationType": "WorstOf",
+              "ignoreUnknown": false
+            },
+            "azureResource": {
+              "authenticationSetting": "auth-system",
+              "azureResourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/other/providers/Microsoft.Web/sites/api",
+              "resourceHealth": {
+                "enabled": "Disabled"
+              }
+            }
+          },
+          "displayName": "api",
+          "impact": "Limited"
+        }
+      }
+    ],
+    "signalDefinitions": [],
+    "relationships": [
+      {
+        "name": "link-orders-health-component-1-1",
+        "properties": {
+          "parentEntityName": "orders-health-flow-1",
+          "childEntityName": "orders-health-component-1-1"
+        }
+      },
+      {
+        "name": "link-orders-health-component-2-1",
+        "properties": {
+          "parentEntityName": "orders-health-flow-2",
+          "childEntityName": "orders-health-component-2-1"
+        }
+      },
+      {
+        "name": "link-orders-health-flow-1",
+        "properties": {
+          "parentEntityName": "orders-health",
+          "childEntityName": "orders-health-flow-1"
+        }
+      },
+      {
+        "name": "link-orders-health-flow-2",
+        "properties": {
+          "parentEntityName": "orders-health",
+          "childEntityName": "orders-health-flow-2"
+        }
+      },
+      {
+        "name": "link-orders-health-resource-1",
+        "properties": {
+          "parentEntityName": "orders-health-component-1-1",
+          "childEntityName": "orders-health-resource-1"
+        }
+      },
+      {
+        "name": "link-orders-health-resource-2",
+        "properties": {
+          "parentEntityName": "orders-health-component-1-1",
+          "childEntityName": "orders-health-resource-2"
+        }
+      },
+      {
+        "name": "link-orders-health-resource-3",
+        "properties": {
+          "parentEntityName": "orders-health-component-2-1",
+          "childEntityName": "orders-health-resource-3"
+        }
+      }
+    ]
+  },
+  "diff": {
+    "kind": "diff",
+    "summary": "Customers can complete orders.",
+    "changes": [
+      {
+        "id": "entity-orders-health",
+        "op": "change",
+        "kind": "entity",
+        "name": "orders-health",
+        "after": {
+          "canvasPosition": {
+            "x": 280,
+            "y": 40
+          },
+          "signalGroups": {
+            "dependencies": {
+              "aggregationType": "WorstOf",
+              "ignoreUnknown": false
+            }
+          }
+        },
+        "reason": "Customers can complete orders."
+      },
+      {
+        "id": "entity-orders-health-flow-1",
+        "op": "add",
+        "kind": "entity",
+        "name": "orders-health-flow-1",
+        "after": {
+          "canvasPosition": {
+            "x": 160,
+            "y": 210
+          },
+          "signalGroups": {
+            "dependencies": {
+              "aggregationType": "WorstOf",
+              "ignoreUnknown": false
+            }
+          },
+          "displayName": "Browse",
+          "impact": "Standard"
+        },
+        "reason": "Find an item."
+      },
+      {
+        "id": "link-orders-health-flow-1",
+        "op": "add",
+        "kind": "relationship",
+        "name": "link-orders-health-flow-1",
+        "after": {
+          "parentEntityName": "orders-health",
+          "childEntityName": "orders-health-flow-1"
+        },
+        "reason": "Find an item."
+      },
+      {
+        "id": "entity-orders-health-component-1-1",
+        "op": "add",
+        "kind": "entity",
+        "name": "orders-health-component-1-1",
+        "after": {
+          "canvasPosition": {
+            "x": 160,
+            "y": 380
+          },
+          "signalGroups": {
+            "dependencies": {
+              "aggregationType": "WorstOf",
+              "ignoreUnknown": false
+            }
+          },
+          "displayName": "Request handler",
+          "impact": "Standard"
+        },
+        "reason": "Supports Browse."
+      },
+      {
+        "id": "link-orders-health-component-1-1",
+        "op": "add",
+        "kind": "relationship",
+        "name": "link-orders-health-component-1-1",
+        "after": {
+          "parentEntityName": "orders-health-flow-1",
+          "childEntityName": "orders-health-component-1-1"
+        },
+        "reason": "Supports Browse."
+      },
+      {
+        "id": "entity-orders-health-resource-1",
+        "op": "add",
+        "kind": "entity",
+        "name": "orders-health-resource-1",
+        "after": {
+          "canvasPosition": {
+            "x": 40,
+            "y": 550
+          },
+          "signalGroups": {
+            "dependencies": {
+              "aggregationType": "WorstOf",
+              "ignoreUnknown": false
+            },
+            "azureResource": {
+              "authenticationSetting": "auth-system",
+              "azureResourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/other/providers/Microsoft.Web/sites/web",
+              "resourceHealth": {
+                "enabled": "Disabled"
+              },
+              "signals": [
+                {
+                  "name": "workload-metric",
+                  "displayName": "Http5xx",
+                  "signalKind": "AzureResourceMetric",
+                  "metricName": "Http5xx",
+                  "metricNamespace": "Microsoft.Web/sites",
+                  "aggregationType": "Total",
+                  "timeGrain": "PT5M",
+                  "refreshInterval": "PT5M",
+                  "evaluationRules": {
+                    "unhealthyRule": {
+                      "operator": "GreaterThan",
+                      "threshold": 5
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "displayName": "web",
+          "impact": "Limited"
+        },
+        "reason": "User-confirmed purpose."
+      },
+      {
+        "id": "link-orders-health-resource-1",
+        "op": "add",
+        "kind": "relationship",
+        "name": "link-orders-health-resource-1",
+        "after": {
+          "parentEntityName": "orders-health-component-1-1",
+          "childEntityName": "orders-health-resource-1"
+        },
+        "reason": "User-confirmed purpose."
+      },
+      {
+        "id": "entity-orders-health-resource-2",
+        "op": "add",
+        "kind": "entity",
+        "name": "orders-health-resource-2",
+        "after": {
+          "canvasPosition": {
+            "x": 280,
+            "y": 550
+          },
+          "signalGroups": {
+            "dependencies": {
+              "aggregationType": "WorstOf",
+              "ignoreUnknown": false
+            },
+            "azureResource": {
+              "authenticationSetting": "auth-system",
+              "azureResourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/other/providers/Microsoft.Web/sites/cache",
+              "resourceHealth": {
+                "enabled": "Disabled"
+              }
+            }
+          },
+          "displayName": "cache",
+          "impact": "Limited"
+        },
+        "reason": "User-confirmed purpose."
+      },
+      {
+        "id": "link-orders-health-resource-2",
+        "op": "add",
+        "kind": "relationship",
+        "name": "link-orders-health-resource-2",
+        "after": {
+          "parentEntityName": "orders-health-component-1-1",
+          "childEntityName": "orders-health-resource-2"
+        },
+        "reason": "User-confirmed purpose."
+      },
+      {
+        "id": "entity-orders-health-flow-2",
+        "op": "add",
+        "kind": "entity",
+        "name": "orders-health-flow-2",
+        "after": {
+          "canvasPosition": {
+            "x": 520,
+            "y": 210
+          },
+          "signalGroups": {
+            "dependencies": {
+              "aggregationType": "WorstOf",
+              "ignoreUnknown": false
+            }
+          },
+          "displayName": "Checkout",
+          "impact": "Standard"
+        },
+        "reason": "Place an order."
+      },
+      {
+        "id": "link-orders-health-flow-2",
+        "op": "add",
+        "kind": "relationship",
+        "name": "link-orders-health-flow-2",
+        "after": {
+          "parentEntityName": "orders-health",
+          "childEntityName": "orders-health-flow-2"
+        },
+        "reason": "Place an order."
+      },
+      {
+        "id": "entity-orders-health-component-2-1",
+        "op": "add",
+        "kind": "entity",
+        "name": "orders-health-component-2-1",
+        "after": {
+          "canvasPosition": {
+            "x": 520,
+            "y": 380
+          },
+          "signalGroups": {
+            "dependencies": {
+              "aggregationType": "WorstOf",
+              "ignoreUnknown": false
+            }
+          },
+          "displayName": "Request handler",
+          "impact": "Standard"
+        },
+        "reason": "Supports Checkout."
+      },
+      {
+        "id": "link-orders-health-component-2-1",
+        "op": "add",
+        "kind": "relationship",
+        "name": "link-orders-health-component-2-1",
+        "after": {
+          "parentEntityName": "orders-health-flow-2",
+          "childEntityName": "orders-health-component-2-1"
+        },
+        "reason": "Supports Checkout."
+      },
+      {
+        "id": "entity-orders-health-resource-3",
+        "op": "add",
+        "kind": "entity",
+        "name": "orders-health-resource-3",
+        "after": {
+          "canvasPosition": {
+            "x": 520,
+            "y": 550
+          },
+          "signalGroups": {
+            "dependencies": {
+              "aggregationType": "WorstOf",
+              "ignoreUnknown": false
+            },
+            "azureResource": {
+              "authenticationSetting": "auth-system",
+              "azureResourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/other/providers/Microsoft.Web/sites/api",
+              "resourceHealth": {
+                "enabled": "Disabled"
+              }
+            }
+          },
+          "displayName": "api",
+          "impact": "Limited"
+        },
+        "reason": "User-confirmed purpose."
+      },
+      {
+        "id": "link-orders-health-resource-3",
+        "op": "add",
+        "kind": "relationship",
+        "name": "link-orders-health-resource-3",
+        "after": {
+          "parentEntityName": "orders-health-component-2-1",
+          "childEntityName": "orders-health-resource-3"
+        },
+        "reason": "User-confirmed purpose."
+      }
+    ],
+    "verification": [
+      {
+        "entity": "orders-health-resource-1",
+        "signal": "Azure Resource Health",
+        "query": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/other/providers/Microsoft.Web/sites/web",
+        "status": "not_run",
+        "value": null,
+        "error": "Resource Graph returned no availability reading. Platform availability is disabled."
+      },
+      {
+        "entity": "orders-health-resource-1",
+        "signal": "Http5xx",
+        "status": "verified",
+        "query": "Microsoft.Web/sites / Http5xx (Total, PT5M)",
+        "value": 0,
+        "error": null
+      },
+      {
+        "entity": "orders-health-resource-2",
+        "signal": "Azure Resource Health",
+        "query": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/other/providers/Microsoft.Web/sites/cache",
+        "status": "not_run",
+        "value": null,
+        "error": "Resource Graph returned no availability reading. Platform availability is disabled."
+      },
+      {
+        "entity": "orders-health-resource-3",
+        "signal": "Azure Resource Health",
+        "query": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/other/providers/Microsoft.Web/sites/api",
+        "status": "not_run",
+        "value": null,
+        "error": "Resource Graph returned no availability reading. Platform availability is disabled."
+      }
+    ],
+    "findings": [
+      {
+        "severity": "medium",
+        "entity": "orders-health-resource-2",
+        "text": "No measured signal was available for this resource. Its health will be Unknown until a signal reports.",
+        "changeIds": []
+      },
+      {
+        "severity": "medium",
+        "entity": "orders-health-resource-3",
+        "text": "No measured signal was available for this resource. Its health will be Unknown until a signal reports.",
+        "changeIds": []
+      }
+    ]
+  }
+}
