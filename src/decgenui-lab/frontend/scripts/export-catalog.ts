@@ -1,13 +1,8 @@
 import { readFileSync, writeFileSync } from "node:fs";
-import { z } from "zod";
-import { components } from "../src/catalog";
+import { buildCatalogDocument } from "../src/catalog";
 
 const path = new URL("../../shared/component-catalog.json", import.meta.url);
-const exported = Object.fromEntries(Object.entries(components).map(([name, component]) => {
-  const { $schema, ...props } = z.toJSONSchema(component.props, { target: "draft-2020-12" });
-  return [name, { description: component.description, hasChildren: component.slots.some(slot => slot === "default"), props }];
-}));
-const content = `${JSON.stringify({ components: exported }, null, 2)}\n`;
+const content = `${JSON.stringify(buildCatalogDocument(), null, 2)}\n`;
 
 if (process.argv.includes("--check")) {
   if (readFileSync(path, "utf8") !== content) {

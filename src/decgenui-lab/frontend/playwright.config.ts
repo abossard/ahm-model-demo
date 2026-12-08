@@ -14,9 +14,20 @@ export default defineConfig({
   }],
   webServer: [
     {
+      command: "node e2e/fake-agent-server.mjs",
+      url: "http://127.0.0.1:18088/readiness",
+      env: { FAKE_AGENT_PORT: "18088" },
+      timeout: 30_000,
+    },
+    {
       command: "dotnet run --project ../backend --no-launch-profile -- --urls http://127.0.0.1:5081",
       url: "http://127.0.0.1:5081/healthz",
-      env: { Generator__Provider: "Mock", Generator__MockDelayMilliseconds: "200" },
+      env: {
+        Agent__Mode: "LocalContainer",
+        Agent__LocalEndpoint: "http://127.0.0.1:18088",
+        Generator__Provider: "Mock",
+        Generator__MockDelayMilliseconds: "50",
+      },
       timeout: 120_000,
     },
     {

@@ -6,6 +6,10 @@
     <UserSecretsId>decgenui-lab-backend</UserSecretsId>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../core/DecGenUiLab.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Azure.Identity" Version="1.18.0" />
     <PackageReference Include="JsonSchema.Net" Version="9.7.1" />
     <PackageReference Include="Microsoft.Extensions.AI" Version="11.0.1" />
     <PackageReference Include="Microsoft.Extensions.AI.OpenAI" Version="11.0.1" />

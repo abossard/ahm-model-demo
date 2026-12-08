@@ -147,9 +147,9 @@ export type SessionHistoryDisplayFact = Readonly<{
   isPending: boolean;
 }>;
 
-type FrozenJson = DeepReadonly<UiPatch["value"]>;
+type FrozenJson = DeepReadonly<Extract<UiPatch, { op: "add" | "replace" }>["value"]>;
 
-function freezeJson(value: UiPatch["value"]): FrozenJson {
+function freezeJson(value: Extract<UiPatch, { op: "add" | "replace" }>["value"]): FrozenJson {
   if (value === null || typeof value !== "object") return value;
   if (Array.isArray(value)) {
     return Object.freeze(value.map(item => freezeJson(item)));
@@ -160,6 +160,9 @@ function freezeJson(value: UiPatch["value"]): FrozenJson {
 }
 
 function freezePatch(patch: UiPatch): SessionReview["patches"][number] {
+  if (patch.op === "remove") {
+    return Object.freeze({ op: patch.op, path: patch.path });
+  }
   return Object.freeze({
     op: patch.op,
     path: patch.path,

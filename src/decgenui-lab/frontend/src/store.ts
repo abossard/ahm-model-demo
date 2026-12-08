@@ -1,11 +1,12 @@
 import { create } from "zustand";
+import type { ErrorInfo } from "./api";
 import type { TraceEntry } from "./debug/trace";
 
-export type Tier = "foundations" | "compositions" | "experiments";
+export type Tier = "workspace" | "foundations" | "experiments";
 
 type Lab = {
   tier: Tier;
-  error: string | null;
+  error: ErrorInfo | null;
   notice: string | null;
   entries: TraceEntry[];
   sequence: number;
@@ -15,12 +16,13 @@ type Lab = {
 };
 
 export const useLab = create<Lab>()((set) => ({
-  tier: "compositions",
+  tier: "foundations",
   error: null,
   notice: null,
   entries: [],
   sequence: 0,
-  setTier: tier => set({ tier }),
+  // Clear transient notices and errors on tab switch so Session status never leaks into Foundations.
+  setTier: tier => set({ tier, error: null, notice: null }),
   record: entry => set(state => ({
     sequence: state.sequence + 1,
     entries: [...state.entries.slice(-299), { ...entry, id: state.sequence + 1 }],

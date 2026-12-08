@@ -19,6 +19,9 @@ param modelDeploymentCapacity int = 500
 @description('Container registry holding the hosted agent image.')
 param registryName string
 
+@description('Application Insights component receiving Foundry agent traces.')
+param applicationInsightsName string
+
 @description('Resource ID of the workload user-assigned identity.')
 param identityId string
 
@@ -68,6 +71,10 @@ var contentFilters = [
 
 resource registry 'Microsoft.ContainerRegistry/registries@2025-11-01' existing = {
   name: registryName
+}
+
+resource applicationInsights 'Microsoft.Insights/components@2020-02-02' existing = {
+  name: applicationInsightsName
 }
 
 resource account 'Microsoft.CognitiveServices/accounts@2026-03-01' = {
@@ -182,6 +189,40 @@ resource projectAcrPull 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
       '7f951dda-4ed3-4680-a7ca-43fe172d538d'
     )
   }
+}
+
+// Publishes hosted-agent OpenTelemetry traces to Application Insights using the project's managed identity.
+resource projectAppInsightsPublisher 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  scope: applicationInsights
+  name: guid(applicationInsights.id, project.id, 'Monitoring Metrics Publisher')
+  properties: {
+    principalId: project.identity.principalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: subscriptionResourceId(
+      'Microsoft.Authorization/roleDefinitions',
+      '3913510d-42f4-4e42-8a64-420c390055eb'
+    )
+  }
+}
+
+resource appInsightsConnection 'Microsoft.CognitiveServices/accounts/projects/connections@2026-03-01' = {
+  parent: project
+  name: applicationInsightsName
+  properties: {
+    category: 'AppInsights'
+    target: applicationInsights.id
+    #disable-next-line BCP036
+    authType: 'ProjectManagedIdentity'
+    isSharedToAll: false
+    metadata: {
+      ApiType: 'Azure'
+      ResourceId: applicationInsights.id
+      ApplicationInsightsConnectionString: applicationInsights.properties.ConnectionString
+    }
+  }
+  dependsOn: [
+    projectAppInsightsPublisher
+  ]
 }
 
 resource appAgentConsumer 'Microsoft.Authorization/roleAssignments@2022-04-01' = {

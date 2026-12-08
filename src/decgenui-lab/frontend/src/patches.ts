@@ -2,18 +2,23 @@ import type { Spec, UIElement } from "@json-render/core";
 import { z } from "zod";
 import { components, isComponentName } from "./catalog";
 
-export const patchSchema = z.strictObject({
+const upsertPatchSchema = z.strictObject({
   op: z.enum(["add", "replace"]),
   path: z.string(),
   value: z.json(),
 });
 
+const removePatchSchema = z.strictObject({
+  op: z.literal("remove"),
+  path: z.string(),
+});
+
+export const patchSchema = z.union([upsertPatchSchema, removePatchSchema]);
+
 export type UiPatch = z.infer<typeof patchSchema>;
-export type UiPatchInput = Readonly<{
-  op: UiPatch["op"];
-  path: string;
-  value: unknown;
-}>;
+export type UiPatchInput =
+  | Readonly<{ op: "add" | "replace"; path: string; value: unknown }>
+  | Readonly<{ op: "remove"; path: string }>;
 
 const elementSchema = z.strictObject({
   type: z.string(),
@@ -43,19 +48,42 @@ function readElement(value: unknown): UIElement {
   return { type, props: validated.data, children };
 }
 
+function extractElementId(path: string): string {
+  const id = /^\/elements\/([A-Za-z0-9_-]{1,64})$/.exec(path)?.[1];
+  if (!id || reservedIds.has(id)) throw new Error("Unsupported UI patch path.");
+  return id;
+}
+
 export function applyPatch(spec: Spec, patch: UiPatchInput): Spec {
+  if (patch.op === "remove") {
+    if (patch.path === "/root") throw new Error("The /root element cannot be removed.");
+    const id = extractElementId(patch.path);
+    if (!Object.hasOwn(spec.elements, id)) throw new Error(`Cannot remove missing element ${id}.`);
+    if (id === spec.root) throw new Error("Cannot remove the mounted root element.");
+    for (const [parentId, element] of Object.entries(spec.elements)) {
+      if ((element.children ?? []).includes(id)) {
+        throw new Error(`Detach element ${id} from parent ${parentId} before removing it.`);
+      }
+    }
+    const nextElements = { ...spec.elements };
+    delete nextElements[id];
+    const next = { ...spec, elements: nextElements };
+    checkTopology(next);
+    return next;
+  }
+
   if (patch.path === "/root") {
-    if (patch.op !== "add" || spec.root || typeof patch.value !== "string"
+    const expectedRootOp = spec.root ? "replace" : "add";
+    if (patch.op !== expectedRootOp || typeof patch.value !== "string"
       || !Object.hasOwn(spec.elements, patch.value)) {
-      throw new Error("Mount an existing element exactly once with add /root.");
+      throw new Error(`Use ${expectedRootOp} /root referencing an existing element.`);
     }
     const next = { ...spec, root: patch.value };
     checkTopology(next);
     return next;
   }
 
-  const id = /^\/elements\/([A-Za-z0-9_-]{1,64})$/.exec(patch.path)?.[1];
-  if (!id || reservedIds.has(id)) throw new Error("Unsupported UI patch path.");
+  const id = extractElementId(patch.path);
   const expected = Object.hasOwn(spec.elements, id) ? "replace" : "add";
   if (patch.op !== expected) throw new Error(`Expected ${expected} for ${patch.path}.`);
   const next = { ...spec, elements: { ...spec.elements, [id]: readElement(patch.value) } };

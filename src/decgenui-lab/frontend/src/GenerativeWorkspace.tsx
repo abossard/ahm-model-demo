@@ -1,414 +1,483 @@
 import type { Spec } from "@json-render/core";
-import { useUIStream } from "@json-render/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { generationUrl, loadFixture, messageOf, readPreview, readReceipt, runAction, traceDetail } from "./api";
-import type { ActionRequest } from "./api";
+import {
+  createSession,
+  describeError,
+  fetchCatalog,
+  fetchHealth,
+  loadFixture,
+  loadSession,
+  readReceipt,
+  RevisionConflictError,
+  runAction,
+  streamSessionTurn,
+} from "./api";
+import type { ActionRequest, ErrorInfo, SessionSnapshot, TurnProgressEvent, TurnUsage } from "./api";
+import { buildCatalogDocument } from "./catalog";
+import type { CatalogDocument } from "./catalog";
 import { DebugPanel } from "./debug/DebugPanel";
+import { formatLatency, formatTokens } from "./debug/trace";
 import type { ModelDiff, ReviewedPlan } from "./domain";
 import { Experiments } from "./Experiments";
-import { foundationSpec, Foundations } from "./foundations";
-import { HealthBuilder } from "./health/HealthBuilder";
-import { applyPatch } from "./patches";
+import { buildFoundationSpec, Foundations } from "./foundations";
+import { emptySpec } from "./patches";
 import { SpecCanvas } from "./registry";
-import {
-  beginUpdate,
-  canUpdate,
-  completeUpdate,
-  confirm,
-  failUpdate,
-  getActiveEntry,
-  getActiveReview,
-  initializeSession,
-  localEdit,
-  restore,
-  selectHistory,
-} from "./session";
-import type { SessionAnswersEdit, SessionState } from "./session";
+import type { ActionPayload } from "./registry";
 import { useLab } from "./store";
 import type { Tier } from "./store";
 
 const tiers: { id: Tier; title: string }[] = [
-  { id: "foundations", title: "Foundations" },
-  { id: "compositions", title: "Compositions" },
-  { id: "experiments", title: "Experiments" },
+  { id: "foundations", title: "1. Foundations" },
+  { id: "workspace", title: "2. Session" },
+  { id: "experiments", title: "3. Experiments" },
 ];
 
-const examplePrompt = "Show the proposed changes to the health model for the orders workload.";
+const starterPrompts: { label: string; prompt: string }[] = [
+  {
+    label: "Incident board",
+    prompt: "Create an incident triage board with 3 active incidents, severity metrics, buttons to mark incidents mitigated, and a form to log a new incident.",
+  },
+  {
+    label: "Trip budget",
+    prompt: "Create a budget planner for a 3-day Lisbon trip with a 600 EUR cap, 2 starter expenses, metrics for spent and remaining EUR, and a form to add an expense.",
+  },
+  {
+    label: "Study checklist",
+    prompt: "Create a study checklist for distributed systems with 3 topics, a completion metric, an InputForm with checkbox fields so I can check multiple topics and submit them in one batch, and a second form to add a new topic.",
+  },
+];
+
+const SESSION_STORAGE_KEY = "decgenui.activeSessionId";
+
+function readInitialSessionId(): string | null {
+  if (typeof window === "undefined") return null;
+  const hashMatch = /session=([A-Za-z0-9_-]{8,64})/.exec(window.location.hash);
+  if (hashMatch) return hashMatch[1];
+  try {
+    return window.localStorage.getItem(SESSION_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function persistSessionId(sessionId: string | null) {
+  if (typeof window === "undefined") return;
+  try {
+    if (sessionId) {
+      window.localStorage.setItem(SESSION_STORAGE_KEY, sessionId);
+      const nextHash = `#session=${encodeURIComponent(sessionId)}`;
+      if (window.location.hash !== nextHash) {
+        window.history.replaceState(null, "", nextHash);
+      }
+    } else {
+      window.localStorage.removeItem(SESSION_STORAGE_KEY);
+    }
+  } catch {
+    // Storage access can fail in restricted browser contexts.
+  }
+}
+
+function nextTurnId(sequence: number): string {
+  const random = typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? crypto.randomUUID().replace(/-/g, "").slice(0, 12)
+    : Date.now().toString(36);
+  return `trn_${sequence}_${random}`;
+}
+
+function formatUsageSummary(usage: TurnUsage | null | undefined, fallbackLatencyMs?: number): string {
+  const parts: string[] = [];
+  if (usage) {
+    const tok = formatTokens({
+      tokensIn: usage.inputTokens,
+      tokensOut: usage.outputTokens,
+      tokensTotal: usage.totalTokens,
+      tokensCached: usage.cachedTokens,
+      tokensReasoning: usage.reasoningTokens,
+    });
+    if (tok) parts.push(tok);
+    parts.push(formatLatency(usage.latencyMs));
+  } else if (fallbackLatencyMs !== undefined) {
+    parts.push(formatLatency(fallbackLatencyMs));
+  }
+  return parts.join(" · ");
+}
+
+function ErrorBanner({ error }: { error: ErrorInfo }) {
+  return (
+    <div className="lab-error" role="alert">
+      <strong>{error.title}</strong>
+      {error.detail && (
+        <details className="lab-error__details">
+          <summary>Error details</summary>
+          <pre>{error.detail}</pre>
+        </details>
+      )}
+    </div>
+  );
+}
+
+// Deduplicate initial uncookied POST /api/sessions across React StrictMode double-mounts so two owner cookies cannot race.
+let inflightInitialSession: Promise<Awaited<ReturnType<typeof createSession>>> | null = null;
+
+function createSessionOnce(): Promise<Awaited<ReturnType<typeof createSession>>> {
+  if (!inflightInitialSession) {
+    inflightInitialSession = createSession().finally(() => {
+      inflightInitialSession = null;
+    });
+  }
+  return inflightInitialSession;
+}
 
 export function GenerativeWorkspace() {
   const lab = useLab();
   const { record } = lab;
+  const [agentMode, setAgentMode] = useState<string>("Connecting");
+  const [sessionId, setSessionId] = useState<string | null>(null);
+  const [revision, setRevision] = useState<number>(0);
+  const [etag, setEtag] = useState<string | null>(null);
+  const [catalogVersion, setCatalogVersion] = useState<string | null>(null);
+  const [liveCatalog, setLiveCatalog] = useState<CatalogDocument>(() => buildCatalogDocument());
+  const [liveCatalogStatus, setLiveCatalogStatus] = useState<string | null>(null);
+  const [title, setTitle] = useState<string>("Interactive session");
+  const [domain, setDomain] = useState<string>("general");
+  const [canonicalState, setCanonicalState] = useState<Record<string, unknown>>({});
+  const [canonicalRevision, setCanonicalRevision] = useState<number>(0);
+  const [history, setHistory] = useState<SessionSnapshot["history"]>([]);
+  const [spec, setSpec] = useState<Spec>(() => emptySpec());
+  const [prompt, setPrompt] = useState<string>("");
+  const [initializing, setInitializing] = useState<boolean>(true);
+  const [busy, setBusy] = useState<boolean>(false);
+  const [streamProgress, setStreamProgress] = useState<TurnProgressEvent | null>(null);
+  const [patchProgress, setPatchProgress] = useState<{ applied: number; total: number } | null>(null);
+  const [conflictRevision, setConflictRevision] = useState<number | null>(null);
+
+  // Foundations state lifted here so rendered preview and Protocol Inspector State never drift.
+  const [foundationLevelIndex, setFoundationLevelIndex] = useState<number>(0);
+  const [foundationDiffApplied, setFoundationDiffApplied] = useState<boolean>(false);
+  const activeFoundationSpec = useMemo(
+    () => buildFoundationSpec(foundationLevelIndex, foundationDiffApplied),
+    [foundationLevelIndex, foundationDiffApplied],
+  );
+
+  // Lazy fixture state used only when the user opens the Experiments tab.
   const [fixture, setFixture] = useState<ReviewedPlan | null>(null);
-  const [fixtureError, setFixtureError] = useState<string | null>(null);
+  const [fixtureError, setFixtureError] = useState<ErrorInfo | null>(null);
   const [fixtureAttempt, setFixtureAttempt] = useState(0);
-  const [prompt, setPrompt] = useState(examplePrompt);
   const [experiment, setExperiment] = useState<{ spec: Spec | null; diff: ModelDiff | null }>({ spec: null, diff: null });
-  const [session, setSession] = useState<SessionState>(() => initializeSession());
-  const sessionRef = useRef(session);
-  const interactionSequence = useRef(0);
-  const [auxiliaryPending, setAuxiliaryPending] = useState<"confirm-revision" | "acknowledge" | null>(null);
-  const auxiliaryPendingRef = useRef<"confirm-revision" | "acknowledge" | null>(null);
-  const inspectedLines = useRef(0);
-  const { spec, send, isStreaming, rawLines, error: generationError } = useUIStream({ api: generationUrl });
 
-  const commitSession = useCallback((next: SessionState) => {
-    sessionRef.current = next;
-    setSession(next);
+  const turnCounter = useRef(0);
+  const bootstrapAbortRef = useRef<AbortController | null>(null);
+  const promptRef = useRef(prompt);
+  promptRef.current = prompt;
+  const sessionRef = useRef({ sessionId, revision, spec });
+  sessionRef.current = { sessionId, revision, spec };
+
+  const applySnapshot = useCallback((snapshot: SessionSnapshot) => {
+    setSessionId(snapshot.sessionId);
+    setRevision(snapshot.revision);
+    setCanonicalRevision(snapshot.revision);
+    setEtag(snapshot.etag);
+    setCatalogVersion(snapshot.catalogVersion);
+    setTitle(snapshot.title);
+    setDomain(snapshot.domain);
+    setCanonicalState(snapshot.state);
+    setHistory(snapshot.history);
+    setSpec(snapshot.uiSpec);
+    setConflictRevision(null);
+    persistSessionId(snapshot.sessionId);
   }, []);
 
-  const nextInteractionId = useCallback((prefix: string) => {
-    interactionSequence.current += 1;
-    return `${prefix}-${Date.now().toString(36)}-${interactionSequence.current.toString(36)}`;
+  const startFreshSession = useCallback(async (signal?: AbortSignal, deduplicate = false) => {
+    const created = deduplicate ? await createSessionOnce() : await createSession(signal);
+    if (signal?.aborted) return;
+    setSessionId(created.sessionId);
+    setRevision(created.revision);
+    setCanonicalRevision(created.revision);
+    setEtag(created.etag ?? null);
+    setCatalogVersion(created.catalogVersion ?? null);
+    setTitle("New session");
+    setDomain("general");
+    setCanonicalState({});
+    setHistory([]);
+    setSpec(emptySpec());
+    setConflictRevision(null);
+    if (created.agentMode) setAgentMode(created.agentMode);
+    persistSessionId(created.sessionId);
   }, []);
+
+  const reloadActiveSession = useCallback(async (targetId?: string, signal?: AbortSignal) => {
+    const id = targetId ?? sessionRef.current.sessionId;
+    if (!id) return false;
+    const loaded = await loadSession(id, signal);
+    if (signal?.aborted) return false;
+    if (!loaded) return false;
+    applySnapshot(loaded);
+    return true;
+  }, [applySnapshot]);
 
   useEffect(() => {
     const abort = new AbortController();
-    loadFixture(abort.signal).then(data => {
-      if (abort.signal.aborted) return;
-      setFixture(data);
-      commitSession(initializeSession({
-        resourceIds: [],
-        answer: data.answer,
-      }));
-      useLab.setState({ error: null, notice: null });
-    }).catch((error: unknown) => {
-      if (abort.signal.aborted) return;
-      const reason = messageOf(error);
-      setFixtureError(reason);
-      record({ protocol: "system", status: "rejected", title: "Reviewed fixture unavailable", raw: traceDetail(error) });
-    });
+    bootstrapAbortRef.current = abort;
+    fetchHealth(abort.signal)
+      .then(health => {
+        if (abort.signal.aborted) return;
+        if (health.agentMode) setAgentMode(health.agentMode);
+        if (health.catalogVersion) setCatalogVersion(prev => prev ?? health.catalogVersion ?? null);
+      })
+      .catch(() => {
+        if (!abort.signal.aborted) setAgentMode("Unavailable");
+      });
+
+    async function bootstrap() {
+      setInitializing(true);
+      try {
+        const savedId = readInitialSessionId();
+        if (savedId) {
+          try {
+            const resumed = await reloadActiveSession(savedId, abort.signal);
+            if (resumed || abort.signal.aborted) return;
+            // Confirmed 404: saved session no longer exists, create a fresh owned session.
+          } catch (error) {
+            if (abort.signal.aborted) return;
+            // Preserve the saved session ID on transient failures rather than replacing it silently.
+            setSessionId(savedId);
+            const info = describeError(error, `Could not resume saved session ${savedId}`);
+            useLab.setState({ error: { title: `Could not resume saved session ${savedId}: ${info.title}`, detail: info.detail }, notice: null });
+            return;
+          }
+        }
+        await startFreshSession(abort.signal, true);
+      } catch (error) {
+        if (abort.signal.aborted) return;
+        const info = describeError(error, "Could not start a new session");
+        useLab.setState({ error: info, notice: null });
+      } finally {
+        if (!abort.signal.aborted) setInitializing(false);
+      }
+    }
+
+    void bootstrap();
+    return () => {
+      abort.abort();
+      if (bootstrapAbortRef.current === abort) bootstrapAbortRef.current = null;
+    };
+  }, [reloadActiveSession, startFreshSession]);
+
+  useEffect(() => {
+    if (lab.tier !== "experiments" || fixture !== null) return;
+    const abort = new AbortController();
+    loadFixture(abort.signal)
+      .then(data => {
+        if (!abort.signal.aborted) {
+          setFixture(data);
+          setFixtureError(null);
+        }
+      })
+      .catch((error: unknown) => {
+        if (abort.signal.aborted) return;
+        const info = describeError(error, "Could not fetch the optional replay fixture");
+        setFixtureError(info);
+      });
     return () => abort.abort();
-  }, [commitSession, fixtureAttempt, record]);
-
-  useEffect(() => {
-    for (const [index, raw] of rawLines.slice(inspectedLines.current).entries()) {
-      record({ protocol: "patch", status: "accepted", title: `Live patch ${inspectedLines.current + index + 1}`, raw });
-    }
-    inspectedLines.current = rawLines.length;
-  }, [rawLines, record]);
-
-  useEffect(() => {
-    if (generationError) {
-      record({ protocol: "system", status: "rejected", title: "Generation interrupted", raw: generationError.message });
-    }
-  }, [generationError, record]);
-
-  const overlay = useMemo(() => {
-    const review = getActiveReview(session);
-    if (!spec || isStreaming || !review || spec.elements["model-preview"]?.type !== "DataTable"
-      || spec.elements["revision-action"]?.props.actionId !== "preview-revision") {
-      return { spec };
-    }
-    try {
-      return {
-        spec: review.patches.reduce(
-          (next, patch) => applyPatch(next, patch),
-          spec,
-        ),
-      };
-    } catch (error) {
-      return { spec, problem: messageOf(error) };
-    }
-  }, [isStreaming, session, spec]);
-
-  const history = useMemo(() => selectHistory(session), [session]);
-  const activeEntry = getActiveEntry(session);
-  const activeReview = getActiveReview(session);
-  const confirmed = activeEntry?.status === "confirmed";
-  const pending = session.pendingRequest !== null || auxiliaryPending !== null;
-
-  useEffect(() => {
-    if (overlay.problem) {
-      record({ protocol: "patch", status: "rejected", title: "Revision patches not applied", raw: overlay.problem });
-    }
-  }, [overlay.problem, record]);
+  }, [fixture, fixtureAttempt, lab.tier]);
 
   const onSnapshot = useCallback((next: Spec | null, diff: ModelDiff | null) => {
     setExperiment({ spec: next, diff });
   }, []);
 
-  function generate() {
-    const instruction = prompt.trim();
-    if (!instruction || isStreaming) return;
-    inspectedLines.current = 0;
-    record({ protocol: "patch", status: "sent", title: "Prompt → /api/generate-ui", raw: JSON.stringify({ prompt: instruction }) });
-    void send(instruction);
-  }
+  async function runTurn(turn: { kind: "prompt"; prompt: string } | { kind: "action"; actionId: string; payload?: ActionPayload }) {
+    if (busy || initializing) return;
+    let activeSessionId = sessionRef.current.sessionId;
+    let expectedRevision = sessionRef.current.revision;
+    let baseSpec = sessionRef.current.spec;
 
-  function rejectAction(actionId: string, reason: string) {
-    record({ protocol: "action", status: "rejected", title: actionId, raw: reason });
-    useLab.setState({ error: reason, notice: null });
-  }
-
-  function setAuxiliaryAction(actionId: "confirm-revision" | "acknowledge" | null) {
-    auxiliaryPendingRef.current = actionId;
-    setAuxiliaryPending(actionId);
-  }
-
-  function editDraft(edit: SessionAnswersEdit) {
-    const current = sessionRef.current;
-    if (current.pendingRequest || auxiliaryPendingRef.current) return;
-    const next = localEdit(current, edit);
-    if (next === current) return;
-    commitSession(next);
+    setBusy(true);
+    setStreamProgress({ stage: "starting", message: "Connecting to SSE turn stream" });
+    setPatchProgress(null);
+    setConflictRevision(null);
     useLab.setState({ error: null, notice: null });
-  }
 
-  function restoreEntry(entryId: string) {
-    const current = sessionRef.current;
-    if (current.pendingRequest || auxiliaryPendingRef.current) {
-      useLab.setState({
-        error: "Wait for the pending action before restoring an update.",
-        notice: null,
-      });
-      return;
-    }
-    const next = restore(current, entryId);
-    if (next === current) {
-      useLab.setState({ error: "That update cannot be restored.", notice: null });
-      return;
-    }
-    commitSession(next);
-    useLab.setState({ error: null, notice: null });
-  }
-
-  async function onAction(actionId: string) {
-    if (actionId === "preview-revision") {
-      if (!fixture) {
-        rejectAction(actionId, "Load the reviewed plan before updating it.");
-        return;
-      }
-      const current = sessionRef.current;
-      if (!canUpdate(current) || auxiliaryPendingRef.current) {
-        rejectAction(actionId, "Wait for the pending action before starting another update.");
-        return;
-      }
-
-      const requestId = nextInteractionId("request");
-      const entryId = nextInteractionId("update");
-      const started = beginUpdate(current, requestId, entryId, Date.now());
-      if (!started.submission) {
-        rejectAction(actionId, "The update could not be started.");
-        return;
-      }
-      commitSession(started.state);
-
-      const request: ActionRequest = Object.freeze({
-        actionId,
-        payload: Object.freeze({
-          resourceIds: Object.freeze([...started.submission.answers.resourceIds]),
-          answer: started.submission.answers.answer,
-        }),
-      });
-      useLab.setState({ error: null, notice: null });
-      record({
-        protocol: "action",
-        status: "sent",
-        title: `${actionId} → /api/ui-action`,
-        raw: JSON.stringify(request),
-      });
-
-      try {
-        const rawReply = await runAction(request);
-        const reply = readPreview(rawReply);
-        const before = sessionRef.current;
-        const completed = completeUpdate(before, requestId, reply, Date.now());
-        if (completed !== before) {
-          commitSession(completed);
-          useLab.setState({ error: null, notice: null });
-        }
-        record({
-          protocol: "action",
-          status: "accepted",
-          title: `${actionId} reply${completed === before ? " (stale reply ignored)" : ""}`,
-          raw: JSON.stringify(rawReply),
-        });
-      } catch (error) {
-        const before = sessionRef.current;
-        const failed = failUpdate(before, requestId, error, Date.now());
-        if (failed !== before) {
-          commitSession(failed);
-          useLab.setState({ error: messageOf(error), notice: null });
-        }
-        record({
-          protocol: "action",
-          status: "rejected",
-          title: `${actionId} failed${failed === before ? " (stale reply ignored)" : ""}`,
-          raw: traceDetail(error),
-        });
-      }
-      return;
-    }
-
-    if (actionId !== "confirm-revision" && actionId !== "acknowledge") {
-      rejectAction(actionId, "This action is not registered.");
-      return;
-    }
-
-    if (sessionRef.current.pendingRequest || auxiliaryPendingRef.current) {
-      rejectAction(actionId, "Wait for the pending action before starting another action.");
-      return;
-    }
-
-    if (actionId === "confirm-revision") {
-      const current = sessionRef.current;
-      const active = getActiveEntry(current);
-      if (!active || active.status !== "ready") {
-        rejectAction(
-          actionId,
-          active?.status === "confirmed"
-            ? "This revision is already confirmed."
-            : "Restore or update a ready revision before confirming.",
-        );
-        return;
-      }
-      if (current.dirty) {
-        rejectAction(actionId, "Update the draft before confirming this review.");
-        return;
-      }
-
-      const captured = {
-        entryId: active.id,
-        revision: active.review.revision,
-        draftRevision: current.draftRevision,
-      };
-      const request: ActionRequest = {
-        actionId,
-        payload: { revision: captured.revision },
-      };
-      setAuxiliaryAction(actionId);
-      useLab.setState({ error: null, notice: null });
-      record({
-        protocol: "action",
-        status: "sent",
-        title: `${actionId} → /api/ui-action`,
-        raw: JSON.stringify(request),
-      });
-
-      try {
-        const rawReply = await runAction(request);
-        const receipt = readReceipt(rawReply);
-        if (receipt.actionId !== actionId || receipt.revision !== captured.revision) {
-          throw new Error("The receipt does not match the requested action.");
-        }
-
-        const latest = sessionRef.current;
-        const latestActive = getActiveEntry(latest);
-        const isLive = latest.pendingRequest === null
-          && !latest.dirty
-          && latest.draftRevision === captured.draftRevision
-          && latestActive?.id === captured.entryId
-          && latestActive.status === "ready"
-          && latestActive.review.revision === captured.revision;
-        if (!isLive) {
-          const reason = "The confirmation receipt is stale; the active review did not change.";
-          useLab.setState({ error: reason, notice: null });
-          record({
-            protocol: "action",
-            status: "rejected",
-            title: `${actionId} reply (stale review)`,
-            raw: JSON.stringify(rawReply),
-          });
-          return;
-        }
-
-        const confirmedSession = confirm(
-          latest,
-          { entryId: captured.entryId },
-          captured.revision,
-          { snapshotId: nextInteractionId("confirmation"), createdAt: Date.now() },
-        );
-        if (confirmedSession === latest) {
-          throw new Error("The active review can no longer be confirmed.");
-        }
-        commitSession(confirmedSession);
-        useLab.setState({ error: null, notice: null });
-        record({
-          protocol: "action",
-          status: "accepted",
-          title: `${actionId} reply`,
-          raw: JSON.stringify(rawReply),
-        });
-      } catch (error) {
-        const reason = messageOf(error);
-        useLab.setState({ error: reason, notice: null });
-        record({
-          protocol: "action",
-          status: "rejected",
-          title: `${actionId} failed`,
-          raw: traceDetail(error),
-        });
-      } finally {
-        setAuxiliaryAction(null);
-      }
-      return;
-    }
-
-    const request: ActionRequest = { actionId, payload: {} };
-    setAuxiliaryAction(actionId);
-    useLab.setState({ error: null, notice: null });
-    record({
-      protocol: "action",
-      status: "sent",
-      title: `${actionId} → /api/ui-action`,
-      raw: JSON.stringify(request),
-    });
     try {
-      const rawReply = await runAction(request);
-      const receipt = readReceipt(rawReply);
-      if (receipt.actionId !== actionId) {
-        throw new Error("The receipt does not match the requested action.");
+      if (!activeSessionId) {
+        const created = await createSession();
+        activeSessionId = created.sessionId;
+        expectedRevision = created.revision;
+        baseSpec = emptySpec();
+        setSessionId(activeSessionId);
+        setRevision(expectedRevision);
+        persistSessionId(activeSessionId);
       }
-      useLab.setState({ error: null, notice: ".NET accepted the sample action." });
-      record({
-        protocol: "action",
-        status: "accepted",
-        title: `${actionId} reply`,
-        raw: JSON.stringify(rawReply),
+
+      turnCounter.current += 1;
+      const turnId = nextTurnId(turnCounter.current);
+      const request = {
+        turnId,
+        kind: turn.kind,
+        prompt: turn.kind === "prompt" ? turn.prompt : undefined,
+        actionId: turn.kind === "action" ? turn.actionId : undefined,
+        payload: turn.kind === "action" ? (turn.payload ?? {}) : undefined,
+        expectedRevision,
+      };
+
+      const submittedPrompt = turn.kind === "prompt" ? turn.prompt : null;
+      const committed = await streamSessionTurn(
+        activeSessionId,
+        request,
+        baseSpec,
+        {
+          onProgress: event => {
+            setStreamProgress(event);
+          },
+          onPatch: (progressiveSpec, applied, total) => {
+            setPatchProgress({ applied, total });
+            setSpec(progressiveSpec);
+          },
+        },
+      );
+
+      applySnapshot(committed.snapshot);
+      // Clear only the submitted draft, never a newer unsent edit typed while the turn ran.
+      if (submittedPrompt !== null && promptRef.current.trim() === submittedPrompt) {
+        setPrompt("");
+      }
+
+      const usageText = formatUsageSummary(committed.usage, committed.latencyMs);
+      useLab.setState({
+        error: null,
+        notice: `Committed rev ${committed.snapshot.revision}${usageText ? ` · ${usageText}` : ""}.`,
       });
     } catch (error) {
-      const reason = messageOf(error);
-      useLab.setState({ error: reason });
-      record({
-        protocol: "action",
-        status: "rejected",
-        title: `${actionId} failed`,
-        raw: traceDetail(error),
-      });
+      if (error instanceof RevisionConflictError) {
+        setConflictRevision(error.currentRevision);
+        const info = describeError(error, "Revision conflict (HTTP 409)");
+        useLab.setState({ error: info, notice: null });
+      } else {
+        const info = describeError(error, "Turn request failed");
+        useLab.setState({ error: info, notice: null });
+      }
     } finally {
-      setAuxiliaryAction(null);
+      setStreamProgress(null);
+      setPatchProgress(null);
+      setBusy(false);
     }
   }
 
-  const dispatch = (actionId: string) => { void onAction(actionId); };
-  const snapshot = lab.tier === "foundations" ? foundationSpec : lab.tier === "experiments" ? experiment.spec : {
-    spec: overlay.spec,
-    review: {
-      selectedIds: [...session.draft.resourceIds],
-      answer: session.draft.answer,
-      revision: activeReview?.revision ?? null,
-      confirmed,
-      model: (activeReview ? fixture?.after : fixture?.before) ?? null,
-    },
-  };
-  const visibleDiff = lab.tier === "experiments"
-    ? experiment.diff
-    : lab.tier === "compositions"
-      ? activeReview?.diff ?? null
-      : null;
+  async function handleReloadClick() {
+    if (busy || initializing || !sessionId) return;
+    setBusy(true);
+    useLab.setState({ error: null, notice: null });
+    try {
+      const ok = await reloadActiveSession();
+      if (!ok) {
+        useLab.setState({
+          error: {
+            title: "Session not found on the server (HTTP 404)",
+            detail: JSON.stringify({ sessionId }, null, 2),
+          },
+          notice: null,
+        });
+      }
+    } catch (error) {
+      const info = describeError(error, "Reload from store failed");
+      useLab.setState({ error: info, notice: null });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleNewSessionClick() {
+    if (busy || initializing) return;
+    bootstrapAbortRef.current?.abort();
+    setBusy(true);
+    useLab.setState({ error: null, notice: null });
+    try {
+      await startFreshSession();
+    } catch (error) {
+      const info = describeError(error, "Could not create a new session");
+      useLab.setState({ error: info, notice: null });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const foundationBusyRef = useRef(false);
+
+  async function onFoundationAction(actionId: string, payload?: ActionPayload) {
+    if (actionId !== "acknowledge" || foundationBusyRef.current) return;
+    const wireRequest = { actionId, payload: payload ?? {} };
+    foundationBusyRef.current = true;
+    try {
+      const rawReply = await runAction(wireRequest as ActionRequest);
+      const receipt = readReceipt(rawReply);
+      if (receipt.actionId !== actionId) throw new Error("Receipt mismatch.");
+      useLab.setState({ error: null, notice: "Server accepted the sample action." });
+    } catch (error) {
+      const info = describeError(error, `Action ${actionId} failed`);
+      useLab.setState({ error: info, notice: null });
+    } finally {
+      foundationBusyRef.current = false;
+    }
+  }
+
+  const sessionTokensTotal = useMemo(
+    () => history.reduce((sum, item) => sum + (item.usage?.totalTokens ?? 0), 0),
+    [history],
+  );
+
+  const liveStagePill = patchProgress
+    ? `Streaming patches ${patchProgress.applied} / ${patchProgress.total}`
+    : streamProgress
+      ? `${streamProgress.message}${streamProgress.tokensTotal ? ` · ${streamProgress.tokensTotal.toLocaleString()} tok` : ""}`
+      : spec.root
+        ? `Rendered UI · rev ${revision}`
+        : "Awaiting prompt";
+
+  const metadataSynced = canonicalRevision === revision;
+  const snapshot = lab.tier === "foundations"
+    ? activeFoundationSpec
+    : lab.tier === "experiments"
+      ? experiment.spec
+      : {
+          sessionId,
+          revision,
+          etag,
+          catalogVersion,
+          title,
+          domain,
+          canonicalMetadataSynced: metadataSynced,
+          canonicalMetadataRevision: canonicalRevision,
+          state: metadataSynced ? canonicalState : { stale: true, lastSyncedRevision: canonicalRevision, values: canonicalState },
+          uiSpec: spec,
+          history,
+        };
+
+  const visibleDiff = lab.tier === "experiments" ? experiment.diff : null;
+
+  const fetchLiveCatalog = useCallback(async () => {
+    try {
+      const serverCatalog = await fetchCatalog();
+      const localJson = JSON.stringify(buildCatalogDocument());
+      const serverJson = JSON.stringify(serverCatalog);
+      setLiveCatalog(serverCatalog);
+      setLiveCatalogStatus(localJson === serverJson ? "matches server" : "synced from server");
+    } catch (error) {
+      setLiveCatalogStatus("fetch failed");
+      useLab.setState({ error: describeError(error, "Could not fetch /api/catalog"), notice: null });
+    }
+  }, []);
 
   return (
     <>
       <header className="lab-masthead">
         <div className="lab-shell masthead-inner">
           <div className="wordmark">decgenui-lab</div>
-          <div className="masthead-status">Local demo. No changes to Azure.</div>
+          <div className="masthead-status">Agent mode: {agentMode}</div>
         </div>
       </header>
       <main className="lab-shell">
         <section className="lab-intro" aria-labelledby="page-title">
           <h1 id="page-title">Generative UI lab</h1>
-          <p>Preview a health model. Examine the messages that change the user interface.</p>
+          <p>Run interactive sessions across any domain with durable per-session state and validated RFC 6902 patches.</p>
         </section>
         <nav className="lab-tiers" aria-label="Lab sections">
           {tiers.map(tier => (
@@ -424,97 +493,191 @@ export function GenerativeWorkspace() {
         </nav>
         <div className="workbench">
           <div className="workspace">
-            <section className="lab-panel prompt-panel" aria-label="Generation controls">
-              <form onSubmit={event => { event.preventDefault(); generate(); }}>
-                <label htmlFor="generate-prompt">Generation prompt</label>
-                <div className="prompt-input">
-                  <input id="generate-prompt" value={prompt} maxLength={4_000}
-                    onChange={event => setPrompt(event.target.value)} placeholder="Enter a UI prompt" />
-                  <button type="submit" className="button" disabled={isStreaming || !prompt.trim()}>
-                    {isStreaming ? "Receiving patches" : "Generate UI"}
-                  </button>
-                </div>
-              </form>
-              <small>Default provider: .NET mock.</small>
-            </section>
-            {lab.notice && <p className="lab-notice" role="status">{lab.notice}</p>}
-            {lab.tier !== "compositions" && lab.error && <p className="lab-error" role="alert">{lab.error}</p>}
-            {lab.tier === "foundations" && <Foundations onAction={pending ? undefined : dispatch} onTrace={lines => {
-              lines.forEach((raw, index) => record({ protocol: "patch", status: "accepted", title: `Foundation patch ${index + 1}`, raw }));
-            }} />}
-            {lab.tier === "compositions" && (fixture ? (
-              <div data-testid="health-builder">
-                <HealthBuilder
-                  fixture={fixture}
-                  selectedIds={session.draft.resourceIds}
-                  answer={session.draft.answer}
-                  revision={activeReview}
-                  history={history}
-                  dirty={session.dirty}
-                  confirmed={confirmed}
-                  pending={pending}
-                  error={lab.error}
-                  onToggleResource={id => {
-                    const selectedIds = new Set(sessionRef.current.draft.resourceIds);
-                    if (selectedIds.has(id)) selectedIds.delete(id);
-                    else selectedIds.add(id);
-                    editDraft({
-                      resourceIds: fixture.resources
-                        .filter(resource => selectedIds.has(resource.id))
-                        .map(resource => resource.id),
-                    });
+            {lab.tier === "workspace" && (
+              <>
+                <section className="lab-panel" aria-label="Session controls" data-testid="session-bar">
+                  <div className="session-bar">
+                    <div className="session-meta">
+                      <span className="lab-chip" data-testid="session-id">{sessionId ?? "initializing"}</span>
+                      <span className="lab-chip chip-live" data-testid="session-revision">rev {revision}</span>
+                      <span className="lab-chip">{domain}</span>
+                      {sessionTokensTotal > 0 && (
+                        <span className="lab-chip chip-tokens" data-testid="session-tokens">
+                          {sessionTokensTotal.toLocaleString()} tok total
+                        </span>
+                      )}
+                    </div>
+                    <div className="session-actions">
+                      <button type="button" className="button button-secondary" disabled={busy || initializing || !sessionId}
+                        onClick={() => { void handleReloadClick(); }}>
+                        Reload from store
+                      </button>
+                      <button type="button" className="button button-quiet" disabled={busy || initializing}
+                        onClick={() => { void handleNewSessionClick(); }}>
+                        New session
+                      </button>
+                    </div>
+                  </div>
+                </section>
+
+                <section className="lab-panel prompt-panel" aria-label="Session prompt">
+                  <form onSubmit={event => {
+                    event.preventDefault();
+                    const text = prompt.trim();
+                    if (!text || busy) return;
+                    void runTurn({ kind: "prompt", prompt: text });
+                  }}>
+                    <label htmlFor="generate-prompt">Prompt (any domain)</label>
+                    <div className="prompt-input">
+                      <input id="generate-prompt" value={prompt} maxLength={4_000}
+                        onChange={event => setPrompt(event.target.value)}
+                        placeholder="Describe a workspace or follow-up change" />
+                      <button type="submit" className="button" disabled={busy || initializing || !prompt.trim()}>
+                        {busy ? "Running turn" : "Send prompt"}
+                      </button>
+                    </div>
+                  </form>
+                  <div className="starter-prompts" aria-label="Example domains">
+                    {starterPrompts.map(item => (
+                      <button key={item.label} type="button" className="button button-quiet" disabled={busy}
+                        onClick={() => setPrompt(item.prompt)}>
+                        {item.label}
+                      </button>
+                    ))}
+                  </div>
+                </section>
+
+                {conflictRevision !== null && (
+                  <div className="conflict-banner" role="alert" data-testid="conflict-banner">
+                    <span>Stale revision rejected (409). Current stored revision is {conflictRevision}.</span>
+                    <button type="button" className="button button-secondary" disabled={busy || initializing}
+                      onClick={() => { void handleReloadClick(); }}>
+                      Load revision {conflictRevision}
+                    </button>
+                  </div>
+                )}
+
+                {lab.error && <ErrorBanner error={lab.error} />}
+
+                <section className="ui-stage" aria-labelledby="canvas-heading" data-testid="generated-canvas">
+                  <header className="stage-bar">
+                    <div className="stage-bar__left">
+                      <span className="stage-dots" aria-hidden="true"><i /><i /><i /></span>
+                      <h2 id="canvas-heading" className="stage-title">{title}</h2>
+                    </div>
+                    <div className="stage-bar__right">
+                      <span className={`stage-pill ${busy ? "stage-pill--live" : ""}`} role="status">
+                        {liveStagePill}
+                      </span>
+                    </div>
+                  </header>
+                  <div className={`stage-canvas ${busy ? "stage-canvas--streaming" : ""}`}>
+                    {spec.root
+                      ? <SpecCanvas spec={spec} loading={busy}
+                          onAction={busy ? undefined : (actionId, payload) => {
+                            void runTurn({ kind: "action", actionId, payload });
+                          }} />
+                      : <p className="stage-empty">{busy
+                        ? (streamProgress?.message ?? "Streaming live updates from the Foundry hosted agent...")
+                        : "Enter a prompt for any domain or pick a starter above to render a live UI here."}</p>}
+                  </div>
+                  <footer className="stage-footer" role="status" aria-live="polite">
+                    {busy ? (
+                      <span className="stage-status stage-status--streaming">
+                        <span className="stream-dot" aria-hidden="true" />
+                        {patchProgress
+                          ? `Applying committed patch ${patchProgress.applied} of ${patchProgress.total}`
+                          : streamProgress?.message ?? "Streaming from hosted agent"}
+                        {streamProgress?.tokensTotal ? ` · ${streamProgress.tokensTotal.toLocaleString()} tok so far` : ""}
+                      </span>
+                    ) : lab.notice ? (
+                      <span className="stage-status stage-status--ok">{lab.notice}</span>
+                    ) : (
+                      <span className="stage-status">Generated components run inside this stage; wire messages and token counts appear in the Protocol inspector.</span>
+                    )}
+                  </footer>
+                </section>
+
+                {history.length > 0 && (
+                  <section className="lab-panel" aria-label="Committed turn history">
+                    <header className="panel-heading">
+                      <div>
+                        <h2>Session history</h2>
+                        <p>Committed revisions stored durably for this session.</p>
+                      </div>
+                    </header>
+                    <ol className="turn-history-list">
+                      {history.map(item => (
+                        <li key={item.turnId} className="turn-history-item">
+                          <div>
+                            <code>rev {item.revision} · {item.kind}</code>
+                            <p>{item.inputSummary}</p>
+                            <p>{item.outputSummary}</p>
+                            {item.usage && (
+                              <p className="turn-history-usage">{formatUsageSummary(item.usage)}</p>
+                            )}
+                          </div>
+                          <code>{item.turnId}</code>
+                        </li>
+                      ))}
+                    </ol>
+                  </section>
+                )}
+              </>
+            )}
+
+            {lab.tier === "foundations" && (
+              <>
+                {lab.error && <ErrorBanner error={lab.error} />}
+                <Foundations
+                  levelIndex={foundationLevelIndex}
+                  diffApplied={foundationDiffApplied}
+                  notice={lab.notice}
+                  onSelectLevel={index => {
+                    setFoundationLevelIndex(index);
+                    setFoundationDiffApplied(false);
+                    useLab.setState({ error: null, notice: null });
                   }}
-                  onSelectAll={() => {
-                    const selectedIds = sessionRef.current.draft.resourceIds;
-                    editDraft({
-                      resourceIds: selectedIds.length === fixture.resources.length
-                        ? []
-                        : fixture.resources.map(resource => resource.id),
-                    });
-                  }}
-                  onAnswerChange={answer => editDraft({ answer })}
-                  onPreview={() => dispatch("preview-revision")}
-                  onConfirm={() => dispatch("confirm-revision")}
-                  onRestore={restoreEntry}
+                  onToggleDiff={setFoundationDiffApplied}
+                  onRecord={record}
+                  onOpenSession={() => lab.setTier("workspace")}
+                  onAction={(actionId, payload) => { void onFoundationAction(actionId, payload); }}
                 />
-              </div>
-            ) : (
-              <section className="lab-panel fixture-wait" aria-label="Health model builder">
-                {fixtureError ? (
-                  <>
-                    <p className="lab-error" role="alert">Cannot load the demo plan: {fixtureError}</p>
-                    <button type="button" className="button button-secondary"
-                      onClick={() => { setFixtureError(null); setFixtureAttempt(attempt => attempt + 1); }}>Load plan again</button>
-                  </>
-                ) : <p role="status">Loading the demo plan.</p>}
-              </section>
-            ))}
-            {lab.tier === "experiments" && <Experiments fixture={fixture} onRecord={record} onSnapshot={onSnapshot} />}
-            <section className="lab-panel canvas-panel" aria-labelledby="canvas-heading" data-testid="generated-canvas">
-              <header className="panel-heading">
-                <div>
-                  <h2 id="canvas-heading">Generated UI</h2>
-                  <p>JSON Patch stream</p>
-                </div>
-                <span className={`lab-chip ${isStreaming ? "chip-live" : ""}`} role="status">
-                  {isStreaming ? "Streaming patches" : generationError ? "Stream interrupted" : spec?.root ? "Stream complete" : "Awaiting prompt"}
-                </span>
-              </header>
-              {generationError && <p className="lab-error" role="alert">{generationError.message}</p>}
-              {overlay.problem && <p className="lab-error" role="alert">{overlay.problem}</p>}
-              {overlay.spec?.root
-                ? <SpecCanvas spec={overlay.spec} loading={isStreaming} confirmed={confirmed}
-                    onAction={isStreaming || pending ? undefined : dispatch} />
-                : <p className="canvas-placeholder">{isStreaming
-                  ? "Receiving patches. The UI appears when the stream sets the root."
-                  : "Select Generate UI to see the result."}</p>}
-            </section>
+              </>
+            )}
+
+            {lab.tier === "experiments" && (
+              fixture ? (
+                <Experiments fixture={fixture} onRecord={record} onSnapshot={onSnapshot} />
+              ) : (
+                <section className="lab-panel fixture-wait" aria-label="Experiments replay fixture">
+                  {fixtureError ? (
+                    <>
+                      <ErrorBanner error={fixtureError} />
+                      <button type="button" className="button button-secondary"
+                        onClick={() => { setFixtureError(null); setFixtureAttempt(attempt => attempt + 1); }}>
+                        Try loading replay fixture
+                      </button>
+                    </>
+                  ) : <p role="status">Loading optional replay fixture.</p>}
+                </section>
+              )
+            )}
           </div>
           <aside className="inspector-shell" aria-label="Protocol inspector" data-testid="debug-inspector">
-            <DebugPanel entries={lab.entries} snapshot={snapshot} diff={visibleDiff} onClear={lab.clear} />
+            <DebugPanel
+              entries={lab.entries}
+              snapshot={snapshot}
+              diff={visibleDiff}
+              onClear={lab.clear}
+              catalog={liveCatalog}
+              catalogVersion={catalogVersion}
+              liveCatalogStatus={liveCatalogStatus}
+              onFetchLiveCatalog={fetchLiveCatalog}
+            />
           </aside>
         </div>
-        <footer className="lab-footer">Demo data. The lab does not change Azure resources.</footer>
+        <footer className="lab-footer">Stateful declarative UI workbench backed by a Foundry hosted agent.</footer>
       </main>
     </>
   );

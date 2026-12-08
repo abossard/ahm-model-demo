@@ -250,11 +250,7 @@
   display: grid;
   min-height: 9rem;
   padding: 1rem;
-  background:
-    linear-gradient(rgb(100 232 191 / 3%) 1px, transparent 1px),
-    linear-gradient(90deg, rgb(100 232 191 / 3%) 1px, transparent 1px),
-    #101512;
-  background-size: 18px 18px;
+  background: #101512;
   place-items: stretch;
 }
 

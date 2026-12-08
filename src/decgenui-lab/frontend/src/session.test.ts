@@ -259,7 +259,9 @@ describe("session interaction history", () => {
     if (readyEntry.status !== "ready") throw new Error("Expected ready.");
     expect(Object.isFrozen(readyEntry.review)).toBe(true);
     expect(Object.isFrozen(readyEntry.review.patches)).toBe(true);
-    expect(Object.isFrozen(readyEntry.review.patches[0].value)).toBe(true);
+    const firstPatch = readyEntry.review.patches[0];
+    if (firstPatch.op === "remove") throw new Error("Expected upsert patch.");
+    expect(Object.isFrozen(firstPatch.value)).toBe(true);
     expect(Object.isFrozen(readyEntry.review.diff.changes[0].before)).toBe(true);
     expect(Object.isFrozen(readyEntry.review.diff.findings[0].changeIds)).toBe(true);
     expect(Object.isFrozen(readyEntry.review.diff.verification[0].value)).toBe(true);

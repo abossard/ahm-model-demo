@@ -1,10 +1,11 @@
 import type { Spec } from "@json-render/core";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { expectSuccess, fixtureUrl, messageOf, readPreview, runAction, traceDetail } from "./api";
-import type { ActionRequest } from "./api";
+import { describeError, expectSuccess, fixtureUrl, readPreview, runAction, tracedFetch } from "./api";
+import type { ActionRequest, ErrorInfo } from "./api";
 import { A2uiPlayer } from "./debug/A2uiPlayer";
 import type { TraceEntry } from "./debug/trace";
 import type { ModelDiff, ReviewedPlan } from "./domain";
+import { ModelTopology } from "./health/HealthBuilder";
 import { SpecCanvas } from "./registry";
 import { replayTranscript } from "./replay";
 import type { Fault, Frame } from "./replay";
@@ -22,7 +23,7 @@ export function Experiments({ fixture, onRecord, onSnapshot }: {
   const [loading, setLoading] = useState(false);
   const [frames, setFrames] = useState<Frame[]>([]);
   const [cursor, setCursor] = useState(-1);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useState<ErrorInfo | null>(null);
   const [diff, setDiff] = useState<ModelDiff | null>(null);
   const abort = useRef<AbortController | null>(null);
   const frame = frames[cursor];
@@ -71,10 +72,9 @@ export function Experiments({ fixture, onRecord, onSnapshot }: {
       actionId: "preview-revision",
       payload: { resourceIds: fixture.resources.map(resource => resource.id), answer: fixture.answer },
     };
-    onRecord({ protocol: "action", status: "sent", title: "Replay input: preview-revision", raw: JSON.stringify(request) });
     try {
       const [response, rawReply] = await Promise.all([
-        fetch(`${fixtureUrl}/patches`, { signal: controller.signal }).then(expectSuccess),
+        tracedFetch(`${fixtureUrl}/patches`, { signal: controller.signal }).then(expectSuccess),
         runAction(request, controller.signal),
       ]);
       if (!response.headers.get("content-type")?.startsWith("application/x-ndjson")) {
@@ -84,15 +84,13 @@ export function Experiments({ fixture, onRecord, onSnapshot }: {
       if (controller.signal.aborted) return;
       if (!baseline.length) throw new Error("The fixture transcript is empty.");
       const reply = readPreview(rawReply);
-      onRecord({ protocol: "action", status: "accepted", title: "Replay input: reviewed revision", raw: JSON.stringify(rawReply) });
       setDiff(reply.diff);
       setFrames(replayTranscript(baseline, reply.patches, profile === "clean" ? undefined : profile));
       setPlaying(true);
     } catch (error) {
       if (controller.signal.aborted) return;
-      const reason = messageOf(error);
-      setProblem(reason);
-      onRecord({ protocol: "system", status: "rejected", title: "Replay could not load", raw: traceDetail(error) });
+      const info = describeError(error, "Replay transcript request failed");
+      setProblem(info);
     } finally {
       if (!controller.signal.aborted) setLoading(false);
     }
@@ -132,7 +130,17 @@ export function Experiments({ fixture, onRecord, onSnapshot }: {
           <button type="button" className="button button-quiet" disabled={playing || !hasNext}
             onClick={advance}>Next patch</button>
         </div>
-        {problem && <p className="lab-error" role="alert">{problem}</p>}
+        {problem && (
+          <div className="lab-error" role="alert">
+            <strong>{problem.title}</strong>
+            {problem.detail && (
+              <details className="lab-error__details">
+                <summary>Error details</summary>
+                <pre>{problem.detail}</pre>
+              </details>
+            )}
+          </div>
+        )}
         {frame?.rejection && (
           <div className="replay-rejection" role="status" data-testid="replay-rejection">
             <strong>The player rejected a record and kept the last valid preview.</strong>
@@ -142,10 +150,24 @@ export function Experiments({ fixture, onRecord, onSnapshot }: {
         {frame && !hasNext && !frame.rejection && (
           <p className="lab-notice" role="status">{mode === "clean" ? "The player applied all revision patches." : "Replay complete."}</p>
         )}
-        <div className="replay-preview" role="region" aria-label="Replay output">
-          {frame?.spec.root
-            ? <SpecCanvas spec={frame.spec} />
-            : <p className="canvas-placeholder">Start the replay to see the result.</p>}
+        <div className="ui-stage" role="region" aria-label="Replay output">
+          <header className="stage-bar">
+            <div className="stage-bar__left">
+              <span className="stage-dots" aria-hidden="true"><i /><i /><i /></span>
+              <span className="stage-title">Rendered UI · Replay subject</span>
+            </div>
+            <span className="stage-pill">{frame?.spec.root ? `root: ${frame.spec.root}` : "idle"}</span>
+          </header>
+          <div className="stage-canvas">
+            {fixture && frame?.spec.root && (
+              <div className="health-builder replay-topology" data-testid="replay-topology">
+                <ModelTopology model={!hasNext && !frame.rejection && mode === "clean" ? fixture.after : fixture.before} />
+              </div>
+            )}
+            {frame?.spec.root
+              ? <SpecCanvas spec={frame.spec} />
+              : <p className="stage-empty">Start the replay to see the health model graph and JSON Patch result.</p>}
+          </div>
         </div>
       </section>
       <A2uiPlayer endpoint={`${fixtureUrl}/a2ui`} onRecord={onRecord} />

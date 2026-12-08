@@ -1,0 +1,25 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/Azure/azure-dev/main/schemas/v1.0/azure.yaml.json
+
+name: decgenui-lab
+metadata:
+  template: decgenui-lab@1.0.0
+
+infra:
+  provider: bicep
+  path: infra
+  module: main
+
+services:
+  decgenui-lab:
+    project: .
+    language: docker
+    host: containerapp
+    docker:
+      path: ./Dockerfile
+      remoteBuild: true
+
+hooks:
+  postdeploy:
+    shell: sh
+    interactive: true
+    run: bash ./deploy/deploy-agent.sh

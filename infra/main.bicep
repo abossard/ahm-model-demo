@@ -131,6 +131,7 @@ module foundry 'modules/foundry.bicep' = {
     projectName: 'proj-${namePrefix}'
     modelDeploymentCapacity: modelDeploymentCapacity
     registryName: foundation.outputs.registryName
+    applicationInsightsName: foundation.outputs.applicationInsightsName
     identityId: foundation.outputs.identityId
     identityPrincipalId: foundation.outputs.identityPrincipalId
     deployerPrincipalId: principalId

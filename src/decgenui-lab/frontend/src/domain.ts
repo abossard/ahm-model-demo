@@ -7,7 +7,7 @@ const entityProperties = z.looseObject({
   canvasPosition: z.object({ x: z.number(), y: z.number() }).optional(),
 });
 
-const modelSchema = z.object({
+export const modelSchema = z.object({
   entities: z.array(z.object({ name: z.string(), properties: entityProperties })),
   relationships: z.array(z.object({
     name: z.string(),

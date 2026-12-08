@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../backend/DecGenUiLab.Api.csproj" />
+    <ProjectReference Include="../agent/DecGenUiLab.Agent.csproj" Aliases="AgentApp" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="11.0.0" />

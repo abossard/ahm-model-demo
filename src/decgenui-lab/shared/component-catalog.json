@@ -95,7 +95,7 @@
       }
     },
     "ActionButton": {
-      "description": "A button that emits an action ID to the host.",
+      "description": "A button that sends an action ID and optional structured payload to the session.",
       "hasChildren": false,
       "props": {
         "type": "object",
@@ -104,7 +104,9 @@
             "type": "string"
           },
           "actionId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
           },
           "variant": {
             "type": "string",
@@ -112,11 +114,121 @@
               "primary",
               "secondary"
             ]
+          },
+          "payload": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            }
           }
         },
         "required": [
           "label",
           "actionId"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "InputForm": {
+      "description": "A declarative form with typed fields that submits its values as an action payload.",
+      "hasChildren": false,
+      "props": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "actionId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "submitLabel": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "fields": {
+            "minItems": 1,
+            "maxItems": 8,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "text",
+                    "number",
+                    "select",
+                    "checkbox"
+                  ]
+                },
+                "placeholder": {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                "defaultValue": {
+                  "type": "string",
+                  "maxLength": 400
+                },
+                "defaultChecked": {
+                  "type": "boolean"
+                },
+                "required": {
+                  "type": "boolean"
+                },
+                "options": {
+                  "minItems": 1,
+                  "maxItems": 20,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  }
+                }
+              },
+              "required": [
+                "name",
+                "label",
+                "kind"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "actionId",
+          "submitLabel",
+          "fields"
         ],
         "additionalProperties": false
       }

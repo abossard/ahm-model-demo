@@ -1,0 +1,36 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "environmentName": {
+      "value": "${AZURE_ENV_NAME}"
+    },
+    "location": {
+      "value": "${AZURE_LOCATION}"
+    },
+    "registryName": {
+      "value": "${AZURE_CONTAINER_REGISTRY_NAME}"
+    },
+    "containerAppsEnvironmentName": {
+      "value": "${AZURE_CONTAINER_APPS_ENVIRONMENT_NAME}"
+    },
+    "foundryAccountName": {
+      "value": "${FOUNDRY_ACCOUNT_NAME}"
+    },
+    "foundryProjectName": {
+      "value": "${FOUNDRY_PROJECT_NAME}"
+    },
+    "modelDeploymentName": {
+      "value": "${FOUNDRY_MODEL_DEPLOYMENT_NAME=gpt-54-mini}"
+    },
+    "decgenuiAgentName": {
+      "value": "${DECGENUI_AGENT_NAME=decgenui-agent}"
+    },
+    "decgenuiLabImage": {
+      "value": "${SERVICE_DECGENUI_LAB_IMAGE_NAME=}"
+    },
+    "ownerCookieKey": {
+      "value": "${DECGENUI_OWNER_KEY}"
+    }
+  }
+}

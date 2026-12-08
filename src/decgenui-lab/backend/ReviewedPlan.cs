@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text.Json;
+using DecGenUiLab.Core;
 using Microsoft.Extensions.AI;
 
 namespace DecGenUiLab;
@@ -154,15 +155,15 @@ internal sealed record ReviewedPlan(string Title, ResourceOption[] Resources, st
 
 internal sealed class FixtureChatClient : IChatClient
 {
-    private readonly ReviewedPlan plan;
+    private readonly LazyReviewedPlan planSource;
     private readonly int delayMilliseconds;
 
-    public FixtureChatClient(ReviewedPlan plan, int delayMilliseconds)
+    public FixtureChatClient(LazyReviewedPlan planSource, int delayMilliseconds)
     {
         if (delayMilliseconds is < 0 or > 1_000)
             throw new InvalidOperationException("Generator:MockDelayMilliseconds must be between 0 and 1,000.");
 
-        this.plan = plan;
+        this.planSource = planSource;
         this.delayMilliseconds = delayMilliseconds;
     }
 
@@ -192,6 +193,10 @@ internal sealed class FixtureChatClient : IChatClient
 
     public void Dispose() { }
 
-    private IEnumerable<string> Lines() =>
-        plan.InitialPatches().Select(patch => JsonSerializer.Serialize(patch, UiJson.Options) + "\n");
+    private IEnumerable<string> Lines()
+    {
+        var plan = planSource.TryGet()
+            ?? throw new InvalidUiStreamException("The reviewed-plan fixture is not available.");
+        return plan.InitialPatches().Select(patch => JsonSerializer.Serialize(patch, UiJson.Options) + "\n");
+    }
 }

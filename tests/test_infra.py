@@ -1305,6 +1305,7 @@ class InfrastructureContractTests(unittest.TestCase):
                 "User",
             ),
             "AcrPull": ("Microsoft.ContainerRegistry/registries", "accounts/projects", "ServicePrincipal"),
+            "Monitoring Metrics Publisher": ("Microsoft.Insights/components", "accounts/projects", "ServicePrincipal"),
         }
         self.assertEqual(sorted(by_role), sorted(BUILT_IN_ROLES[role] for role in expected))
         self.assertNotIn(BUILT_IN_ROLES["Cognitive Services OpenAI User"], by_role)
@@ -1315,6 +1316,23 @@ class InfrastructureContractTests(unittest.TestCase):
                 self.assertEqual(scope_type(assignment), scope)
                 self.assertIn(principal, assignment["properties"]["principalId"])
                 self.assertEqual(assignment["properties"]["principalType"], principal_type)
+
+        (connection,) = of_type(templates()["foundry"], "Microsoft.CognitiveServices/accounts/projects/connections")
+        self.assertEqual(connection["properties"]["category"], "AppInsights")
+        self.assertEqual(connection["properties"]["authType"], "ProjectManagedIdentity")
+        self.assertIs(connection["properties"]["isSharedToAll"], False)
+        self.assertEqual(
+            connection["properties"]["target"],
+            "[resourceId('Microsoft.Insights/components', parameters('applicationInsightsName'))]",
+        )
+        self.assertEqual(
+            connection["properties"]["metadata"]["ResourceId"],
+            "[resourceId('Microsoft.Insights/components', parameters('applicationInsightsName'))]",
+        )
+        self.assertIn(
+            "ConnectionString",
+            connection["properties"]["metadata"]["ApplicationInsightsConnectionString"],
+        )
         self.assertEqual(
             (
                 registry["sku"]["name"],

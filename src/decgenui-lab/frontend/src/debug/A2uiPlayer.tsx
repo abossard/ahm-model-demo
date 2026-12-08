@@ -2,9 +2,14 @@ import {
   useCallback,
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
 } from "react";
+import { describeError, tracedFetch } from "../api";
+import type { ErrorInfo } from "../api";
+import { modelSchema } from "../domain";
+import { ModelTopology } from "../health/HealthBuilder";
 import {
   A2UI_BASIC_CATALOG_ID,
   a2uiPlayerReducer,
@@ -33,7 +38,7 @@ export function A2uiPlayer({
   const requestRef = useRef<AbortController | null>(null);
   const [loading, setLoading] = useState(false);
   const [playing, setPlaying] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<ErrorInfo | null>(null);
 
   onRecordRef.current = onRecord;
 
@@ -101,7 +106,7 @@ export function A2uiPlayer({
     setLoadError(null);
 
     try {
-      const response = await fetch(endpoint, {
+      const response = await tracedFetch(endpoint, {
         method: "GET",
         headers: { Accept: "application/x-ndjson" },
         signal: controller.signal,
@@ -127,7 +132,7 @@ export function A2uiPlayer({
       }
     } catch (error) {
       if (controller.signal.aborted) return;
-      setLoadError(error instanceof Error ? error.message : String(error));
+      setLoadError(describeError(error, `A2UI replay request failed for GET ${endpoint}`));
     } finally {
       if (!controller.signal.aborted) setLoading(false);
     }
@@ -147,6 +152,21 @@ export function A2uiPlayer({
     if (complete) commit({ type: "reset" });
     setPlaying(true);
   }
+
+  const previewModel = useMemo(() => {
+    const preview = replay.surface?.dataModel?.preview;
+    if (!preview || typeof preview !== "object" || Array.isArray(preview)) return null;
+    const parsed = modelSchema.safeParse((preview as Record<string, unknown>).model);
+    return parsed.success ? parsed.data : null;
+  }, [replay.surface]);
+
+  const placeholderText = !hasMessages
+    ? "Select Load A2UI replay first to fetch the 4 A2UI messages."
+    : replay.cursor === 0
+      ? "Select Play replay (or Next message 3 times) to mount the Column + Text preview and health model graph."
+      : replay.cursor === 1
+        ? "Surface created. Select Next message 2 more times to load the data model and mount root."
+        : "Data model loaded. Select Next message 1 more time to mount the root component.";
 
   return (
     <section className="a2ui-player lab-panel" aria-labelledby={headingId}>
@@ -234,9 +254,15 @@ export function A2uiPlayer({
       </div>
 
       {loadError && (
-        <p className="a2ui-player__diagnostic" role="alert">
-          {loadError}
-        </p>
+        <div className="a2ui-player__diagnostic lab-error" role="alert">
+          <strong>{loadError.title}</strong>
+          {loadError.detail && (
+            <details className="lab-error__details">
+              <summary>Error details</summary>
+              <pre>{loadError.detail}</pre>
+            </details>
+          )}
+        </div>
       )}
 
       <div className="a2ui-player__workbench">
@@ -289,9 +315,12 @@ export function A2uiPlayer({
                 sourceId={replay.surface.surfaceId}
               />
             ) : (
-              <p className="a2ui-player__placeholder">
-                Play the messages to add a surface and its <code>root</code> component.
-              </p>
+              <p className="a2ui-player__placeholder">{placeholderText}</p>
+            )}
+            {previewModel && (
+              <div className="health-builder a2ui-player__topology" data-testid="a2ui-topology">
+                <ModelTopology model={previewModel} />
+              </div>
             )}
           </div>
           <footer>
