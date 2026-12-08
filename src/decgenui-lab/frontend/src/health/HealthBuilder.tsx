@@ -1,13 +1,17 @@
 import { useId, useMemo, useState } from "react";
 import type { FormEvent } from "react";
-import type { Model, ModelDiff, PreviewReply, ReviewedPlan } from "../domain";
+import type { Model, ReviewedPlan } from "../domain";
+import type { SessionHistoryDisplayFact, SessionReview } from "../session";
 import "./HealthBuilder.css";
+import { SessionHistory } from "./SessionHistory";
 
 export interface HealthBuilderProps {
   fixture: ReviewedPlan;
-  selectedIds: string[];
+  selectedIds: readonly string[];
   answer: string;
-  revision: PreviewReply | null;
+  revision: SessionReview | null;
+  history: readonly SessionHistoryDisplayFact[];
+  dirty: boolean;
   confirmed: boolean;
   pending: boolean;
   error: string | null;
@@ -16,6 +20,7 @@ export interface HealthBuilderProps {
   onAnswerChange(value: string): void;
   onPreview(): void;
   onConfirm(): void;
+  onRestore(entryId: string): void;
 }
 
 type JsonRecord = Record<string, unknown>;
@@ -274,7 +279,7 @@ function DiffLedger({
   onInspect,
   afterModel,
 }: {
-  diff: ModelDiff;
+  diff: SessionReview["diff"];
   inspectedId: string | null;
   onInspect(id: string): void;
   afterModel: Model;
@@ -379,7 +384,7 @@ function DiffLedger({
   );
 }
 
-function Evidence({ diff }: { diff: ModelDiff }) {
+function Evidence({ diff }: { diff: SessionReview["diff"] }) {
   const verifiedCount = diff.verification.filter(
     (item) => item.status.toLowerCase() === "verified",
   ).length;
@@ -456,6 +461,8 @@ export function HealthBuilder({
   selectedIds,
   answer,
   revision,
+  history,
+  dirty,
   confirmed,
   pending,
   error,
@@ -464,6 +471,7 @@ export function HealthBuilder({
   onAnswerChange,
   onPreview,
   onConfirm,
+  onRestore,
 }: HealthBuilderProps) {
   const answerId = useId();
   const answerHelpId = `${answerId}-help`;
@@ -471,13 +479,14 @@ export function HealthBuilder({
   const selected = useMemo(() => new Set(selectedIds), [selectedIds]);
   const allSelected = fixture.resources.every((resource) => selected.has(resource.id));
   const answerMatches = answer.trim() === fixture.answer;
-  const canPreview = allSelected && Boolean(answer.trim()) && !pending;
+  const canUpdate = allSelected && Boolean(answer.trim()) && !pending;
+  const canConfirm = Boolean(revision) && !pending && !confirmed && !dirty;
   const totalChanges = revision?.diff.changes.length ?? 0;
   const activeStep = revision ? 3 : allSelected ? 2 : 1;
 
   const handlePreview = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (canPreview) onPreview();
+    if (canUpdate) onPreview();
   };
 
   return (
@@ -491,12 +500,27 @@ export function HealthBuilder({
           <div><span>Resources</span><strong>{selectedIds.length}<small> / {fixture.resources.length}</small></strong></div>
           <div><span>Proposed entities</span><strong>{revision ? fixture.after.entities.length : "Pending"}</strong></div>
           <div><span>Changes</span><strong>{revision ? totalChanges : "Pending"}</strong></div>
-          <div className={`health-builder__state${confirmed ? " health-builder__state--confirmed" : ""}`}>
+          <div className={`health-builder__state${confirmed && !dirty && !pending ? " health-builder__state--confirmed" : ""}`}>
             <span className="health-builder__state-dot" aria-hidden="true" />
-            {confirmed ? "Confirmed locally" : revision ? "Ready for review" : "Draft revision"}
+            {pending
+              ? "Action pending"
+              : dirty
+                ? "Unsaved draft"
+                : confirmed
+                  ? "Confirmed locally"
+                  : revision
+                    ? "Ready for review"
+                    : "Draft revision"}
           </div>
         </div>
       </header>
+
+      <SessionHistory
+        entries={history}
+        dirty={dirty}
+        pending={pending}
+        onRestore={onRestore}
+      />
 
       <ol className="health-journey">
         <li className="health-step" data-current={activeStep === 1 || undefined}>
@@ -606,14 +630,20 @@ export function HealthBuilder({
 
               {error && (
                 <div className="health-alert" role="alert">
-                  <strong>Cannot preview the revision</strong>
+                  <strong>The action could not be completed</strong>
                   <span>{error}</span>
                 </div>
               )}
 
               <div className="health-action-row">
-                <button className="health-primary-button" type="submit" disabled={!canPreview} aria-busy={pending}>
-                  {pending ? "Preparing the preview" : "Preview revision"}
+                <button
+                  className="health-primary-button"
+                  type="submit"
+                  disabled={!canUpdate}
+                  aria-busy={pending}
+                  data-testid="update-button"
+                >
+                  {pending ? "Updating revision" : "Update"}
                 </button>
               </div>
             </form>
@@ -653,7 +683,7 @@ export function HealthBuilder({
                   <ModelTopology model={fixture.after} />
                 ) : (
                   <div className="health-topology health-topology--pending" role="status">
-                    <p>{pending ? "Preparing the preview." : "Select Preview revision to see the proposed model."}</p>
+                    <p>{pending ? "Preparing the updated review." : "Select Update to see the proposed model."}</p>
                   </div>
                 )}
               </article>
@@ -674,13 +704,17 @@ export function HealthBuilder({
             <div className="health-confirmation">
               <div className="health-confirmation__copy">
                 <strong>{confirmed ? "Review complete" : revision ? "Confirm the proposed changes" : "Preview the revision first"}</strong>
-                <p>The lab records your decision. It does not change the live health model.</p>
+                <p>
+                  {dirty && revision
+                    ? "The draft changed after this review. Update it before confirming."
+                    : "The lab records your decision. It does not change the live health model."}
+                </p>
               </div>
               <button
                 type="button"
                 className="health-primary-button health-primary-button--confirm"
                 onClick={onConfirm}
-                disabled={!revision || pending || confirmed}
+                disabled={!canConfirm}
                 aria-busy={pending}
               >
                 {confirmed ? "Confirmed" : "Confirm revision"}
