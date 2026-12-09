@@ -291,6 +291,22 @@ describe("health components", () => {
   });
 
   it.each([
+    ["a name that fits", "Web front end", "Web front end"],
+    ["a container app name", "ca-anboahmdemo-playground", "ca-anboahmdemo-playgr…"],
+    ["an AI Foundry account name", "aif-anboahmdemo-iqub3z72abcd", "aif-anboahmdemo-iqub3…"],
+  ])("keeps %s inside the card with an ellipsis and a clip", (_name, displayName, shown) => {
+    const named = { ...model, entities: model.entities.map(entity => (entity.name === "demo-model-component-1-1" ? { ...entity, properties: { ...entity.properties, displayName } } : entity)) };
+    const html = preview({ model: named });
+    const clips = [...html.matchAll(/<clipPath id="([^"]+)"><rect x="14" y="36" width="160" height="20"><\/rect><\/clipPath>/g)].map(match => match[1]);
+    const names = [...html.matchAll(/<text class="a2b-node-name" x="14" y="50" clip-path="url\(#([^)]+)\)">([^<]*)<\/text>/g)];
+    expect(names).toHaveLength(4);
+    expect(names.map(match => match[1]).sort()).toEqual([...clips].sort());
+    expect(new Set(clips).size).toBe(4);
+    expect(names.map(match => match[2])).toContain(shown);
+    expect(Math.max(...names.map(match => match[2].length))).toBeLessThanOrEqual(22);
+  });
+
+  it.each([
     ["no selection", null, 0],
     ["a selected entity", "demo-model-component-1-1", 1],
   ])("marks %s with aria-pressed", (_name, selected, pressed) => {

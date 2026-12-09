@@ -105,7 +105,7 @@ public sealed partial class A2uiBuilderToolExecutor(A2uiBuilderTransaction trans
 
         var reply = arguments.TryGetProperty("assistantReply", out var replyElement) && replyElement.ValueKind == JsonValueKind.String ? replyElement.GetString()! : "";
         var summary = arguments.TryGetProperty("summary", out var summaryElement) && summaryElement.ValueKind == JsonValueKind.String ? summaryElement.GetString()! : "";
-        return transaction.Submit([.. messages.EnumerateArray().Select(message => message.Clone())], reply, summary);
+        return transaction.Submit([.. messages.EnumerateArray().Select(message => message.Clone())], reply, summary, requireWorkingSurface: true);
     }
 
     private SubmitMessageError Submission(string path, string message) =>

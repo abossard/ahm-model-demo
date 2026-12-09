@@ -19,6 +19,8 @@ public sealed class A2uiBuilderModelTurnGenerator : IA2uiBuilderTurnGenerator
     public const int MaxToolRounds = 10;
     public const int MaxInvalidSubmitAttempts = A2uiProtocolValidator.MaxRepairAttempts;
     public const int MaxOutputTokens = 8192;
+    public const int MaxNudges = 2;
+    public const string NudgeMessage = "You did not invoke a tool. Call update_health_model_domain or submit_a2ui_messages now.";
 
     private static readonly string[] FoundryScopes = ["https://ai.azure.com/.default"];
 
@@ -53,6 +55,7 @@ public sealed class A2uiBuilderModelTurnGenerator : IA2uiBuilderTurnGenerator
         var tools = A2uiBuilderToolExecutor.Declarations;
         var tally = new UsageTally();
         var clock = Stopwatch.StartNew();
+        var nudges = 0;
 
         for (var round = 1; round <= MaxToolRounds; round++)
         {
@@ -77,12 +80,13 @@ public sealed class A2uiBuilderModelTurnGenerator : IA2uiBuilderTurnGenerator
             tally.Add(root);
 
             var calls = 0;
+            var echoed = new List<JsonNode?>();
             var results = new List<JsonObject>();
             foreach (var item in output.EnumerateArray())
             {
                 var type = item.TryGetProperty("type", out var typeElement) && typeElement.ValueKind == JsonValueKind.String ? typeElement.GetString() : null;
                 if (type is "reasoning" or "function_call")
-                    input.Add(JsonNode.Parse(item.GetRawText()));
+                    echoed.Add(JsonNode.Parse(item.GetRawText()));
                 if (type != "function_call")
                     continue;
 
@@ -112,7 +116,18 @@ public sealed class A2uiBuilderModelTurnGenerator : IA2uiBuilderTurnGenerator
             }
 
             if (calls == 0)
-                throw new A2uiBuilderTurnException("The model ended the turn without submitting A2UI messages.", transaction.LastErrors);
+            {
+                if (nudges >= MaxNudges || round == MaxToolRounds)
+                    throw new A2uiBuilderTurnException("The model ended the turn without submitting A2UI messages.", transaction.LastErrors);
+
+                // The reasoning items of a round without a tool call are dropped: the API rejects a reasoning item that no output item follows.
+                nudges++;
+                input.Add(new JsonObject { ["role"] = "user", ["content"] = NudgeMessage });
+                continue;
+            }
+
+            foreach (var item in echoed)
+                input.Add(item);
             foreach (var result in results)
                 input.Add(result);
         }

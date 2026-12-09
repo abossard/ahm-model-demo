@@ -1013,7 +1013,8 @@
             "CATALOG_VALIDATION",
             "GRAPH_INVALID",
             "RESERVED_DATA_PATH",
-            "DOMAIN_NOT_READY"
+            "DOMAIN_NOT_READY",
+            "MISSING_REQUIRED_COMPONENT"
           ]
         },
         "path": {

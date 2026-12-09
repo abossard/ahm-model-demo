@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ErrorInfo } from "../api";
 import type { CatalogDocument } from "../catalog";
 import { DebugPanel } from "../debug/DebugPanel";
@@ -7,7 +7,7 @@ import "./a2uiBuilder.css";
 import { A2uiDiagnostics, A2uiSurfaceBody, A2uiSurfaceProvider, A2uiSurfaceStrip } from "./A2uiSurface";
 import { BuilderChatRail } from "./BuilderChatRail";
 import { catalogViewOf } from "./catalogView";
-import { useBuilder, writeBuilderHash } from "./store";
+import { AZURE_CHOICE, toolbarScopeOf, useBuilder, writeBuilderHash } from "./store";
 import type { BuilderSource } from "./store";
 
 /**
@@ -15,7 +15,6 @@ import type { BuilderSource } from "./store";
  * The layout follows the Portal health model builder. The look follows the lab's dark tokens.
  */
 
-const AZURE_CHOICE = "azure";
 const NO_CATALOG: CatalogDocument = { components: {} };
 
 function ErrorBanner({ error, onDismiss }: { error: ErrorInfo; onDismiss(): void }) {
@@ -59,6 +58,16 @@ export function A2uiBuilderWorkspace() {
   const [inspect, setInspect] = useState(false);
 
   useEffect(() => { void boot(); }, [boot]);
+  // The toolbar is local state. A session that boot or a tab switch restores must show its own scope, once.
+  const toolbarSynced = useRef(false);
+  useEffect(() => {
+    if (!booted || toolbarSynced.current) return;
+    toolbarSynced.current = true;
+    if (!builder.state) return;
+    const scope = toolbarScopeOf(builder.state, workloads);
+    setChoice(scope.choice);
+    if (scope.azure) setAzure(scope.azure);
+  }, [booted, builder.state, workloads]);
   // The address keeps the id of a session to resume until boot has read it. The tab bar clears it when the person leaves the tab.
   useEffect(() => {
     if (booted) writeBuilderHash(sessionId);
@@ -93,7 +102,7 @@ export function A2uiBuilderWorkspace() {
   return (
     <section className="a2b-root" aria-label="A2UI model builder" data-testid="a2ui-builder">
       <header className="a2b-toolbar">
-        <div className="a2b-toolbar-group">
+        <div className="a2b-toolbar-group a2b-toolbar-scope">
           <label className="a2b-label" htmlFor="a2b-source">Workload</label>
           <select id="a2b-source" className="a2b-select" value={selected} disabled={busy} onChange={event => setChoice(event.target.value)}>
             {workloads.map(workload => <option key={workload.id} value={workload.id}>{workload.name}</option>)}
@@ -104,7 +113,7 @@ export function A2uiBuilderWorkspace() {
           {selected === AZURE_CHOICE && (
             <>
               <input
-                className="a2b-input a2b-input--inline"
+                className="a2b-input a2b-input--inline a2b-input--guid"
                 aria-label="Subscription ID"
                 placeholder="Subscription ID"
                 value={subscriptionId}

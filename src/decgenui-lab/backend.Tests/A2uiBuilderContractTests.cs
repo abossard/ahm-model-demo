@@ -31,13 +31,16 @@ public sealed class A2uiBuilderContractTests
     private static string Components(string root, params string[] components) =>
         $$$"""{"version":"1.0","updateComponents":{"surfaceId":"health-builder","components":[{{{string.Join(",", components.Prepend(root))}}}]}}""";
 
+    private const string Decision = """{"id":"decide","component":"Button","child":"decide-label","variant":"primary","action":{"event":{"name":"answer_question","userMessage":"Save my answer.","context":{}}}}""";
+    private const string DecisionLabel = """{"id":"decide-label","component":"Text","text":"Save answer"}""";
+
     internal static readonly string GoodSurface = Components(
-        """{"id":"root","component":"Column","children":["strip","readiness","summary","preview","ledger"]}""",
-        Strip, Bar, """{"id":"summary","component":"Text","text":"Reviewing the model."}""", Preview, Ledger);
+        """{"id":"root","component":"Column","children":["strip","readiness","summary","decide","preview","ledger"]}""",
+        Strip, Bar, """{"id":"summary","component":"Text","text":"Reviewing the model."}""", Decision, DecisionLabel, Preview, Ledger);
 
     private static string NextSurface(string label) => Components(
-        """{"id":"root","component":"Column","children":["strip","readiness","summary","preview","ledger"]}""",
-        Strip, Bar, $$"""{"id":"summary","component":"Text","text":"{{label}}"}""", Preview, Ledger);
+        """{"id":"root","component":"Column","children":["strip","readiness","summary","decide","preview","ledger"]}""",
+        Strip, Bar, $$"""{"id":"summary","component":"Text","text":"{{label}}"}""", Decision, DecisionLabel, Preview, Ledger);
 
     public static IEnumerable<object[]> BadSubmissions() =>
     [
@@ -837,6 +840,66 @@ public sealed class A2uiBuilderContractTests
         Assert.Equal("DOMAIN_NOT_READY", error.Code);
         Assert.Equal("/domain", error.Path);
         Assert.Contains("SIGNAL_UNBOUND", error.Message);
+    }
+
+    public static IEnumerable<object[]> SurfacesWithoutAWorkingModelView() =>
+    [
+        ["a text-only surface",
+         Components("""{"id":"root","component":"Column","children":["strip","readiness","summary"]}""", Strip, Bar, """{"id":"summary","component":"Text","text":"Done."}"""),
+         new[] { "HealthModelPreview", "ChoicePicker" }],
+        ["a preview and a ledger without an input",
+         Components("""{"id":"root","component":"Column","children":["strip","readiness","preview","ledger"]}""", Strip, Bar, Preview, Ledger),
+         new[] { "ChoicePicker" }],
+        ["an input without a preview",
+         Components("""{"id":"root","component":"Column","children":["strip","readiness","decide","ledger"]}""", Strip, Bar, Decision, DecisionLabel, Ledger),
+         new[] { "HealthModelPreview" }]
+    ];
+
+    [Theory]
+    [MemberData(nameof(SurfacesWithoutAWorkingModelView))]
+    public async Task AsksTheModelToAddThePreviewAndAnInputBeforeItCommitsASurfaceOverARealModel(string name, string surface, string[] missing)
+    {
+        using var host = new A2uiBuilderTestHost();
+        var document = await CreateDocument(host);
+        var transaction = new A2uiBuilderTransaction(document, DateTimeOffset.UnixEpoch);
+        var model = new Player(transaction, []);
+        Assert.True(model.Call("update_health_model_domain", ModelDomain(document.State))["accepted"]!.GetValue<bool>());
+
+        var output = model.Submit(surface);
+
+        Assert.False(output["accepted"]!.GetValue<bool>(), name);
+        var errors = output["errors"]!.AsArray();
+        Assert.Equal(missing.Length, errors.Count);
+        Assert.All(errors, error =>
+        {
+            Assert.Equal("MISSING_REQUIRED_COMPONENT", error!["code"]!.GetValue<string>());
+            Assert.True(error["repairable"]!.GetValue<bool>());
+        });
+        Assert.All(missing, expected => Assert.Contains(errors, error => error!["message"]!.GetValue<string>().Contains(expected, StringComparison.Ordinal)));
+        Assert.Null(transaction.Accepted);
+        Assert.Equal(1, transaction.RepairAttempts);
+
+        Assert.True(model.Submit(GoodSurface)["accepted"]!.GetValue<bool>());
+    }
+
+    public static IEnumerable<object[]> SurfacesThatNeedNoWorkingModelView() =>
+    [
+        ["before the model has entities", false, Components("""{"id":"root","component":"Column","children":["strip","readiness","summary"]}""", Strip, Bar, """{"id":"summary","component":"Text","text":"Done."}""")],
+        ["a text field as the input", true, Components("""{"id":"root","component":"Column","children":["strip","readiness","note","preview"]}""", Strip, Bar,
+            """{"id":"note","component":"TextField","label":"Notes","value":{"@path":"/draft/note"}}""", Preview)]
+    ];
+
+    [Theory]
+    [MemberData(nameof(SurfacesThatNeedNoWorkingModelView))]
+    public async Task KeepsTheRuleOffWhenThereIsNoModelAndTakesAnyInputControl(string name, bool stageModel, string surface)
+    {
+        using var host = new A2uiBuilderTestHost();
+        var document = await CreateDocument(host);
+        var model = new Player(new A2uiBuilderTransaction(document, DateTimeOffset.UnixEpoch), []);
+        if (stageModel)
+            Assert.True(model.Call("update_health_model_domain", ModelDomain(document.State))["accepted"]!.GetValue<bool>());
+
+        Assert.True(model.Submit(surface)["accepted"]!.GetValue<bool>(), name);
     }
 
     [Fact]

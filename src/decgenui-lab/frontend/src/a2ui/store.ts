@@ -62,6 +62,31 @@ export function requestOf(source: BuilderSource): CreateSessionRequest {
     : { customScope: { subscriptionId: source.subscriptionId, resourceGroup: source.resourceGroup } };
 }
 
+/** The toolbar value of an Azure resource group. A starter workload uses its own id. */
+export const AZURE_CHOICE = "azure";
+
+export type ToolbarScope = {
+  readonly choice: string;
+  readonly azure?: { readonly subscriptionId?: string; readonly resourceGroup: string };
+};
+
+const ARM_SUBSCRIPTION = /^\/subscriptions\/([^/]+)\//i;
+
+/**
+ * The toolbar selection that matches a restored session. A starter workload that owns the resource group wins.
+ * Any other group came from live Azure, and the ARM id of a resource names its subscription.
+ */
+export function toolbarScopeOf(
+  state: Pick<BuilderState, "resourceGroup" | "availableResources">,
+  workloads: readonly Pick<StarterWorkload, "id" | "resourceGroup">[],
+): ToolbarScope {
+  const group = state.resourceGroup.toLowerCase();
+  const starter = workloads.find(workload => workload.resourceGroup.toLowerCase() === group);
+  if (starter) return { choice: starter.id };
+  const subscriptionId = state.availableResources.map(resource => ARM_SUBSCRIPTION.exec(resource.id)?.[1]).find(Boolean);
+  return { choice: AZURE_CHOICE, azure: { resourceGroup: state.resourceGroup, ...(subscriptionId ? { subscriptionId } : {}) } };
+}
+
 type SnapshotState = Pick<
   BuilderStore,
   "sessionId" | "revision" | "etag" | "state" | "compiledPreview" | "chatHistory" | "surface" | "surfaceDiagnostics" | "conflictRevision"

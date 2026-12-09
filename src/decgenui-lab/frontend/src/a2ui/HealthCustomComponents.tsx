@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useId, useMemo, useState } from "react";
 import type { KeyboardEvent } from "react";
 import type { z } from "zod";
 import { planSelectAction } from "./actions";
@@ -30,6 +30,10 @@ import { toText } from "./surfaceEngine";
 
 const OP_LABEL: Readonly<Record<DiffOp, string>> = { add: "Added", change: "Changed", remove: "Removed" };
 const OP_GLYPH: Readonly<Record<DiffOp, string>> = { add: "+", change: "Δ", remove: "−" };
+
+// A node card is 188 wide. The name gets the width inside both insets, about 22 characters of 13px semibold text. The clip is the hard stop for wide letters.
+const NAME_INSET = 14;
+const NAME_BUDGET = 22;
 
 function truncate(text: string, length: number): string {
   return text.length > length ? `${text.slice(0, length - 1)}…` : text;
@@ -159,6 +163,7 @@ function EntityNode({ node, op, selected, onSelect }: { node: GraphNode; op: Dif
   const kind = kindLabelOf(node.depth);
   const label = `${name}. ${kind}. ${HEALTH_TEXT[health]}. ${signals} ${signals === 1 ? "signal" : "signals"}.${impact ? ` ${impact} impact.` : ""}${op ? ` ${OP_LABEL[op]} in this draft.` : ""}`;
   const select = () => onSelect(entity.name);
+  const clipId = `a2b-name-${useId().replace(/[^\w-]/g, "")}`;
   return (
     <g
       className={`a2b-node${selected ? " is-selected" : ""}${op ? ` is-${op}` : ""}`}
@@ -171,6 +176,7 @@ function EntityNode({ node, op, selected, onSelect }: { node: GraphNode; op: Dif
       onKeyDown={onActivate(select)}
     >
       <title>{label}</title>
+      <clipPath id={clipId}><rect x={NAME_INSET} y="36" width={node.width - 2 * NAME_INSET} height="20" /></clipPath>
       <rect className="a2b-node-box" width={node.width} height={node.height} rx="9" />
       <g transform="translate(20 22)"><HealthGlyph health={health} /></g>
       <text className="a2b-node-kind" x="36" y="26">{kind.toUpperCase()}</text>
@@ -180,7 +186,7 @@ function EntityNode({ node, op, selected, onSelect }: { node: GraphNode; op: Dif
           <text x={op === "change" ? -23 : -17} y="4" textAnchor="middle">{OP_GLYPH[op]} {op === "change" ? "edit" : op === "add" ? "new" : "del"}</text>
         </g>
       )}
-      <text className="a2b-node-name" x="14" y="50">{truncate(name, 25)}</text>
+      <text className="a2b-node-name" x={NAME_INSET} y="50" clipPath={`url(#${clipId})`}>{truncate(name, NAME_BUDGET)}</text>
       <text className="a2b-node-meta" x="14" y="68">{signals} {signals === 1 ? "signal" : "signals"}</text>
       {impact && (
         <g transform={`translate(${node.width - 12} 62)`} className={`a2b-impact a2b-impact--${impact}`}>

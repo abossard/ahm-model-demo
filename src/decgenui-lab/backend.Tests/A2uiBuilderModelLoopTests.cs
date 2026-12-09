@@ -63,6 +63,11 @@ public sealed class A2uiBuilderModelLoopTests
     [InlineData("Text.variant is ONLY \"body\" or \"caption\"")]
     [InlineData("Button.variant is ONLY \"default\", \"primary\" or \"borderless\"")]
     [InlineData("ChoicePicker.value is ALWAYS an array of strings")]
+    [InlineData("rejects it with MISSING_REQUIRED_COMPONENT")]
+    [InlineData("Map EVERY selected resource to a component")]
+    [InlineData("Never list all discovered resources on the surface")]
+    [InlineData("ALWAYS call update_health_model_domain with one record_planning_answer for each value")]
+    [InlineData("use set_impact with Limited or Suppressed")]
     public void ThePromptStatesTheWorkflowAndTheOwnershipRules(string expected) => Assert.Contains(expected, Prompt.System);
 
     [Theory]
@@ -284,11 +289,34 @@ public sealed class A2uiBuilderModelLoopTests
         [
             ["four rejected submissions", new[] { Bad(), Bad(), Bad(), Bad() }, 4, "repair attempts"],
             ["ten rounds without a submission", Enumerable.Range(0, 10).Select(_ => Read()).ToArray(), 10, "tool rounds"],
-            ["a text answer without a tool call", new[] { """{"output":[{"type":"message","content":[{"type":"output_text","text":"Done."}]}]}""" }, 1, "without submitting"],
+            ["a text answer without a tool call", new[] { TextAnswer, TextAnswer, TextAnswer }, 3, "without submitting"],
             ["an output without an array", new[] { """{"usage":{}}""" }, 1, "output array"],
             ["a response that is not an object", new[] { "[]" }, 1, "output array"],
             ["a response that is not JSON", new[] { "<html>secret-host.internal</html>" }, 1, "not valid JSON"]
         ];
+    }
+
+    private const string TextAnswer = """{"output":[{"type":"reasoning","id":"rs_text","summary":[]},{"type":"message","content":[{"type":"output_text","text":"Done."}]}]}""";
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task NudgesAModelThatAnswersWithoutAToolCallAndAcceptsItsNextSubmission(int nudges)
+    {
+        var (model, transaction, context, handler) = await SetUpAsync([.. Enumerable.Repeat(Ok(TextAnswer), nudges), Ok(ToolCall("submit_a2ui_messages", SubmitArguments(A2uiBuilderContractTests.GoodSurface)))]);
+
+        var proposal = await model.GenerateTurnAsync(context, transaction, CancellationToken.None);
+
+        Assert.Single(proposal.Messages);
+        Assert.Equal(nudges + 1, handler.Requests.Count);
+        var input = handler.Requests[^1]["input"]!.AsArray();
+        var nudge = input.Skip(1).ToArray();
+        Assert.Equal(nudges, nudge.Length); // the turn input, then only the nudges: the reasoning of a round without a tool call is dropped
+        Assert.All(nudge, item =>
+        {
+            Assert.Equal("user", item!["role"]!.GetValue<string>());
+            Assert.Equal("You did not invoke a tool. Call update_health_model_domain or submit_a2ui_messages now.", item["content"]!.GetValue<string>());
+        });
     }
 
     [Theory]

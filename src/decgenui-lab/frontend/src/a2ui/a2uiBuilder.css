@@ -9,9 +9,12 @@
 /* ─── toolbar ─── */
 .a2b-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
 .a2b-toolbar-group { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
-.a2b-toolbar-status { justify-content: flex-end; }
+/* The scope group takes the free width and its inputs share it. The status chips keep one compact line, right aligned, and wrap as a whole to a row of their own when the scope group needs the room. */
+.a2b-toolbar-scope { flex: 1 1 auto; }
+.a2b-toolbar-status { flex: 0 1 auto; justify-content: flex-end; gap: 6px; margin-left: auto; }
 .a2b-select, .a2b-input { min-width: 0; padding: 7px 10px; color: var(--ink); background: #0b0d0e; border: 1px solid var(--line-hover); border-radius: 6px; font-size: .85rem; }
-.a2b-input--inline { width: 250px; max-width: 100%; }
+.a2b-input--inline { flex: 1 1 200px; min-width: 200px; max-width: 100%; }
+.a2b-input--guid { flex-basis: 300px; min-width: 280px; }
 .a2b-input[readonly] { color: var(--muted); }
 .a2b-input[aria-invalid="true"] { border-color: var(--amber); }
 .a2b-input::placeholder { color: var(--soft); }
@@ -185,7 +188,7 @@ textarea.a2b-input { width: 100%; resize: vertical; line-height: 1.45; }
 
 /* ─── diff ledger ─── */
 .a2b-ledger-body { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(0, 1.5fr); gap: 12px; align-items: start; }
-.a2b-ledger-list { display: grid; gap: 4px; max-height: 360px; overflow: auto; }
+.a2b-ledger-list { display: grid; gap: 4px; max-height: 360px; overflow: auto; padding: 0 4px 16px 0; scroll-padding-bottom: 16px; -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 16px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 16px), transparent); }
 .a2b-change { display: flex; align-items: center; gap: 10px; padding: 7px 9px; color: var(--ink); text-align: left; background: transparent; border: 1px solid var(--line); border-radius: 8px; }
 .a2b-change:hover { border-color: var(--line-hover); }
 .a2b-change[aria-pressed="true"] { background: var(--raised); border-color: var(--accent); }
@@ -212,5 +215,5 @@ textarea.a2b-input { width: 100%; resize: vertical; line-height: 1.45; }
   .a2b-workbench { grid-template-columns: minmax(0, 1fr); }
   .a2b-chat { position: static; max-height: 70vh; }
   .a2b-ledger-body { grid-template-columns: minmax(0, 1fr); }
-  .a2b-toolbar-status { justify-content: flex-start; }
+  .a2b-toolbar-status { justify-content: flex-start; margin-left: 0; }
 }

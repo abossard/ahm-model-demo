@@ -76,6 +76,8 @@ public sealed record PreparedTurn(CompiledPreview Preview, CommittedSurface Surf
 public static class A2uiBuilderCommit
 {
     private static readonly string[] RequiredChrome = ["HealthMilestoneStrip", "HealthReadinessBar"];
+    private static readonly string[] PreviewComponents = ["HealthModelPreview", "HealthGraphCanvas"];
+    private static readonly string[] InteractiveComponents = ["ChoicePicker", "TextField", "CheckBox", "Button"];
 
     public static (PreparedTurn? Prepared, IReadOnlyList<SubmitMessageError> Errors) Prepare(
         HealthBuilderState staged,
@@ -110,6 +112,29 @@ public static class A2uiBuilderCommit
         return missing.Length > 0
             ? (null, [Error("A2UI_VALIDATION", "/components", $"The surface must keep {string.Join(" and ", missing)}. Add them to the tree below root.")])
             : (new PreparedTurn(preview, surface), []);
+    }
+
+    /// <summary>
+    /// A model that has resources to work on and a model to show must put a preview and one input on the surface.
+    /// A text-only or resource-dump surface gives the person nothing to look at or to decide.
+    /// </summary>
+    public static IReadOnlyList<SubmitMessageError> MissingRequiredComponents(HealthBuilderState staged, PreparedTurn prepared, int repairAttempt)
+    {
+        if (staged.AvailableResources.Count == 0 || (prepared.Preview.Model.Entities.Count <= 1 && staged.Stage == "resources"))
+            return [];
+
+        var present = prepared.Surface.Components.Select(component => component["component"]?.GetValue<string>()).ToHashSet();
+        var repairable = repairAttempt < A2uiProtocolValidator.MaxRepairAttempts;
+        List<SubmitMessageError> errors = [];
+        if (!PreviewComponents.Any(present.Contains))
+            errors.Add(new("MISSING_REQUIRED_COMPONENT", "/components",
+                "The surface must show the model. Add HealthModelPreview bound to {\"@path\":\"/model\"} with \"diff\":{\"@path\":\"/diff\"} below root, for example in a Tabs tab.",
+                repairAttempt, repairable, prepared.Surface.SurfaceId));
+        if (!InteractiveComponents.Any(present.Contains))
+            errors.Add(new("MISSING_REQUIRED_COMPONENT", "/components",
+                "The surface must let the person act. Add a decision Card with a ChoicePicker or TextField and a Button that sends an action, below root.",
+                repairAttempt, repairable, prepared.Surface.SurfaceId));
+        return errors;
     }
 }
 
@@ -176,7 +201,8 @@ public sealed class A2uiBuilderTransaction
         return new UpdateHealthModelDomainOutput(true, BaseRevision + 1, preview.ScopeHash, Clip(summary), preview, preview.DomainErrors, changed);
     }
 
-    public SubmitA2uiMessagesOutput Submit(IReadOnlyList<JsonElement> messages, string assistantReply, string summary)
+    /// <param name="requireWorkingSurface">The model loop asks for a preview and an input on the surface. Other callers keep the plain check.</param>
+    public SubmitA2uiMessagesOutput Submit(IReadOnlyList<JsonElement> messages, string assistantReply, string summary, bool requireWorkingSurface = false)
     {
         var attempt = Math.Min(failedSubmissions, A2uiProtocolValidator.MaxRepairAttempts);
         if (RepairsExhausted)
@@ -189,7 +215,12 @@ public sealed class A2uiBuilderTransaction
         if (string.IsNullOrWhiteSpace(summary) || summary.Length > 400)
             errors.Add(new("A2UI_VALIDATION", "/summary", "summary has 1 to 400 characters.", attempt, attempt < A2uiProtocolValidator.MaxRepairAttempts));
         if (errors.Count == 0)
-            errors.AddRange(A2uiBuilderCommit.Prepare(Staged, BaseSurface, messages, nowUtc, attempt, schemas).Errors);
+        {
+            var (prepared, prepareErrors) = A2uiBuilderCommit.Prepare(Staged, BaseSurface, messages, nowUtc, attempt, schemas);
+            errors.AddRange(prepareErrors);
+            if (prepared is not null && requireWorkingSurface)
+                errors.AddRange(A2uiBuilderCommit.MissingRequiredComponents(Staged, prepared, attempt));
+        }
 
         if (errors.Count > 0)
             return Reject(messages.Count, errors);

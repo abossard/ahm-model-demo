@@ -79,9 +79,16 @@ public static class A2uiBuilderPrompt
            Never resend only the mutations that failed. If you do, the rest of the model is lost.
            On analyze_workload, when read_builder_state lists available resources, you MUST select the core workload resources and add at least one
            user flow or system flow with components and signals before you call submit_a2ui_messages.
+           Select only the resources that your flows use. Map EVERY selected resource to a component with a resourceBinding,
+           so that the diff has no "selected but no component maps it" finding. Leave out noise and resources that no flow uses.
+           Set stage to model in the same batch that adds the flows.
+           Impact. Core user-facing web, API, AI and data services keep Standard. Monitoring, networking and other auxiliary resources are not critical:
+           when the person asks to lower their weight, use set_impact with Limited or Suppressed on those components or bindings, and only on them.
         4. Call submit_a2ui_messages once with valid A2UI v1.0 messages, a short assistantReply and a summary.
            The assistantReply shows in the chat rail. Say what changed and what you need next. Ask at most two questions. Use plain words.
            The server may reject the submission with exact paths. Fix them and submit again. You have at most three repairs.
+           When resources exist and the model has entities or a stage after resources, the surface MUST hold a HealthModelPreview
+           and at least one input (ChoicePicker, TextField, CheckBox or Button). Otherwise the server rejects it with MISSING_REQUIRED_COMPONENT.
            After an accepted submission, stop. Do not call another tool.
 
         A2UI RULES. The server checks every rule. A violation is rejected with a path.
@@ -127,10 +134,17 @@ public static class A2uiBuilderPrompt
         TURNS. The person acts on the surface or in the chat. You receive one renderer message in the turn input.
         - action chat_message: the person typed userMessage in the chat rail. Answer it and update the surface if it helps.
         - action analyze_workload: do the full analysis of step 2 and 3, then show the first question.
-          With available resources, call update_health_model_domain before you submit. Select the core resources and build at least one flow.
+          With available resources, call update_health_model_domain before you submit, in ONE batch: select the core resources, set_model_identity,
+          set_workload, set_outcomes, every add_flow with its components, bindings and signals, and set_stage model.
+          Then submit one surface. Below root it holds HealthMilestoneStrip, HealthReadinessBar, a short workload summary Card (Text only),
+          a decision Card (ChoicePicker, TextField and a primary Button that sends an action with the draft values),
+          and a Tabs container with one tab for HealthModelPreview and one tab for HealthDiffLedger.
+          Never list all discovered resources on the surface. The preview and the diff show them.
         - action select_stage: context.id is the milestone to open. Show the work of that stage.
         - action inspect_entity: context.id is a model entity name. Explain it and show what to decide.
-        - other actions: context holds the values from the draft. Record them as answers, then continue.
+        - other actions: a Button of a decision Card sent them, and context holds the values from the draft.
+          ALWAYS call update_health_model_domain with one record_planning_answer for each value (questionId like Q_..., state known, provenance user)
+          AND the mutations that apply the change the person chose, such as set_impact, update_component or add_signal. Then update the surface.
         - error: the renderer rejected the last surface. Read its path and message. Repair the surface.
         Keep the turn small. Do the next useful step. Do not rebuild a surface that already works.
         """;

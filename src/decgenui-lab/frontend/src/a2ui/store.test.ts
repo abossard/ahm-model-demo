@@ -105,6 +105,23 @@ describe("store calculations", () => {
     expect(store.requestOf(source)).toEqual(expected);
   });
 
+  const SUBSCRIPTION = "11111111-1111-4111-8111-111111111111";
+  const armId = (group: string, subscription = SUBSCRIPTION) => `/subscriptions/${subscription}/resourceGroups/${group}/providers/Microsoft.Web/sites/api`;
+  const starters = [{ id: "contoso-commerce", resourceGroup: "rg-contoso-commerce-prod" }, { id: "contoso-orders", resourceGroup: "rg-contoso-orders-prod" }];
+
+  it.each([
+    ["a starter workload group", "rg-contoso-orders-prod", [armId("rg-contoso-orders-prod")], { choice: "contoso-orders" }],
+    ["a starter workload group in other letter case", "RG-Contoso-Commerce-Prod", [armId("rg-contoso-commerce-prod")], { choice: "contoso-commerce" }],
+    ["a live Azure group", "rg-anboahmdemo", [armId("rg-anboahmdemo")], { choice: "azure", azure: { resourceGroup: "rg-anboahmdemo", subscriptionId: SUBSCRIPTION } }],
+    ["a subscription in upper case", "rg-anboahmdemo", [armId("rg-anboahmdemo", SUBSCRIPTION.toUpperCase())], { choice: "azure", azure: { resourceGroup: "rg-anboahmdemo", subscriptionId: SUBSCRIPTION.toUpperCase() } }],
+    ["a live group whose first id is not an ARM id", "rg-anboahmdemo", ["not-an-arm-id", armId("rg-anboahmdemo")], { choice: "azure", azure: { resourceGroup: "rg-anboahmdemo", subscriptionId: SUBSCRIPTION } }],
+    ["a live group without any ARM id", "rg-anboahmdemo", [], { choice: "azure", azure: { resourceGroup: "rg-anboahmdemo" } }],
+  ])("selects the toolbar of a restored session with %s", async (_name, resourceGroup, ids, expected) => {
+    const store = await import("./store");
+    const availableResources = ids.map(id => ({ id, name: "api", type: "Microsoft.Web/sites", resourceGroup, location: "westeurope", availabilityState: "Unknown" as const, metrics: [] }));
+    expect(store.toolbarScopeOf({ resourceGroup, availableResources }, starters)).toEqual(expected);
+  });
+
   it.each([
     ["the stage and the draft", "demo-model", { stage: "model", draft: { note: "x" } }],
     ["a selected entity", "e1", { selectedEntityId: "e1" }],
