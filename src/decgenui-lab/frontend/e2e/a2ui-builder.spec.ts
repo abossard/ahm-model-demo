@@ -170,7 +170,7 @@ test("the builder tab runs a session: start, analyze, answer, select, chat, relo
   await expect(trace).toBeVisible();
   await expect(trace.getByText(/turns\/stream/).first()).toBeVisible();
   await trace.getByRole("tab", { name: /Catalog/ }).click();
-  await expect(trace.getByText(/18 components/)).toBeVisible();
+  await expect(trace.getByText(/22 components/)).toBeVisible();
   await expect(trace.locator("code", { hasText: "HealthMilestoneStrip" }).first()).toBeVisible();
   await expect(trace.locator("code", { hasText: "LayoutGrid" })).toHaveCount(0);
   await trace.getByRole("tab", { name: /Conversation/ }).click();

@@ -1,7 +1,7 @@
-import { Fragment, useId, useMemo, useState } from "react";
+import { Fragment, lazy, Suspense, useId, useMemo, useState } from "react";
 import type { KeyboardEvent } from "react";
 import type { z } from "zod";
-import { planSelectAction } from "./actions";
+import { planGraphAction, planSelectAction } from "./actions";
 import type { DataBinding, DiffChange, HealthComponentName, HealthDiff, Milestone, PreviewModel, Readiness } from "./contracts";
 import { healthDiffSchema, milestoneSchema, previewModelSchema, readinessSchema } from "./contracts";
 import {
@@ -416,6 +416,28 @@ const HealthDiffLedger: NodeRenderer<"HealthDiffLedger"> = ({ component, scope }
   return <HealthDiffLedgerView diff={diff.data} model={model.data} selectedEntityId={runtime.selectedEntityId} onSelectEntity={runtime.selectEntity} />;
 };
 
+// The canvas loads when a surface first holds one, so the workspace does not carry React Flow until then.
+const LazyGraphCanvas = lazy(async () => ({ default: (await import("./healthGraph/HealthGraphCanvas")).HealthGraphCanvas }));
+
+const HealthGraphCanvas: NodeRenderer<"HealthGraphCanvas"> = ({ component }) => {
+  const runtime = useRuntime();
+  const { surface } = runtime;
+  const graph = useMemo(() => ({ components: [...surface.components.values()], dataModel: surface.dataModel }), [surface]);
+  return (
+    <Suspense fallback={<div className="a2b-unbound" role="status">Loading the graph…</div>}>
+      <LazyGraphCanvas
+        surface={graph}
+        rootId={component.id}
+        onAction={action => runtime.run(planGraphAction({ action, surface, busy: runtime.busy }))}
+      />
+    </Suspense>
+  );
+};
+
+// The canvas that lists a card, a signal row or an edge draws it. Alone, it has nothing to draw.
+const DrawnByCanvas = () => null;
+
 export const healthRenderers: { readonly [Name in HealthComponentName]: NodeRenderer<Name> } = {
   HealthModelPreview, HealthDiffLedger, HealthMilestoneStrip, HealthReadinessBar,
+  HealthGraphCanvas, HealthEntityNode: DrawnByCanvas, HealthSignalRow: DrawnByCanvas, HealthRelationshipEdge: DrawnByCanvas,
 };

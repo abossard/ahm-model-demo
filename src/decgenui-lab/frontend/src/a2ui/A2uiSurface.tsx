@@ -46,8 +46,10 @@ function NodeView({ id, scope, skipHoist = false }: { id: string; scope?: string
   if (accessibility?.live !== undefined || hidden) {
     node = <div className="a2b-contents" aria-live={accessibility?.live} aria-hidden={hidden || undefined}>{node}</div>;
   }
-  if (component.weight !== undefined) {
-    node = <div className="a2b-weighted" style={{ flex: `${component.weight} 1 0%` }}>{node}</div>;
+  // A card, a signal row and an edge of a graph have no weight: they are never a direct child of a Row or a Column.
+  const weight = "weight" in component ? component.weight : undefined;
+  if (weight !== undefined) {
+    node = <div className="a2b-weighted" style={{ flex: `${weight} 1 0%` }}>{node}</div>;
   }
   return <DepthContext.Provider value={depth + 1}>{node}</DepthContext.Provider>;
 }

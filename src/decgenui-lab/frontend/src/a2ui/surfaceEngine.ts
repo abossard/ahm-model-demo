@@ -7,11 +7,14 @@ import {
   updateComponentsMessageSchema,
   updateDataModelMessageSchema,
 } from "./contracts";
-import type { A2uiComponent, CheckRule, CommittedSurface, FunctionCall, JsonObject, JsonValue } from "./contracts";
+import type { A2uiComponent, CheckRule, ChildList, CommittedSurface, FunctionCall, JsonObject, JsonValue } from "./contracts";
+import { CHILD_SLOTS, slotNames, slotProblem } from "./healthGraph/vocabulary";
+import type { ChildSlot } from "./healthGraph/vocabulary";
 
 /**
  * The pure A2UI v1.0 surface engine. It holds no state and does no I/O. Every function takes values and returns new values.
  * The browser shell (store.ts, the renderers) calls it. It mirrors the server rules of A2uiSurfaceReducer and DataModelRootPolicy.
+ * Of a HealthGraphCanvas it mirrors the child lists. The server also checks the entity keys and the edges, and the canvas draws only what it can read.
  */
 
 // ---- results and diagnostics ----
@@ -265,7 +268,30 @@ function checkInitialModel(dataModel: JsonObject | undefined): SurfaceDiagnostic
 
 // ---- component graph ----
 
-type Edge = { readonly path: string; readonly target: string; readonly template?: string };
+type Edge = {
+  readonly path: string;
+  readonly target: string;
+  /** The binding path of a template, and where it is written. */
+  readonly template?: { readonly binding: string; readonly at: string };
+  /** The component that every child of the list must be. */
+  readonly expected?: string;
+};
+
+/** The references of a child list: an array of component ids, or a template over a list of the data model. */
+function listEdges(at: string, name: string, list: ChildList, expected?: string): Edge[] {
+  return Array.isArray(list)
+    ? list.map((target, index) => ({ path: `${at}/${name}/${index}`, target, expected }))
+    : [{ path: `${at}/${name}/componentId`, target: list.componentId, template: { binding: list.path, at: `${at}/${name}/path` }, expected }];
+}
+
+/** The names of a slot that a component sets: its property, its alias, or both. */
+const namesSet = (component: A2uiComponent, slot: ChildSlot): string[] => slotNames(slot).filter(name => name in component);
+
+/** The list of a slot, from its property or its alias. A component that sets both is reported by checkSurfaceGraph, and the property wins here. */
+function slotEdges(at: string, component: A2uiComponent, slot: ChildSlot): Edge[] {
+  const [name] = namesSet(component, slot);
+  return name === undefined ? [] : listEdges(at, name, (component as Record<string, unknown>)[name] as ChildList, slot.type);
+}
 
 function referencesOf(id: string, component: A2uiComponent): Edge[] {
   const at = `/components/${escapePointerToken(id)}`;
@@ -273,9 +299,10 @@ function referencesOf(id: string, component: A2uiComponent): Edge[] {
     case "Column":
     case "Row":
     case "List":
-      return Array.isArray(component.children)
-        ? component.children.map((target, index) => ({ path: `${at}/children/${index}`, target }))
-        : [{ path: `${at}/children/componentId`, target: component.children.componentId, template: component.children.path }];
+      return listEdges(at, "children", component.children);
+    case "HealthGraphCanvas":
+    case "HealthEntityNode":
+      return CHILD_SLOTS[component.component].flatMap(slot => slotEdges(at, component, slot));
     case "Card":
     case "Button":
       return [{ path: `${at}/child`, target: component.child }];
@@ -363,13 +390,16 @@ export function checkSurfaceGraph(components: ReadonlyMap<string, A2uiComponent>
     edges.set(id, targets);
     for (const edge of referencesOf(id, component)) {
       if (edge.template !== undefined) {
-        const problem = bindingProblem(edge.template, `/components/${escapePointerToken(id)}/children/path`);
+        const problem = bindingProblem(edge.template.binding, edge.template.at);
         if (problem) problems.push(problem);
       }
+      const target = components.get(edge.target);
       if (edge.target === "root") {
         problems.push(diagnostic("GRAPH_INVALID", edge.path, "'root' is the top of the surface. No component can hold it as a child."));
-      } else if (!components.has(edge.target)) {
+      } else if (target === undefined) {
         problems.push(diagnostic("GRAPH_INVALID", edge.path, `The reference '${edge.target}' names no component.`));
+      } else if (edge.expected !== undefined && target.component !== edge.expected) {
+        problems.push(diagnostic("GRAPH_INVALID", edge.path, `'${edge.target}' is a ${target.component}. This list of ${component.component} '${id}' holds ${edge.expected} components.`));
       } else if (parents.has(edge.target)) {
         problems.push(diagnostic("GRAPH_INVALID", edge.path, `Component '${edge.target}' has more than one parent: '${parents.get(edge.target)}' and '${id}'.`));
       } else {
@@ -381,6 +411,11 @@ export function checkSurfaceGraph(components: ReadonlyMap<string, A2uiComponent>
     scanBindings(component, at, problems);
     if (components.has("root") && !reached.has(id)) {
       problems.push(diagnostic("GRAPH_INVALID", at, `Component '${id}' is not reachable from 'root'. Reference it from a parent or remove it.`));
+    }
+    // A list is set by its property or by its alias, never by both, and a required list is set by one of them.
+    for (const slot of CHILD_SLOTS[component.component] ?? []) {
+      const problem = slotProblem(slot, namesSet(component, slot));
+      if (problem) problems.push(diagnostic("GRAPH_INVALID", problem.at === null ? at : `${at}/${problem.at}`, `${component.component} '${id}': ${problem.message}`));
     }
   }
 

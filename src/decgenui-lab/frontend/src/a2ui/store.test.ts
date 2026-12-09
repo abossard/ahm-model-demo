@@ -143,7 +143,7 @@ describe("loading the builder", () => {
     expect(state).toMatchObject({ booted: true, catalogVersion: "1.0", sessionId: null, error: null });
     expect(state.workloads.map(workload => workload.id)).toEqual(expect.arrayContaining(["contoso-commerce", "contoso-orders"]));
     expect(state.defaultAzureScope).toEqual({ subscriptionId: "11111111-1111-1111-1111-111111111111", resourceGroup: "rg-anboahmdemo" });
-    expect(state.catalogSummary).toContain("18 components");
+    expect(state.catalogSummary).toContain("22 components");
     expect(state.catalog).toEqual(catalog);
     expect(api.loadBuilderSession).not.toHaveBeenCalled();
   });

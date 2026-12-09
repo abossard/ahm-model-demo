@@ -22,11 +22,22 @@ public static class A2uiSurfaceReducer
 
     private sealed record Problem(string Code, string Path, string Message);
 
-    private readonly record struct Edge(string Path, string Target, string? TemplatePath = null);
+    private readonly record struct Edge(string Path, string Target, string? TemplatePath = null, string? Expected = null);
 
     private const int MaxSurfaceIdLength = 128;
 
     private static readonly string[] InputComponents = ["TextField", "CheckBox", "ChoicePicker", "Slider"];
+
+    private const string GraphCanvas = "HealthGraphCanvas";
+    private const string GraphNode = "HealthEntityNode";
+    private const string GraphEdge = "HealthRelationshipEdge";
+
+    // The names that every object has through its prototype. An entity with one of them breaks a renderer that keeps entities in a plain object.
+    private static readonly HashSet<string> InheritedKeys = new(StringComparer.Ordinal)
+    {
+        "__proto__", "constructor", "prototype", "hasOwnProperty", "isPrototypeOf", "propertyIsEnumerable", "toLocaleString", "toString", "valueOf",
+        "__defineGetter__", "__defineSetter__", "__lookupGetter__", "__lookupSetter__"
+    };
 
     /// <param name="validatedMessages">Messages that passed the schema. Paths in errors point into this list as /messages/{index}.</param>
     /// <param name="serverDataRoots">Values for any of the server-owned roots. Roots it omits keep their value from the current surface.</param>
@@ -105,10 +116,19 @@ public static class A2uiSurfaceReducer
                 break;
         }
 
+        // The data model that the batch commits, with the server roots. The relationships of a graph are read from it.
+        var dataModelNext = new JsonObject();
         if (problems.Count == 0 && working is not null)
         {
             Prune(working);
-            problems.AddRange(CheckGraph(working.Components));
+            foreach (var root in DataModelRootPolicy.AgentOwnedRoots)
+                dataModelNext[root] = working.DataModel[root]?.DeepClone() ?? new JsonObject();
+            foreach (var root in DataModelRootPolicy.ServerOwnedRoots)
+                if (serverDataRoots.TryGetPropertyValue(root, out var server))
+                    dataModelNext[root] = server?.DeepClone();
+                else if (current?.DataModel.TryGetPropertyValue(root, out var kept) == true)
+                    dataModelNext[root] = kept?.DeepClone();
+            problems.AddRange(CheckGraph(working.Components, dataModelNext));
         }
 
         var errors = problems.Select(problem => new SubmitMessageError(
@@ -122,15 +142,6 @@ public static class A2uiSurfaceReducer
             return (current, errors);
         if (working is null)
             return (null, []);
-
-        var dataModelNext = new JsonObject();
-        foreach (var root in DataModelRootPolicy.AgentOwnedRoots)
-            dataModelNext[root] = working.DataModel[root]?.DeepClone() ?? new JsonObject();
-        foreach (var root in DataModelRootPolicy.ServerOwnedRoots)
-            if (serverDataRoots.TryGetPropertyValue(root, out var server))
-                dataModelNext[root] = server?.DeepClone();
-            else if (current?.DataModel.TryGetPropertyValue(root, out var kept) == true)
-                dataModelNext[root] = kept?.DeepClone();
 
         var next = new CommittedSurface(
             working.SurfaceId,
@@ -293,7 +304,7 @@ public static class A2uiSurfaceReducer
             component["id"]?.GetValue<string>() is { } id && !reached.ContainsKey(id) && !working.Submitted.Contains(id));
     }
 
-    private static List<Problem> CheckGraph(IReadOnlyList<JsonObject> components)
+    private static List<Problem> CheckGraph(IReadOnlyList<JsonObject> components, JsonObject data)
     {
         var problems = new List<Problem>();
         var byId = Index(components);
@@ -307,12 +318,14 @@ public static class A2uiSurfaceReducer
         foreach (var (id, component) in byId)
         {
             edges[id] = [];
-            foreach (var (path, target, _) in References(id, component))
+            foreach (var (path, target, _, expected) in References(id, component))
             {
                 if (target == "root")
                     problems.Add(new("GRAPH_INVALID", path, "'root' is the top of the surface. No component can hold it as a child."));
                 else if (!byId.ContainsKey(target))
                     problems.Add(new("GRAPH_INVALID", path, $"The reference '{target}' names no component."));
+                else if (expected is not null && TypeOf(byId[target]) != expected)
+                    problems.Add(new("GRAPH_INVALID", path, $"'{target}' is a {TypeOf(byId[target])}. This list of {TypeOf(component)} '{id}' holds {expected} components."));
                 else if (!parents.TryAdd(target, id))
                     problems.Add(new("GRAPH_INVALID", path, $"Component '{target}' has more than one parent: '{parents[target]}' and '{id}'."));
                 else
@@ -320,9 +333,12 @@ public static class A2uiSurfaceReducer
             }
 
             var at = $"/components/{DataModelPointer.Escape(id)}";
-            ScanBindings(component, at, at, component["component"]?.GetValue<string>(), scopes.GetValueOrDefault(id), problems);
+            ScanBindings(component, at, at, TypeOf(component), scopes.GetValueOrDefault(id), problems);
             if (byId.ContainsKey("root") && !scopes.ContainsKey(id))
                 problems.Add(new("GRAPH_INVALID", at, $"Component '{id}' is not reachable from 'root'. Reference it from a parent or remove it."));
+            problems.AddRange(CheckSlots(id, component));
+            if (TypeOf(component) == GraphCanvas)
+                problems.AddRange(CheckRelationships(id, component, byId, data));
         }
 
         var state = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -335,6 +351,112 @@ public static class A2uiSurfaceReducer
 
         return problems;
     }
+
+    private static string? TypeOf(JsonObject component) => component["component"]?.GetValue<string>();
+
+    /// <summary>A component sets a child list by its property or by its alias, never by both, so that one list has one source. A required list is set by one of them.</summary>
+    private static IEnumerable<Problem> CheckSlots(string id, JsonObject component)
+    {
+        var type = TypeOf(component) ?? "";
+        var at = $"/components/{DataModelPointer.Escape(id)}";
+        foreach (var slot in A2uiSchemaRegistry.ChildSlots(type))
+            if (slot.Problem([.. slot.Names.Where(component.ContainsKey)]) is { } problem)
+                yield return new("GRAPH_INVALID", problem.At is null ? at : $"{at}/{problem.At}", $"{type} '{id}': {problem.Message}");
+    }
+
+    /// <summary>
+    /// The entities and the edges that the renderer draws from a canvas, read as the renderer reads them: the lists and the templates over the committed data,
+    /// with the fields that a @path binds. An entity has a key that is not blank and that no object has through its prototype, and no two entities have one key.
+    /// An edge joins two different entities of the canvas, and no cycle closes.
+    /// </summary>
+    private static IEnumerable<Problem> CheckRelationships(string canvasId, JsonObject canvas, IReadOnlyDictionary<string, JsonObject> byId, JsonObject data)
+    {
+        // A reference of the wrong type is reported by CheckGraph.
+        var references = References(canvasId, canvas).Where(reference => byId.TryGetValue(reference.Target, out var target) && TypeOf(target) == reference.Expected).ToArray();
+        var entities = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var node in references.Where(reference => reference.Expected == GraphNode))
+            foreach (var scope in Instances(node, data))
+            {
+                var component = byId[node.Target];
+                var key = Name(component["entityId"], scope, data) ?? (node.TemplatePath is null ? node.Target : Pointer(scope));
+                var at = $"/components/{DataModelPointer.Escape(node.Target)}" + (component["entityId"] is null ? "" : "/entityId");
+                if (string.IsNullOrWhiteSpace(key) || InheritedKeys.Contains(key))
+                    yield return new("GRAPH_INVALID", at, $"The entity key '{key}' of '{node.Target}'{ItemAt(scope, node)} is blank or the name of an object member. Give the entity another entityId.");
+                else if (!entities.TryAdd(key, at))
+                    yield return new("GRAPH_INVALID", at, $"The entity key '{key}' of '{node.Target}'{ItemAt(scope, node)} is the key of another entity at {entities[key]}. Give each entity its own entityId.");
+            }
+
+        var children = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        var closing = new Dictionary<(string Source, string Target), string>();
+        foreach (var edge in references.Where(reference => reference.Expected == GraphEdge))
+            foreach (var scope in Instances(edge, data))
+            {
+                var at = $"/components/{DataModelPointer.Escape(edge.Target)}";
+                var ends = new[] { "source", "target" }.Select(end => (End: end, Name: Name(byId[edge.Target][end], scope, data))).ToArray();
+                foreach (var (end, name) in ends)
+                    if (string.IsNullOrWhiteSpace(name))
+                        yield return new("GRAPH_INVALID", $"{at}/{end}", $"The {end} of edge '{edge.Target}'{ItemAt(scope, edge)} is blank. Name an entity of '{canvasId}'.");
+                    else if (!entities.ContainsKey(name))
+                        yield return new("GRAPH_INVALID", $"{at}/{end}",
+                            $"The {end} '{name}' of edge '{edge.Target}'{ItemAt(scope, edge)} is not an entity of '{canvasId}'. Use one of: {string.Join(", ", entities.Keys.Order(StringComparer.Ordinal).Take(20))}.");
+
+                if (ends[0].Name is { } source && ends[1].Name is { } target && entities.ContainsKey(source) && entities.ContainsKey(target))
+                {
+                    if (source == target)
+                    {
+                        yield return new("GRAPH_INVALID", at, $"The edge '{edge.Target}'{ItemAt(scope, edge)} joins the entity '{source}' to itself. An edge joins two different entities.");
+                        continue;
+                    }
+
+                    children.TryAdd(source, []);
+                    children.TryAdd(target, []);
+                    children[source].Add(target);
+                    closing[(source, target)] = at;
+                }
+            }
+
+        var state = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var entity in children.Keys)
+            if (FindCycle(entity, children, state, []) is { } cycle)
+            {
+                yield return new("GRAPH_INVALID", closing[(cycle[^2], cycle[^1])], $"The relationships of '{canvasId}' form a cycle: {string.Join(" > ", cycle)}.");
+                yield break;
+            }
+    }
+
+    /// <summary>The data path of each item that a reference makes. A reference to one component makes one item with no path, a template makes one for each item of its list.</summary>
+    private static IEnumerable<string[]> Instances(Edge reference, JsonObject data)
+    {
+        if (reference.TemplatePath is not { } template)
+        {
+            yield return [];
+            yield break;
+        }
+
+        var list = TemplateScope(template, null);
+        if (DataModelPointer.TryGet(data, Pointer(list), out var items) && items is JsonArray array)
+            for (var i = 0; i < array.Count; i++)
+                yield return [.. list, i.ToString(System.Globalization.CultureInfo.InvariantCulture)];
+    }
+
+    /// <summary>A literal, or the value that a @path binding points to inside the item at scope, as text. A number is its digits. A path to nothing, a function call and any other value give null.</summary>
+    private static string? Name(JsonNode? value, string[] scope, JsonObject data)
+    {
+        if (value is not JsonObject bound)
+            return Text(value);
+        if (bound["@path"] is not JsonValue path || !path.TryGetValue<string>(out var text) || !DataModelPointer.TryParse(text.StartsWith('/') ? text : "/" + text, out var tokens))
+            return null;
+        return DataModelPointer.TryGet(data, Pointer(text.StartsWith('/') ? tokens : [.. scope, .. tokens]), out var found) ? Text(found) : null;
+    }
+
+    private static string? Text(JsonNode? value) =>
+        value is JsonValue literal
+            ? literal.TryGetValue<string>(out var word) ? word : literal.GetValueKind() == JsonValueKind.Number ? literal.ToJsonString() : null
+            : null;
+
+    private static string Pointer(string[] tokens) => string.Concat(tokens.Select(token => "/" + DataModelPointer.Escape(token)));
+
+    private static string ItemAt(string[] scope, Edge reference) => reference.TemplatePath is null ? "" : $" at {Pointer(scope)}";
 
     private static List<string>? FindCycle(string id, Dictionary<string, List<string>> edges, Dictionary<string, int> state, List<string> stack)
     {
@@ -353,20 +475,24 @@ public static class A2uiSurfaceReducer
         return null;
     }
 
-    /// <summary>The child references of a component, with the path of each. Which fields hold references depends on the component.</summary>
+    /// <summary>
+    /// The child references of a component, with the path of each. The registry names the child lists of a component, each by a property and an alias.
+    /// A component that sets both is reported by CheckSlots. The property wins here, so that the report names the conflict alone.
+    /// Which other fields hold a reference depends on the component.
+    /// </summary>
     private static IEnumerable<Edge> References(string id, JsonObject component)
     {
         var at = $"/components/{DataModelPointer.Escape(id)}";
-        switch (component["component"]?.GetValue<string>())
+        var type = TypeOf(component) ?? "";
+        foreach (var slot in A2uiSchemaRegistry.ChildSlots(type))
         {
-            case "Column" or "Row" or "List":
-                if (component["children"] is JsonArray list)
-                    for (var i = 0; i < list.Count; i++)
-                        if (list[i]?.GetValue<string>() is { } child)
-                            yield return new($"{at}/children/{i}", child);
-                if (component["children"] is JsonObject template && template["componentId"]?.GetValue<string>() is { } templateId)
-                    yield return new($"{at}/children/componentId", templateId, template["path"]?.GetValue<string>() ?? "");
-                break;
+            var name = slot.Names.FirstOrDefault(candidate => component.ContainsKey(candidate)) ?? slot.Property;
+            foreach (var reference in ChildList(at, name, component[name], slot.Component))
+                yield return reference;
+        }
+
+        switch (type)
+        {
             case "Card" or "Button":
                 if (component["child"]?.GetValue<string>() is { } only)
                     yield return new($"{at}/child", only);
@@ -385,6 +511,19 @@ public static class A2uiSurfaceReducer
         }
     }
 
+    /// <summary>The references of a ChildList: an array of ids, or a template over a data list. A typed slot names the component its children must be.</summary>
+    private static IEnumerable<Edge> ChildList(string at, string slot, JsonNode? list, string? expected = null)
+    {
+        if (list is JsonArray ids)
+        {
+            for (var i = 0; i < ids.Count; i++)
+                if (ids[i]?.GetValue<string>() is { } child)
+                    yield return new($"{at}/{slot}/{i}", child, Expected: expected);
+        }
+        else if (list is JsonObject template && template["componentId"]?.GetValue<string>() is { } templateId)
+            yield return new($"{at}/{slot}/componentId", templateId, template["path"]?.GetValue<string>() ?? "", expected);
+    }
+
     /// <summary>
     /// Every @path and template path must be a valid pointer. Only the value of an input control is written. Any other binding is read only.
     /// </summary>
@@ -400,7 +539,7 @@ public static class A2uiSurfaceReducer
                     var path = $"{at}/{DataModelPointer.Escape(key)}";
                     if (key == "@path" && value is JsonValue binding && binding.TryGetValue<string>(out var text))
                         CheckBinding(text, path, at == componentAt + "/value" && InputComponents.Contains(component), scope, problems);
-                    else if (key == "path" && at == componentAt + "/children" && value is JsonValue template && template.TryGetValue<string>(out var templatePath))
+                    else if (key == "path" && A2uiSchemaRegistry.ChildSlots(component ?? "").Any(slot => slot.Names.Any(name => at == $"{componentAt}/{name}")) && value is JsonValue template && template.TryGetValue<string>(out var templatePath))
                         CheckBinding(templatePath, path, false, scope, problems);
                     else
                         ScanBindings(value, path, componentAt, component, scope, problems);

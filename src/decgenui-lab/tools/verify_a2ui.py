@@ -2,6 +2,8 @@
 
   verify_a2ui.py [base_url]            Live reviewed-plan replay against the upstream Basic Catalog. Needs the network.
   verify_a2ui.py --verify-vendored     Vendored schemas and the health builder catalog. Works offline.
+  verify_a2ui.py --catalog             The health graph components of the catalog, the wire contract of the catalog and
+                                       sample graphs that the catalog must accept or reject. Works offline.
   verify_a2ui.py --builder-transcript T --builder-model M [--offline]
                                        A builder session: both transcript directions against the pinned upstream
                                        schemas and the health builder catalog, and the compiled CloudHealth model
@@ -43,7 +45,8 @@ BASIC_COMPONENTS = [
     "Text", "Row", "Column", "List", "Card", "Tabs", "Modal", "Divider",
     "Button", "TextField", "CheckBox", "ChoicePicker", "Slider", "Icon",
 ]
-HEALTH_COMPONENTS = ["HealthModelPreview", "HealthDiffLedger", "HealthMilestoneStrip", "HealthReadinessBar"]
+GRAPH_COMPONENTS = ["HealthGraphCanvas", "HealthEntityNode", "HealthSignalRow", "HealthRelationshipEdge"]
+HEALTH_COMPONENTS = ["HealthModelPreview", "HealthDiffLedger", "HealthMilestoneStrip", "HealthReadinessBar", *GRAPH_COMPONENTS]
 AGENT_KINDS = ("createSurface", "updateComponents", "updateDataModel", "deleteSurface")
 # The upstream schema also lets an agent send these two. A builder surface does not use them.
 OTHER_AGENT_KINDS = ("callRendererFunction", "agentFunctionResponse")
@@ -150,7 +153,7 @@ def verify_vendored():
     if health["protocolVersion"] != "1.0":
         raise ValueError("The health catalog is not for A2UI v1.0.")
     if sorted(health["components"]) != sorted(BASIC_COMPONENTS + HEALTH_COMPONENTS):
-        raise ValueError("The health catalog holds other components than the 14 Basic ones and the 4 health ones.")
+        raise ValueError("The health catalog holds other components than the 14 Basic ones and the 8 health ones.")
     for name in BASIC_COMPONENTS:
         if health["components"][name] != basic["components"][name]:
             raise ValueError(f"The health catalog changed the upstream Basic component {name}.")
@@ -158,7 +161,7 @@ def verify_vendored():
         raise ValueError("The health catalog changed the upstream Basic functions.")
     if health["$defs"]["Weight"] != basic["$defs"]["Weight"]:
         raise ValueError("The health catalog changed the upstream Weight definition.")
-    print("The health catalog keeps the 14 Basic components, all functions and Weight unchanged, and adds 4 health components.")
+    print("The health catalog keeps the 14 Basic components, all functions and Weight unchanged, and adds 8 health components.")
 
     registry = registry_for(documents, health)
     agent = validator_for(AGENT_MESSAGE, registry)
@@ -171,6 +174,7 @@ def verify_vendored():
     for message in SAMPLE_BASIC_MESSAGES:
         expect_valid(basic_agent, message, "A sample Basic Catalog message")
     print(f"{len(SAMPLE_AGENT_MESSAGES)} health-catalog and {len(SAMPLE_BASIC_MESSAGES)} Basic-catalog samples pass. {len(REJECTED_AGENT_MESSAGES)} bad ones are rejected.")
+    verify_catalog(registry)
 
     turn = validator_for(LAB_BASE + "health-builder-wire.schema.json#/$defs/RendererTurnMessage", registry)
     for message in SAMPLE_RENDERER_MESSAGES:
@@ -388,6 +392,174 @@ def check_transcript(lines, registry):
     return counts
 
 
+# ---- the health graph catalog (--catalog) ----
+
+# An entity list is the children of a canvas, and a signal list is the children of an entity. nodes and signals are their aliases.
+SPELLINGS = {"children": ("children", "children"), "aliases": ("nodes", "signals")}
+
+
+def graph_message(kind, **body):
+    return {"version": "1.0", kind: {"surfaceId": "graph-demo", **body}}
+
+
+def canvas(entities, **more):
+    """The canvas of the static graph. `entities` is the property that lists its entities: children, or its alias nodes."""
+    return {"id": "graph", "component": "HealthGraphCanvas", entities: ["web", "api", "db"], "edges": ["web-api", "api-db"],
+            "layoutMode": "vertical", "showSignals": {"@path": "/ui/showSignals"}, "selectedEntityId": {"@path": "/ui/selected"},
+            "selectAction": {"event": {"name": "select_entity", "context": {"source": "graph"}}},
+            "moveAction": {"event": {"name": "move_entity", "context": {"source": "graph"}}}, **more}
+
+
+def static_graph(nodes, signals):
+    """Every part is a component. `signals` is the property that lists the signal rows of an entity: children, or its alias signals."""
+    return [
+        {"id": "root", "component": "Column", "children": ["graph"]},
+        canvas(nodes),
+        {"id": "web", "component": "HealthEntityNode", "label": "Web app", "state": "Healthy", "icon": "web", signals: ["web-p95"],
+         "position": {"x": 40, "y": {"@path": "/ui/webTop"}}},
+        {"id": "api", "component": "HealthEntityNode", "label": {"@path": "/draft/apiName"}, "state": {"@path": "/ui/apiState"},
+         "impact": "Limited", "badge": "changed", "collapsed": {"@path": "/ui/apiCollapsed"}, signals: ["api-errors"],
+         "position": {"@path": "/ui/apiPosition"}},
+        {"id": "db", "component": "HealthEntityNode", "label": "Database", "state": "Unhealthy", "showSignals": False},
+        {"id": "web-p95", "component": "HealthSignalRow", "label": "P95 latency", "state": "Healthy", "value": 120, "series": [110, 118, 120],
+         "signalKind": "AzureResourceMetric", "unit": "ms", "verification": "verified"},
+        {"id": "api-errors", "component": "HealthSignalRow", "label": "Error rate", "state": {"@path": "/ui/apiState"}, "value": {"@path": "/ui/errorRate"},
+         "series": {"@path": "/ui/errorSeries"}, "signalKind": {"@path": "/ui/kind"}, "unit": {"@path": "/ui/unit"}, "verification": {"@path": "/ui/verification"}},
+        {"id": "web-api", "component": "HealthRelationshipEdge", "source": "web", "target": "api", "label": "calls",
+         "rollup": {"policy": "MinHealthy", "impact": "Limited", "weight": 2, "threshold": 1}},
+        {"id": "api-db", "component": "HealthRelationshipEdge", "source": "api", "target": "db", "badge": "added",
+         "rollup": {"policy": {"@path": "/ui/policy"}, "impact": {"@path": "/ui/impact"}, "weight": {"@path": "/ui/weight"}, "threshold": {"@path": "/ui/threshold"}}},
+    ]
+
+
+def templated_graph(nodes, signals):
+    """The lists are templates over /draft. The data model holds the entities, the signal rows and the edges."""
+    return [
+        {"id": "root", "component": "HealthGraphCanvas", nodes: {"componentId": "node", "path": "/draft/nodes"},
+         "edges": {"componentId": "edge", "path": "/draft/edges"}, "layoutMode": {"@path": "/ui/layout"},
+         "moveAction": {"event": {"name": "move_entity"}}},
+        {"id": "node", "component": "HealthEntityNode", "entityId": {"@path": "id"}, "label": {"@path": "name"}, "state": {"@path": "state"},
+         "impact": {"@path": "impact"}, "collapsed": {"@path": "collapsed"}, "position": {"@path": "position"},
+         signals: {"componentId": "signal", "path": "signals"}},
+        {"id": "signal", "component": "HealthSignalRow", "label": {"@path": "name"}, "state": {"@path": "state"},
+         "value": {"@path": "value"}, "series": {"@path": "series"}, "signalKind": {"@path": "kind"}, "unit": {"@path": "unit"},
+         "verification": {"@path": "verification"}},
+        {"id": "edge", "component": "HealthRelationshipEdge", "source": {"@path": "from"}, "target": {"@path": "to"},
+         "label": {"@path": "label"}, "rollup": {"@path": "rollup"}},
+    ]
+
+
+TEMPLATED_DATA = {"draft": {
+    "nodes": [{"id": "web", "name": "Web app", "state": "Healthy", "position": {"x": 0, "y": 0}, "signals": [
+                  {"name": "P95", "state": "Healthy", "value": 120, "unit": "ms", "kind": "LogAnalyticsQuery", "verification": "not_run", "series": [1, 2, 3]}]},
+              {"id": "api", "name": "Orders API", "state": "Degraded", "impact": "Limited", "signals": []}],
+    "edges": [{"from": "web", "to": "api", "label": "calls", "rollup": {"policy": "WorstOf", "weight": 3}}]}}
+PREVIEW = {"id": "preview", "component": "HealthModelPreview", "model": {"@path": "/model"}, "diff": {"@path": "/diff"},
+           "selectedEntityId": {"@path": "/ui/selected"}, "layoutMode": "horizontal", "selectAction": {"event": {"name": "select_entity"}}}
+
+
+def patched_graph(nodes):
+    """Patches that add, reparent, update, collapse and move the parts of a graph, by component and by data."""
+    return [
+        graph_message("updateComponents", components=[{**canvas(nodes), nodes: ["db", "api", "web", "cache"], "edges": ["web-api", "api-db", "api-cache"]},
+                                                      {"id": "cache", "component": "HealthEntityNode", "label": "Cache"},
+                                                      {"id": "api-cache", "component": "HealthRelationshipEdge", "source": "api", "target": "cache"}]),
+        graph_message("updateComponents", components=[{"id": "api-db", "component": "HealthRelationshipEdge", "source": "web", "target": "db", "label": "reads", "rollup": "BestOf"}]),
+        graph_message("updateDataModel", path="/draft/nodes/0/state", value="Unhealthy"),
+        graph_message("updateDataModel", path="/draft/nodes/-", value={"id": "db", "name": "Database", "signals": []}),
+        graph_message("updateDataModel", path="/draft/nodes/0/signals/-", value={"name": "Errors", "state": "Degraded", "value": 2.4}),
+        graph_message("updateDataModel", path="/draft/nodes/1/collapsed", value=True),
+        graph_message("updateDataModel", path="/draft/edges/0/label", value=None),
+        graph_message("updateDataModel", path="/draft/nodes/0/position", value={"x": 240, "y": 96}),
+        graph_message("updateComponents", components=[{"id": "web", "component": "HealthEntityNode", "label": "Web app", "position": {"x": 240, "y": 96}}]),
+    ]
+
+
+# Each batch is one surface: the static, the templated and the patched graph in each spelling, and the preview.
+GRAPH_ACCEPTED = {
+    "preview": [graph_message("updateComponents", components=[{"id": "root", "component": "Column", "children": ["preview"]}, PREVIEW,
+                                                              {"id": "model-only", "component": "HealthModelPreview", "model": {"@path": "/model"}}])],
+}
+for spelling, (nodes, signals) in SPELLINGS.items():
+    GRAPH_ACCEPTED |= {
+        f"static graph with {spelling}": [graph_message("createSurface", catalogId=HEALTH_CATALOG_ID, components=static_graph(nodes, signals))],
+        f"templated graph with {spelling}": [graph_message("createSurface", catalogId=HEALTH_CATALOG_ID,
+                                                           components=templated_graph(nodes, signals), dataModel=TEMPLATED_DATA)],
+        f"patched graph with {spelling}": patched_graph(nodes),
+    }
+
+
+def update(**component):
+    return graph_message("updateComponents", components=[component])
+
+
+def entity(**more):
+    return {"id": "n", "component": "HealthEntityNode", "label": "N", **more}
+
+
+def signal_row(**more):
+    return {"id": "s", "component": "HealthSignalRow", "label": "S", **more}
+
+
+def link(**more):
+    return {"id": "e", "component": "HealthRelationshipEdge", "source": "a", "target": "b", **more}
+
+
+# A catalog that accepts anything proves nothing, so each of these must fail. Each is one edit of a message that the catalog accepts.
+GRAPH_REJECTED = {
+    "canvas with children and nodes": update(**canvas("children"), nodes=["web"]),
+    "canvas without children and nodes": update(**{key: value for key, value in canvas("children").items() if key != "children"}),
+    "entity with children and signals": update(**entity(children=["s"], signals=["s"])),
+    "edge list as a string": update(**canvas("children", edges="web-api")),
+    "unknown state": update(**entity(state="Great")),
+    "unknown property": update(**entity(x=10)),
+    "series with a string": update(**signal_row(series=["a"])),
+    "edge without a target": update(id="e", component="HealthRelationshipEdge", source="a"),
+    "preview with a literal model": update(id="p", component="HealthModelPreview", model="x"),
+    "position without y": update(**entity(position={"x": 1})),
+    "position as a string": update(**entity(position="10,20")),
+    "move action as a string": update(**canvas("children", moveAction="move")),
+    "unknown signal kind": update(**signal_row(signalKind="Gauge")),
+    "unknown verification": update(**signal_row(verification="passed")),
+    "unit as a number": update(**signal_row(unit=5)),
+    "rollup with an unknown member": update(**link(rollup={"bias": 1})),
+    "rollup with a weight as a string": update(**link(rollup={"weight": "heavy"})),
+}
+for slot in ("children", "nodes"):
+    GRAPH_REJECTED |= {
+        f"canvas {slot} as a string": update(**canvas(slot, **{slot: "web"})),
+        f"canvas {slot} template without a path": update(**canvas(slot, **{slot: {"componentId": "node"}})),
+    }
+for slot in ("children", "signals"):
+    GRAPH_REJECTED |= {
+        f"entity {slot} as a string": update(**entity(**{slot: "s"})),
+        f"entity {slot} template without a path": update(**entity(**{slot: {"componentId": "s"}})),
+    }
+
+
+def verify_catalog(registry):
+    """The graph components of the catalog against the frozen schemas, and the catalog against the wire contract."""
+    catalog = vendored("health-builder-catalog.json")
+    listed = {option["$ref"].rsplit("/", 1)[-1] for option in catalog["$defs"]["anyComponent"]["oneOf"]}
+    if set(catalog["components"]) != listed or not set(GRAPH_COMPONENTS) <= listed:
+        raise ValueError(f"The catalog holds {len(catalog['components'])} components and lists {len(listed)} in anyComponent.")
+    wire = validator_for(LAB_BASE + "health-builder-wire.schema.json#/$defs/CatalogDocument", registry)
+    expect_valid(wire, catalog, "The catalog")
+    # A wire contract that accepts any catalog proves nothing, so each drift must fail.
+    expect_invalid(wire, {**catalog, "components": {**catalog["components"], "Gauge": {"type": "object"}}}, "A catalog with a component more")
+    expect_invalid(wire, {**catalog, "components": {key: value for key, value in catalog["components"].items() if key != "HealthSignalRow"}},
+                   "A catalog with a component less")
+    agent = validator_for(AGENT_MESSAGE, registry)
+    accepted = 0
+    for label, messages in GRAPH_ACCEPTED.items():
+        for item in messages:
+            expect_valid(agent, item, f"The {label}")
+            accepted += 1
+    for label, item in GRAPH_REJECTED.items():
+        expect_invalid(agent, item, f"A message with {label}")
+    print(f"draft202012-ok: the catalog accepts {accepted} graph messages and rejects {len(GRAPH_REJECTED)} invalid ones.")
+
+
 # ---- the live reviewed-plan replay (the original check) ----
 
 
@@ -457,6 +629,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("base_url", nargs="?", default="http://127.0.0.1:5081", help="the lab base URL for the replay check")
     parser.add_argument("--verify-vendored", action="store_true", help="check the vendored schemas and the health builder catalog offline")
+    parser.add_argument("--catalog", action="store_true", help="check the health graph components of the catalog and its wire contract offline")
     parser.add_argument("--builder-transcript", metavar="PATH_OR_URL", help="an NDJSON transcript of a builder session")
     parser.add_argument("--builder-model", metavar="PATH_OR_URL", help="a compiled preview, a model or a session snapshot as JSON")
     parser.add_argument("--offline", action="store_true", help="use the vendored schemas instead of the pinned upstream ones")
@@ -464,13 +637,15 @@ def main():
 
     if args.verify_vendored:
         verify_vendored()
+    if args.catalog:
+        verify_catalog(registry_for(vendored_documents(), vendored("health-builder-catalog.json")))
     if args.builder_transcript or args.builder_model:
         registry = builder_registry(args.offline or args.verify_vendored)
         if args.builder_transcript:
             verify_transcript(args.builder_transcript, registry)
         if args.builder_model:
             verify_model(args.builder_model, registry)
-    if not (args.verify_vendored or args.builder_transcript or args.builder_model):
+    if not (args.verify_vendored or args.catalog or args.builder_transcript or args.builder_model):
         verify(args.base_url.rstrip("/"))
 
 

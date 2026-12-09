@@ -1,5 +1,6 @@
 import { A2UI_VERSION, CHAT_ACTION_NAME, CHAT_SOURCE_COMPONENT_ID, MAX_CHAT_LENGTH, VALIDATION_ERROR_CODES } from "./contracts";
 import type { A2uiAction, A2uiEvent, ActionEnvelope, ComponentOf, ErrorEnvelope, JsonObject, JsonValue, ValidationErrorCode } from "./contracts";
+import type { GraphAction } from "./healthGraph/graphModel";
 import { evaluateChecks, isBinding, isJsonObject, isReservedKey, resolvePath, resolveDynamicValue, resolveOpenUrl } from "./surfaceEngine";
 import type { Surface, SurfaceDiagnostic } from "./surfaceEngine";
 
@@ -204,4 +205,14 @@ export function planButtonPress(input: PressInput & { component: ComponentOf<"Bu
 export function planSelectAction(input: PressInput & { action: A2uiAction | undefined; id: string }): ControlPress {
   if (input.busy || !input.action) return { kind: "none" };
   return planAction(input.action, input, { id: input.id });
+}
+
+/** A selection or a drop on a graph canvas. The canvas has built the name and the context, with the entityId and, for a drop, the position. A running turn blocks it. */
+export function planGraphAction(input: { action: GraphAction; surface: Surface; busy: boolean; timestamp?: string }): ControlPress {
+  if (input.busy) return { kind: "none" };
+  const { name, sourceComponentId, context } = input.action;
+  return {
+    kind: "send",
+    message: buildActionMessage({ surfaceId: input.surface.surfaceId, sourceComponentId, name, context: context as JsonObject, timestamp: input.timestamp }),
+  };
 }

@@ -67,7 +67,33 @@ python3 tools/verify_a2ui.py --verify-vendored   # offline: vendored schemas and
 npm --prefix frontend run build
 npm --prefix frontend test
 npm --prefix frontend run e2e
+uv run --with jsonschema --with referencing python3 tools/verify_a2ui.py --catalog
+npm --prefix frontend run e2e:health-graph
 ```
+
+The health graph catalog (`HealthGraphCanvas`, `HealthEntityNode`, `HealthSignalRow`, `HealthRelationshipEdge`) has a harness that needs no backend.
+
+A canvas holds its cards in `children`, and a card holds its signal rows in `children`. `edges` holds the edges of the canvas. Each list is an array of component ids or a template over a data list.
+
+- `nodes` on a canvas and `signals` on a card are aliases of `children`. They keep an earlier surface valid. Set `children` or its alias, never both.
+- A canvas needs one list of cards, in `children` or in `nodes`. `edges` is optional and has no alias.
+- The catalog, `verify_a2ui.py`, the server reducer and the browser engine reject a list that is set twice and a canvas without a list. The reducer and the engine return `GRAPH_INVALID`.
+- The canvas draws neither list of a conflict and reports `LIST_CONFLICT`. It draws no card for a canvas without a list and reports `MISSING_LIST`.
+- Every field that changes reads a literal, an `@path` binding or a function call. A card with a `position` stays there. A canvas with a `moveAction` reports where the user drops a card.
+- The A2UI builder workspace draws a `HealthGraphCanvas` of a surface with the same canvas. It loads the canvas when a surface first holds one.
+  A card selection or a drop goes to the agent as an action with the `entityId`, and for a drop the `position`, in its context.
+
+- `harness:health-graph` serves the harness at `http://localhost:5183/?harness=health-graph`. Each scene applies A2UI patches one step at a time.
+  The steps add, move, reparent and remove a card. More steps change a state, a signal and a label. Other steps remove one signal row or one edge, show a Deleted card, and collapse a card.
+  The scene "Lists that are set twice" sets a list and its alias, then mends and breaks the lists with patches.
+  Add `&spelling=aliases` to the address to write every list with its alias.
+- `e2e:health-graph` is the only command that runs `e2e/health-graph-catalog.spec.ts`. The default `e2e` command ignores that spec.
+  The spec runs twice: the `chromium` project spells the lists with `children`, and the `chromium-aliases` project spells them with the aliases.
+  The spec measures the harness in Chromium and scans each card with axe-core in the light and dark themes. It also drags a card and checks the move action.
+  It saves the screenshots of the `chromium` project to `LAB_SCREENSHOT_DIR`, or to `frontend/test-results/health-graph`.
+- `verify_a2ui.py --catalog` checks the catalog against the frozen Draft 2020-12 schemas. It also checks the catalog against `CatalogDocument` in `health-builder-wire.schema.json`.
+  A component that only one of them lists fails the check. The command needs no server.
+  `--verify-vendored` also checks the eight health components and the graph surfaces that the catalog accepts and rejects.
 
 ## Wire contracts
 

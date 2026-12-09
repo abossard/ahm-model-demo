@@ -138,7 +138,11 @@
             "HealthModelPreview",
             "HealthDiffLedger",
             "HealthMilestoneStrip",
-            "HealthReadinessBar"
+            "HealthReadinessBar",
+            "HealthGraphCanvas",
+            "HealthEntityNode",
+            "HealthSignalRow",
+            "HealthRelationshipEdge"
           ],
           "properties": {
             "Text": {
@@ -193,6 +197,18 @@
               "type": "object"
             },
             "HealthReadinessBar": {
+              "type": "object"
+            },
+            "HealthGraphCanvas": {
+              "type": "object"
+            },
+            "HealthEntityNode": {
+              "type": "object"
+            },
+            "HealthSignalRow": {
+              "type": "object"
+            },
+            "HealthRelationshipEdge": {
               "type": "object"
             }
           }

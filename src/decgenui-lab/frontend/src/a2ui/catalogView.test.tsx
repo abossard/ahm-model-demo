@@ -10,9 +10,9 @@ const view = catalogViewOf(catalog);
 const propertiesOf = (name: string) => Object.keys((view.components[name].props as { properties: object }).properties);
 
 describe("the A2UI catalog in the inspector", () => {
-  it("lists every component of the catalog, 18 in all", () => {
+  it("lists every component of the catalog, 22 in all", () => {
     expect(Object.keys(view.components)).toEqual(expect.arrayContaining([...COMPONENT_NAMES]));
-    expect(Object.keys(view.components)).toHaveLength(18);
+    expect(Object.keys(view.components)).toHaveLength(22);
   });
 
   it.each([
@@ -33,7 +33,7 @@ describe("the A2UI catalog in the inspector", () => {
     const html = renderToStaticMarkup(
       <DebugPanel entries={[]} snapshot={{}} diff={null} onClear={vi.fn()} catalog={view} catalogVersion={catalog.protocolVersion} liveCatalogStatus={catalog.catalogId} />,
     );
-    expect(html).toContain("18 components");
+    expect(html).toContain("22 components");
     expect(html).toContain("HealthModelPreview");
     expect(html).toContain("ChoicePicker");
     expect(html).toContain(catalog.catalogId);

@@ -119,8 +119,46 @@ describe("frozen contracts", () => {
     ["a HealthModelPreview with a literal model", { id: "x", component: "HealthModelPreview", model: "/model" }],
     ["a function call with an unknown function", { id: "x", component: "Text", text: { "@call": "eval", args: {} } }],
     ["an extra property on a Card", { id: "x", component: "Card", child: "y", color: "red" }],
+    ["a HealthGraphCanvas with an unknown layout mode", { id: "x", component: "HealthGraphCanvas", children: [], layoutMode: "radial" }],
+    ["a HealthEntityNode without a label", { id: "x", component: "HealthEntityNode" }],
+    ["a HealthEntityNode with an unknown state", { id: "x", component: "HealthEntityNode", label: "l", state: "Fine" }],
+    ["a HealthEntityNode with a position that has no y", { id: "x", component: "HealthEntityNode", label: "l", position: { x: 1 } }],
+    ["a HealthEntityNode with a weight", { id: "x", component: "HealthEntityNode", label: "l", weight: 1 }],
+    ["a HealthSignalRow with an unknown kind", { id: "x", component: "HealthSignalRow", label: "l", signalKind: "Other" }],
+    ["a HealthRelationshipEdge without a target", { id: "x", component: "HealthRelationshipEdge", source: "a" }],
+    ["a HealthRelationshipEdge with a rollup that has an unknown field", { id: "x", component: "HealthRelationshipEdge", source: "a", target: "b", rollup: { policy: "BestOf", mode: 1 } }],
   ])("rejects %s", (_name, component) => {
     expect(componentSchema.safeParse(component).success).toBe(false);
+  });
+
+  // Every field that changes reads a literal, a path or a function call. A list is set by children or by its alias. The surface graph checks that exactly one is set.
+  const path = (name: string) => ({ "@path": name });
+  it.each<[string, unknown]>([
+    ["a HealthGraphCanvas with children and every field from the data", {
+      id: "x", component: "HealthGraphCanvas", children: ["a"], edges: { componentId: "e", path: "/draft/links" }, layoutMode: path("/ui/layout"),
+      showSignals: path("/ui/signals"), selectedEntityId: path("/ui/selected"), selectAction: { event: { name: "select_entity" } }, moveAction: { event: { name: "move_entity" } }, weight: 1,
+    }],
+    ["a HealthGraphCanvas with its alias nodes", { id: "x", component: "HealthGraphCanvas", nodes: { componentId: "a", path: "/draft/nodes" } }],
+    ["a HealthEntityNode with every field from the data", {
+      id: "x", component: "HealthEntityNode", entityId: path("id"), label: path("label"), state: path("state"), impact: path("impact"), icon: path("icon"), badge: path("badge"),
+      collapsed: path("collapsed"), position: { x: path("x"), y: 3 }, showSignals: path("signals"), children: { componentId: "r", path: "signals" },
+    }],
+    ["a HealthEntityNode with a position from a path and its alias signals", { id: "x", component: "HealthEntityNode", label: "l", position: path("position"), signals: ["r"] }],
+    ["a HealthSignalRow with every field from the data", {
+      id: "x", component: "HealthSignalRow", label: path("label"), state: path("state"), value: path("value"), unit: path("unit"), signalKind: path("kind"),
+      verification: path("verification"), series: path("series"),
+    }],
+    ["a HealthSignalRow with literals", {
+      id: "x", component: "HealthSignalRow", label: "Errors", state: "Degraded", value: 2.4, unit: "%", signalKind: "AzureResourceMetric", verification: "not_run", series: [1, 2],
+    }],
+    ["a HealthRelationshipEdge with a rollup object", {
+      id: "x", component: "HealthRelationshipEdge", source: path("source"), target: "b", label: "calls", badge: "added",
+      rollup: { policy: "MinHealthy", impact: "Limited", weight: 2, threshold: path("threshold") },
+    }],
+    ["a HealthRelationshipEdge with a rollup policy", { id: "x", component: "HealthRelationshipEdge", source: "a", target: "b", rollup: "WorstOf" }],
+  ])("C3 accepts %s", (_name, component) => {
+    const parsed = componentSchema.safeParse(component);
+    expect(parsed.success, JSON.stringify(parsed.error?.issues.slice(0, 3))).toBe(true);
   });
 
   it.each<[string, unknown, boolean]>([

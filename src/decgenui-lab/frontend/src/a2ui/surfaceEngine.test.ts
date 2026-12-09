@@ -309,6 +309,52 @@ describe("component graph", () => {
   it("builds the whole prompt example surface", () => {
     expect(buildSurface(questionComponents).components.size).toBe(questionComponents.length);
   });
+
+  // A graph sets each list by its property or by its alias: children, or nodes for a canvas and signals for a card.
+  describe.each<[string, string, string]>([
+    ["children", "children", "children"],
+    ["its aliases", "nodes", "signals"],
+  ])("C23 a health graph that spells its lists with %s", (_spelling, nodes, signals) => {
+    const canvas = (lists: Record<string, unknown>): A2uiComponent => ({ id: "root", component: "HealthGraphCanvas", ...lists }) as A2uiComponent;
+    const card = (id: string, lists: Record<string, unknown> = {}): A2uiComponent => ({ id, component: "HealthEntityNode", label: id, ...lists }) as A2uiComponent;
+    const row = (id: string): A2uiComponent => ({ id, component: "HealthSignalRow", label: id }) as A2uiComponent;
+    const link = (id: string): A2uiComponent => ({ id, component: "HealthRelationshipEdge", source: "a", target: "b" }) as A2uiComponent;
+
+    it.each<[string, A2uiComponent[]]>([
+      ["lists of ids", [canvas({ [nodes]: ["a", "b"], edges: ["e"] }), card("a", { [signals]: ["r"] }), card("b"), row("r"), link("e")]],
+      ["templates over the data", [
+        canvas({ [nodes]: { componentId: "a", path: "/draft/nodes" }, edges: { componentId: "e", path: "/draft/links" } }),
+        card("a", { [signals]: { componentId: "r", path: "signals" } }), row("r"), link("e"),
+      ]],
+      ["no edge", [canvas({ [nodes]: ["a"] }), card("a")]],
+    ])("accepts %s", (_name, components) => {
+      expect(graph(...components)).toEqual([]);
+    });
+
+    it.each<[string, A2uiComponent[], string, string]>([
+      ["a canvas without a list of entities", [canvas({ edges: [] })], "/components/root", "'children' is not set"],
+      ["a canvas that holds a signal row", [canvas({ [nodes]: ["r"] }), row("r")], `/components/root/${nodes}/0`, "'r' is a HealthSignalRow. This list of HealthGraphCanvas 'root' holds HealthEntityNode components"],
+      ["a canvas that holds a card as an edge", [canvas({ [nodes]: ["a"], edges: ["a"] }), card("a")], "/components/root/edges/0", "holds HealthRelationshipEdge components"],
+      ["a card that holds an edge", [canvas({ [nodes]: ["a"] }), card("a", { [signals]: ["e"] }), link("e")], `/components/a/${signals}/0`, "holds HealthSignalRow components"],
+      ["a card that two cards hold", [canvas({ [nodes]: ["a", "b"] }), card("a", { [signals]: ["r"] }), card("b", { [signals]: ["r"] }), row("r")], `/components/b/${signals}/0`, "more than one parent"],
+      ["a card that no canvas holds", [column("root", []), card("a")], "/components/a", "not reachable"],
+      ["a template path that is not a pointer", [canvas({ [nodes]: { componentId: "a", path: "/draft/a~2" } }), card("a")], `/components/root/${nodes}/path`, "not a valid RFC 6901"],
+    ])("finds %s", (_name, components, path, message) => {
+      expect(graph(...components).map(problem => [problem.path, problem.message].join(" "))).toContainEqual(expect.stringContaining(`${path} `));
+      expect(graph(...components).map(problem => problem.message).join("\n")).toContain(message);
+    });
+  });
+
+  it.each<[string, A2uiComponent[], string, string]>([
+    ["a canvas that sets children and nodes", [
+      { id: "root", component: "HealthGraphCanvas", children: ["a"], nodes: ["a"] }, { id: "a", component: "HealthEntityNode", label: "a" },
+    ], "/components/root/nodes", "HealthGraphCanvas 'root': Both 'children' and its alias 'nodes' are set. Set 'children' only."],
+    ["a card that sets children and signals", [
+      { id: "root", component: "HealthGraphCanvas", children: ["a"] }, { id: "a", component: "HealthEntityNode", label: "a", children: ["r"], signals: ["r"] }, { id: "r", component: "HealthSignalRow", label: "r" },
+    ], "/components/a/signals", "HealthEntityNode 'a': Both 'children' and its alias 'signals' are set. Set 'children' only."],
+  ])("C26 rejects %s, so that no list is ambiguous", (_name, components, path, message) => {
+    expect(graph(...components)).toEqual([{ code: "GRAPH_INVALID", path, message }]);
+  });
 });
 
 describe("dynamic values", () => {

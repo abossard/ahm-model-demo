@@ -5,7 +5,7 @@
   "title": "A2UI Health Model Builder Catalog",
   "description": "A2UI v1.0 catalog for the decgenui-lab health model builder.",
   "catalogId": "https://decgenui-lab.local/a2ui/catalogs/health-builder/catalog.json",
-  "instructions": "Use the upstream Basic Catalog layout and input components without changing their contracts. Use HealthModelPreview, HealthDiffLedger, HealthMilestoneStrip, and HealthReadinessBar as read-only views of server-owned data-model paths. Form controls may update only /draft and /ui paths.",
+  "instructions": "Use the upstream Basic Catalog layout and input components without changing their contracts. Use HealthModelPreview, HealthDiffLedger, HealthMilestoneStrip, and HealthReadinessBar as read-only views of server-owned data-model paths. Draw a health model graph with HealthGraphCanvas: HealthEntityNode cards in the children of the canvas, HealthRelationshipEdge lines in its edges, and HealthSignalRow rows in the children of a card. The aliases nodes and signals mean the same as children: set children or its alias, never both. Bind the fields that change to /draft or /ui paths, or build the lists from a template, so that updateDataModel changes the graph without new components. Form controls may update only /draft and /ui paths.",
   "components": {
     "Text": {
       "type": "object",
@@ -712,6 +712,203 @@
         "component",
         "readiness"
       ]
+    },
+    "HealthGraphCanvas": {
+      "type": "object",
+      "description": "A health model graph. The renderer lays it out, and a card with a position stays at that position. Put HealthEntityNode components in children and HealthRelationshipEdge components in edges. Use a template over a list below /draft or /ui to draw the graph from data. nodes is an alias of children: set one of them, not both.",
+      "properties": {
+        "component": {
+          "const": "HealthGraphCanvas"
+        },
+        "children": {
+          "description": "The entity cards. Each child is a HealthEntityNode. Use an array of component IDs, or a template object over a list in the data model. Set children or its alias nodes, not both.",
+          "$ref": "common_types.json#/$defs/ChildList"
+        },
+        "nodes": {
+          "description": "An alias of children, kept so that an earlier surface stays valid. Use children in a new surface. Set nodes or children, not both.",
+          "$ref": "common_types.json#/$defs/ChildList"
+        },
+        "edges": {
+          "description": "The relationships between the entities of the canvas. Each child is a HealthRelationshipEdge. Use an array of component IDs, or a template object over a list in the data model.",
+          "$ref": "common_types.json#/$defs/ChildList"
+        },
+        "layoutMode": {
+          "description": "The direction of the layout. A parent is above its children in vertical and left of them in horizontal. The default is vertical.",
+          "$ref": "#/$defs/HealthLayoutMode"
+        },
+        "showSignals": {
+          "description": "Shows the signal rows in every entity card. A HealthEntityNode can override it. The default is true.",
+          "$ref": "common_types.json#/$defs/DynamicBoolean"
+        },
+        "selectedEntityId": {
+          "description": "The entityId of the entity that has the selection ring.",
+          "$ref": "common_types.json#/$defs/DynamicString"
+        },
+        "selectAction": {
+          "description": "The action that the renderer sends when the user selects an entity card. The renderer adds the entityId to the action context.",
+          "$ref": "common_types.json#/$defs/Action"
+        },
+        "moveAction": {
+          "description": "The action that the renderer sends when the user drags an entity card to a new place. The renderer adds the entityId and the position (x and y) to the action context. Without moveAction the cards cannot be dragged.",
+          "$ref": "common_types.json#/$defs/Action"
+        },
+        "weight": {
+          "$ref": "#/$defs/Weight"
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "oneOf": [
+        {
+          "required": [
+            "children"
+          ]
+        },
+        {
+          "required": [
+            "nodes"
+          ]
+        }
+      ]
+    },
+    "HealthEntityNode": {
+      "type": "object",
+      "description": "One entity card of a HealthGraphCanvas. It shows the name, the health state, the impact and its signal rows. Put HealthSignalRow components in children. An edge names an entity by its entityId. When entityId is absent, the component ID is the entityId.",
+      "properties": {
+        "component": {
+          "const": "HealthEntityNode"
+        },
+        "entityId": {
+          "description": "The stable name that edges use for this entity. Set it in a template, because a template makes many entities from one component.",
+          "$ref": "common_types.json#/$defs/DynamicString"
+        },
+        "label": {
+          "description": "The name on the card.",
+          "$ref": "common_types.json#/$defs/DynamicString"
+        },
+        "state": {
+          "description": "The health state. The default is Unknown.",
+          "$ref": "#/$defs/HealthState"
+        },
+        "impact": {
+          "description": "How much the health of this entity counts for its parents. The default is Standard.",
+          "$ref": "#/$defs/HealthImpact"
+        },
+        "icon": {
+          "description": "The icon in the card header. The default follows the label.",
+          "$ref": "#/$defs/HealthIcon"
+        },
+        "badge": {
+          "description": "The mark of a proposed change to this entity.",
+          "$ref": "#/$defs/HealthDiffMark"
+        },
+        "collapsed": {
+          "description": "Hides the descendants of this entity and shows how many are hidden. The default is false.",
+          "$ref": "common_types.json#/$defs/DynamicBoolean"
+        },
+        "position": {
+          "description": "Pins the card to this place on the canvas. A card without a position is placed by the layout. A patch of this property moves the card, and the moveAction of the canvas reports where the user dropped it.",
+          "$ref": "#/$defs/HealthPosition"
+        },
+        "showSignals": {
+          "description": "Shows the signal rows of this card. It overrides showSignals of the HealthGraphCanvas.",
+          "$ref": "common_types.json#/$defs/DynamicBoolean"
+        },
+        "children": {
+          "description": "The signal rows of the card. Each child is a HealthSignalRow. Use an array of component IDs, or a template object over a list in the data model. Set children or its alias signals, not both.",
+          "$ref": "common_types.json#/$defs/ChildList"
+        },
+        "signals": {
+          "description": "An alias of children, kept so that an earlier surface stays valid. Use children in a new surface. Set signals or children, not both.",
+          "$ref": "common_types.json#/$defs/ChildList"
+        }
+      },
+      "required": [
+        "component",
+        "label"
+      ],
+      "not": {
+        "required": [
+          "children",
+          "signals"
+        ]
+      }
+    },
+    "HealthSignalRow": {
+      "type": "object",
+      "description": "One signal row in a HealthEntityNode. It shows a state mark, the name, an optional sparkline and the latest value.",
+      "properties": {
+        "component": {
+          "const": "HealthSignalRow"
+        },
+        "label": {
+          "description": "The name of the signal.",
+          "$ref": "common_types.json#/$defs/DynamicString"
+        },
+        "state": {
+          "description": "The health state of the signal. The default is Unknown.",
+          "$ref": "#/$defs/HealthState"
+        },
+        "value": {
+          "description": "The latest value of the signal.",
+          "$ref": "#/$defs/HealthSignalValue"
+        },
+        "unit": {
+          "description": "The unit of the value, such as ms or %. The row shows it after the value.",
+          "$ref": "common_types.json#/$defs/DynamicString"
+        },
+        "signalKind": {
+          "description": "The kind of the signal. The row shows a mark of the kind before the name.",
+          "$ref": "#/$defs/HealthSignalKind"
+        },
+        "verification": {
+          "description": "Whether a reading of the signal exists. The row shows a mark and a word for it.",
+          "$ref": "#/$defs/HealthVerification"
+        },
+        "series": {
+          "description": "The recent values for the sparkline, oldest first. Without values, the row has no sparkline.",
+          "$ref": "#/$defs/HealthNumberList"
+        }
+      },
+      "required": [
+        "component",
+        "label"
+      ]
+    },
+    "HealthRelationshipEdge": {
+      "type": "object",
+      "description": "A relationship between two entities of the same HealthGraphCanvas. The source is the parent. The target is the child that rolls its health up to the parent. The line takes the health and the impact of the target.",
+      "properties": {
+        "component": {
+          "const": "HealthRelationshipEdge"
+        },
+        "source": {
+          "description": "The entityId of the parent entity.",
+          "$ref": "common_types.json#/$defs/DynamicString"
+        },
+        "target": {
+          "description": "The entityId of the child entity.",
+          "$ref": "common_types.json#/$defs/DynamicString"
+        },
+        "label": {
+          "description": "The text of the label on the line.",
+          "$ref": "common_types.json#/$defs/DynamicString"
+        },
+        "rollup": {
+          "description": "How the parent combines the health of its children. Use a policy name, or an object with the policy, the impact, the weight and the threshold. The edge shows it next to the label.",
+          "$ref": "#/$defs/HealthRollup"
+        },
+        "badge": {
+          "description": "The mark of a proposed change to this relationship.",
+          "$ref": "#/$defs/HealthDiffMark"
+        }
+      },
+      "required": [
+        "component",
+        "source",
+        "target"
+      ]
     }
   },
   "functions": {
@@ -1262,6 +1459,18 @@
         },
         {
           "$ref": "#/components/HealthReadinessBar"
+        },
+        {
+          "$ref": "#/components/HealthGraphCanvas"
+        },
+        {
+          "$ref": "#/components/HealthEntityNode"
+        },
+        {
+          "$ref": "#/components/HealthSignalRow"
+        },
+        {
+          "$ref": "#/components/HealthRelationshipEdge"
         }
       ],
       "discriminator": {
@@ -1317,6 +1526,276 @@
     "Weight": {
       "type": "number",
       "description": "The relative weight of this component within a Row or Column. This is similar to the CSS 'flex-grow' property. Note: this may ONLY be set when the component is a direct descendant of a Row or Column."
+    },
+    "HealthState": {
+      "description": "A health state: a literal, a path or a function call.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "Healthy",
+            "Degraded",
+            "Unhealthy",
+            "Unknown",
+            "Deleted"
+          ]
+        },
+        {
+          "$ref": "common_types.json#/$defs/DataBinding"
+        },
+        {
+          "$ref": "common_types.json#/$defs/FunctionCall"
+        }
+      ]
+    },
+    "HealthImpact": {
+      "description": "How much the health of an entity counts for its parents: a literal, a path or a function call. Limited caps Unhealthy at Degraded. Suppressed counts for nothing.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "Standard",
+            "Limited",
+            "Suppressed"
+          ]
+        },
+        {
+          "$ref": "common_types.json#/$defs/DataBinding"
+        },
+        {
+          "$ref": "common_types.json#/$defs/FunctionCall"
+        }
+      ]
+    },
+    "HealthDiffMark": {
+      "description": "The mark of a proposed change: a literal, a path or a function call.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "added",
+            "changed",
+            "removed"
+          ]
+        },
+        {
+          "$ref": "common_types.json#/$defs/DataBinding"
+        },
+        {
+          "$ref": "common_types.json#/$defs/FunctionCall"
+        }
+      ]
+    },
+    "HealthRollup": {
+      "description": "How a parent combines the health of its children: a policy literal, an object with the policy, the impact, the weight and the threshold of one relationship, a path or a function call. The policy literals are the aggregation types of a CloudHealth dependency.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "WorstOf",
+            "BestOf",
+            "MinHealthy",
+            "MaxNotHealthy"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "policy": {
+              "description": "How the parent combines the health of its children.",
+              "$ref": "#/$defs/HealthRollupPolicy"
+            },
+            "impact": {
+              "description": "How much the child counts for the parent over this relationship. It replaces the impact of the child. The default is the impact of the child.",
+              "$ref": "#/$defs/HealthImpact"
+            },
+            "weight": {
+              "description": "How much this child weighs in the rollup of the parent. A larger number weighs more.",
+              "$ref": "common_types.json#/$defs/DynamicNumber"
+            },
+            "threshold": {
+              "description": "The number of children that the policy needs. MinHealthy needs at least this many healthy children. MaxNotHealthy allows at most this many children that are not healthy.",
+              "$ref": "common_types.json#/$defs/DynamicNumber"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "$ref": "common_types.json#/$defs/DataBinding"
+        },
+        {
+          "$ref": "common_types.json#/$defs/FunctionCall"
+        }
+      ]
+    },
+    "HealthRollupPolicy": {
+      "description": "The policy of a rollup: a literal, a path or a function call. The literals are those of HealthRollup.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "WorstOf",
+            "BestOf",
+            "MinHealthy",
+            "MaxNotHealthy"
+          ]
+        },
+        {
+          "$ref": "common_types.json#/$defs/DataBinding"
+        },
+        {
+          "$ref": "common_types.json#/$defs/FunctionCall"
+        }
+      ]
+    },
+    "HealthLayoutMode": {
+      "description": "The direction of a graph layout: a literal, a path or a function call.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "vertical",
+            "horizontal"
+          ]
+        },
+        {
+          "$ref": "common_types.json#/$defs/DataBinding"
+        },
+        {
+          "$ref": "common_types.json#/$defs/FunctionCall"
+        }
+      ]
+    },
+    "HealthIcon": {
+      "description": "The name of an entity icon: a literal, a path or a function call.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "root",
+            "flow",
+            "web",
+            "app",
+            "db",
+            "queue",
+            "ship",
+            "analytics",
+            "bolt",
+            "cache",
+            "shield",
+            "cube"
+          ]
+        },
+        {
+          "$ref": "common_types.json#/$defs/DataBinding"
+        },
+        {
+          "$ref": "common_types.json#/$defs/FunctionCall"
+        }
+      ]
+    },
+    "HealthSignalValue": {
+      "description": "The value of a signal: a string, a number, a path or a function call.",
+      "oneOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "$ref": "common_types.json#/$defs/DataBinding"
+        },
+        {
+          "$ref": "common_types.json#/$defs/FunctionCall"
+        }
+      ]
+    },
+    "HealthNumberList": {
+      "description": "A list of numbers: a literal array, a path or a function call.",
+      "oneOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        {
+          "$ref": "common_types.json#/$defs/DataBinding"
+        },
+        {
+          "$ref": "common_types.json#/$defs/FunctionCall"
+        }
+      ]
+    },
+    "HealthPosition": {
+      "description": "The place of a card on the canvas, in pixels from the top left: an object with x and y, a path or a function call. It has the shape of the canvasPosition of a CloudHealth entity.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "x": {
+              "$ref": "common_types.json#/$defs/DynamicNumber"
+            },
+            "y": {
+              "$ref": "common_types.json#/$defs/DynamicNumber"
+            }
+          },
+          "required": [
+            "x",
+            "y"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "$ref": "common_types.json#/$defs/DataBinding"
+        },
+        {
+          "$ref": "common_types.json#/$defs/FunctionCall"
+        }
+      ]
+    },
+    "HealthSignalKind": {
+      "description": "The kind of a signal: a literal, a path or a function call. The literals are the signal kinds of a CloudHealth signal.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "AzureResourceMetric",
+            "LogAnalyticsQuery",
+            "PrometheusMetricsQuery",
+            "AzureResourceHealth"
+          ]
+        },
+        {
+          "$ref": "common_types.json#/$defs/DataBinding"
+        },
+        {
+          "$ref": "common_types.json#/$defs/FunctionCall"
+        }
+      ]
+    },
+    "HealthVerification": {
+      "description": "Whether a reading of the signal exists: a literal, a path or a function call. The literals are the statuses of a signal reading.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "verified",
+            "not_run",
+            "denied",
+            "unsupported",
+            "unknown",
+            "failed"
+          ]
+        },
+        {
+          "$ref": "common_types.json#/$defs/DataBinding"
+        },
+        {
+          "$ref": "common_types.json#/$defs/FunctionCall"
+        }
+      ]
     }
   }
 }

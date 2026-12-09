@@ -6,6 +6,8 @@ const uiPort = process.env.E2E_UI_PORT ?? "5173";
 
 export default defineConfig({
   testDir: "./e2e",
+  // The health graph spec has a config of its own: it needs Vite only, and it runs as a production build.
+  testIgnore: "health-graph-catalog.spec.ts",
   reporter: "list",
   use: {
     baseURL: `http://localhost:${uiPort}`,

@@ -1,4 +1,14 @@
 import { z } from "zod";
+import {
+  DIFF_MARKS,
+  HEALTH_STATES,
+  ICON_NAMES as ENTITY_ICON_NAMES,
+  IMPACTS,
+  LAYOUT_MODES,
+  ROLLUPS,
+  SIGNAL_KINDS,
+  VERIFICATIONS,
+} from "./healthGraph/vocabulary";
 
 /**
  * Frozen contracts of the A2UI model builder, as Zod 4 schemas and the types they infer.
@@ -22,6 +32,7 @@ export const BASIC_COMPONENT_NAMES = [
 ] as const;
 export const HEALTH_COMPONENT_NAMES = [
   "HealthModelPreview", "HealthDiffLedger", "HealthMilestoneStrip", "HealthReadinessBar",
+  "HealthGraphCanvas", "HealthEntityNode", "HealthSignalRow", "HealthRelationshipEdge",
 ] as const;
 export const COMPONENT_NAMES = [...BASIC_COMPONENT_NAMES, ...HEALTH_COMPONENT_NAMES] as const;
 export const FUNCTION_NAMES = [
@@ -113,6 +124,21 @@ const checks = z.array(checkRuleSchema).optional();
 const justify = z.enum(["start", "center", "end", "spaceBetween", "spaceAround", "spaceEvenly", "stretch"]).optional();
 const align = z.enum(["start", "center", "end", "stretch"]).optional();
 
+// The fields of the health graph components take a literal of the vocabulary, a path or a function call.
+const dynamicOf = <Literal extends z.ZodType>(literal: Literal) => z.union([literal, dataBindingSchema, functionCallSchema]);
+const healthState = dynamicOf(z.enum(HEALTH_STATES));
+const diffMark = dynamicOf(z.enum(DIFF_MARKS));
+const rollupSchema = z.union([
+  z.enum(ROLLUPS),
+  z.strictObject({
+    policy: dynamicOf(z.enum(ROLLUPS)).optional(), impact: dynamicOf(z.enum(IMPACTS)).optional(),
+    weight: dynamicNumberSchema.optional(), threshold: dynamicNumberSchema.optional(),
+  }),
+  dataBindingSchema,
+  functionCallSchema,
+]);
+const positionSchema = dynamicOf(z.strictObject({ x: dynamicNumberSchema, y: dynamicNumberSchema }));
+
 export const componentSchema = z.discriminatedUnion("component", [
   z.strictObject({
     ...common, component: z.literal("Text"), text: dynamicStringSchema,
@@ -176,6 +202,30 @@ export const componentSchema = z.discriminatedUnion("component", [
     staleNotice: dynamicStringSchema.optional(), selectAction: actionSchema.optional(), weight,
   }),
   z.strictObject({ ...common, component: z.literal("HealthReadinessBar"), readiness: dataBindingSchema, weight }),
+  // A list of the graph is set by its property or by its alias, never by both. The surface graph checks that, as the server does.
+  z.strictObject({
+    ...common, component: z.literal("HealthGraphCanvas"),
+    children: childListSchema.optional(), nodes: childListSchema.optional(), edges: childListSchema.optional(),
+    layoutMode: dynamicOf(z.enum(LAYOUT_MODES)).optional(), showSignals: dynamicBooleanSchema.optional(),
+    selectedEntityId: dynamicStringSchema.optional(), selectAction: actionSchema.optional(), moveAction: actionSchema.optional(), weight,
+  }),
+  z.strictObject({
+    ...common, component: z.literal("HealthEntityNode"),
+    entityId: dynamicStringSchema.optional(), label: dynamicStringSchema, state: healthState.optional(),
+    impact: dynamicOf(z.enum(IMPACTS)).optional(), icon: dynamicOf(z.enum(ENTITY_ICON_NAMES)).optional(), badge: diffMark.optional(),
+    collapsed: dynamicBooleanSchema.optional(), position: positionSchema.optional(), showSignals: dynamicBooleanSchema.optional(),
+    children: childListSchema.optional(), signals: childListSchema.optional(),
+  }),
+  z.strictObject({
+    ...common, component: z.literal("HealthSignalRow"),
+    label: dynamicStringSchema, state: healthState.optional(), value: dynamicOf(z.union([z.string(), z.number()])).optional(), unit: dynamicStringSchema.optional(),
+    signalKind: dynamicOf(z.enum(SIGNAL_KINDS)).optional(), verification: dynamicOf(z.enum(VERIFICATIONS)).optional(),
+    series: dynamicOf(z.array(z.number())).optional(),
+  }),
+  z.strictObject({
+    ...common, component: z.literal("HealthRelationshipEdge"),
+    source: dynamicStringSchema, target: dynamicStringSchema, label: dynamicStringSchema.optional(), rollup: rollupSchema.optional(), badge: diffMark.optional(),
+  }),
 ]);
 export type A2uiComponent = z.infer<typeof componentSchema>;
 export type ComponentOf<Name extends ComponentName> = Extract<A2uiComponent, { component: Name }>;

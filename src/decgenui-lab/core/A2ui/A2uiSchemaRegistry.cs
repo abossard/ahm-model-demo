@@ -7,6 +7,28 @@ namespace DecGenUiLab.Core.A2ui;
 
 public sealed record SchemaIssue(string InstancePath, string Message, string SchemaPath = "");
 
+/// <summary>
+/// A list property of a component that holds child components. Component is the type its children must be, or null for any component.
+/// Alias is a second name of the same list, kept for earlier surfaces. A component sets the property or its alias, never both.
+/// A required slot is set by one of them.
+/// </summary>
+public sealed record ChildSlot(string Property, string? Component = null, string? Alias = null, bool Required = false)
+{
+    /// <summary>The property, then its alias.</summary>
+    public IEnumerable<string> Names => Alias is null ? [Property] : [Property, Alias];
+
+    /// <summary>
+    /// How a component breaks this slot, or null when it does not. `set` holds the names of the slot that the component sets.
+    /// It sets the property and its alias, or it sets none of a required list. At is the property that the problem points at, or null for the component.
+    /// </summary>
+    public (string? At, string Message)? Problem(IReadOnlyList<string> set) => set.Count switch
+    {
+        > 1 => (set[1], $"Both '{set[0]}' and its alias '{set[1]}' are set. Set '{Property}' only."),
+        0 when Required => (null, $"'{Property}' is not set. Set '{Property}' to the {Component ?? "child"} components that it holds."),
+        _ => null
+    };
+}
+
 public enum CloudHealthShape { Entity, Relationship, SignalDefinition, Name }
 
 /// <summary>
@@ -32,6 +54,16 @@ public sealed class A2uiSchemaRegistry
     private readonly Dictionary<string, string[]> componentProperties;
     private readonly Dictionary<string, string> mutationTargets;
     private readonly string[] commonProperties;
+
+    // The lists of child components that a component holds. A test keeps them equal to the ChildList properties of the catalog.
+    private static readonly Dictionary<string, ChildSlot[]> ChildSlotsByComponent = new(StringComparer.Ordinal)
+    {
+        ["Column"] = [new("children")],
+        ["Row"] = [new("children")],
+        ["List"] = [new("children")],
+        ["HealthGraphCanvas"] = [new("children", "HealthEntityNode", Alias: "nodes", Required: true), new("edges", "HealthRelationshipEdge")],
+        ["HealthEntityNode"] = [new("children", "HealthSignalRow", Alias: "signals")]
+    };
 
     private A2uiSchemaRegistry(string directory)
     {
@@ -80,6 +112,10 @@ public sealed class A2uiSchemaRegistry
 
     public IReadOnlyList<string> MutationNames { get; }
 
+    /// <summary>The list properties of a component that hold child components, in the order of the catalog, each with its alias and the type of its children. A component with none, and a name that no component has, give an empty list.</summary>
+    public static IReadOnlyList<ChildSlot> ChildSlots(string componentName) =>
+        ChildSlotsByComponent.TryGetValue(componentName, out var slots) ? slots : [];
+
     public static A2uiSchemaRegistry Load(string directory) => new(directory);
 
     public IReadOnlyList<SchemaIssue> ValidateAgentMessage(JsonElement message) =>
@@ -119,14 +155,42 @@ public sealed class A2uiSchemaRegistry
     /// One component against its catalog definition, so a failure names the fields of that component only.
     /// The message schema rejects unknown properties with unevaluatedProperties. Here they are named with the allowed ones instead,
     /// because unevaluatedProperties also reports every property of a component that fails for another reason.
+    /// A name that the catalog lacks is one issue that lists the components of the catalog.
+    /// The catalog states that a list and its alias are not both set, and that a canvas sets one of them, with oneOf and not.
+    /// A failure of those reads as "the subschema passed evaluation", and a branch that did not match reads as a missing property.
+    /// The child slots state the same rule by name. Their issues replace those of oneOf and not at the root of the component,
+    /// and the schema reads the component without the alias that it sets twice, so that the two lists are not also reported as the wrong type.
     /// </summary>
     public IReadOnlyList<SchemaIssue> ValidateComponent(string componentName, JsonElement component)
     {
-        var issues = Check(ComponentTarget(componentName), component).ToList();
-        var declared = componentProperties[componentName];
+        if (!componentProperties.TryGetValue(componentName, out var declared))
+            return [new SchemaIssue("/component", $"Unknown component '{componentName}'. The health builder catalog has: {string.Join(", ", ComponentNames)}.")];
+
+        var issues = new List<SchemaIssue>();
+        var read = component;
+        foreach (var slot in ChildSlots(componentName))
+            if (slot.Problem([.. slot.Names.Where(name => component.TryGetProperty(name, out _))]) is { } problem)
+            {
+                issues.Add(new SchemaIssue(problem.At is null ? "" : "/" + problem.At, problem.Message));
+                if (problem.At is { } alias)
+                    read = Without(read, alias);
+            }
+
+        var root = CatalogId + "#/components/" + componentName;
+        issues.AddRange(Check(ComponentTarget(componentName), read).Where(issue =>
+            !issue.SchemaPath.StartsWith(root + "/oneOf/", StringComparison.Ordinal)
+            && !issue.SchemaPath.StartsWith(root + "/not", StringComparison.Ordinal)
+            && !(issue.SchemaPath == root && issue.Message.StartsWith("not:", StringComparison.Ordinal))));
         foreach (var property in component.EnumerateObject().Where(property => !declared.Contains(property.Name) && !commonProperties.Contains(property.Name)))
             issues.Add(new SchemaIssue("/" + property.Name, $"'{property.Name}' is not a property of {componentName}. Use: {string.Join(", ", declared.Concat(commonProperties))}."));
         return issues;
+    }
+
+    private static JsonElement Without(JsonElement component, string property)
+    {
+        var copy = JsonNode.Parse(component.GetRawText())!.AsObject();
+        copy.Remove(property);
+        return JsonSerializer.SerializeToElement(copy);
     }
 
     private JsonSchema ComponentTarget(string componentName) => Cached("component:" + componentName, () =>

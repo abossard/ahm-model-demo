@@ -370,6 +370,23 @@ describe("health components", () => {
     expect(html).toContain("Health model preview");
   });
 
+  // The canvas loads when the surface first holds one. Until then the page shows a placeholder, and the cards, rows and edges draw nothing of their own.
+  it.each<[string, string, string]>([
+    ["children", "children", "children"],
+    ["its aliases", "nodes", "signals"],
+  ])("C23 mounts a graph that spells its lists with %s", (_spelling, nodes, signals) => {
+    const html = render(buildSurface([
+      { id: "root", component: "Column", children: ["graph"] },
+      { id: "graph", component: "HealthGraphCanvas", [nodes]: ["a", "b"], edges: ["e"] },
+      { id: "a", component: "HealthEntityNode", label: "Orders API", [signals]: ["r"] },
+      { id: "b", component: "HealthEntityNode", label: "Orders database" },
+      { id: "r", component: "HealthSignalRow", label: "Error rate" },
+      { id: "e", component: "HealthRelationshipEdge", source: "a", target: "b" },
+    ] as A2uiComponent[]));
+    expect(html).toContain("Loading the graph");
+    expect(html).not.toMatch(/Orders|Error rate|Missing component/);
+  });
+
   it.each([
     ["milestones", { id: "s", component: "HealthMilestoneStrip", milestones: { "@path": "/draft/none" } }, "No milestones at"],
     ["readiness of the wrong shape", { id: "s", component: "HealthReadinessBar", readiness: { "@path": "/stage" } }, "No readiness at"],

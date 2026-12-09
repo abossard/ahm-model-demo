@@ -7,11 +7,13 @@ import {
   chatTextProblem,
   evaluateButtonChecks,
   planButtonPress,
+  planGraphAction,
   planSelectAction,
   resolveActionContext,
 } from "./actions";
 import { actionEnvelopeSchema, errorEnvelopeSchema, rendererTurnMessageSchema } from "./contracts";
 import type { A2uiAction, A2uiComponent, ComponentOf, JsonObject } from "./contracts";
+import type { GraphAction } from "./healthGraph/graphModel";
 import { buildSurface, questionComponents } from "./testFixtures";
 
 const AT = "2026-12-09T08:30:00.000Z";
@@ -221,5 +223,24 @@ describe("selection", () => {
     ["a running turn", select, true],
   ])("sends nothing with %s", (_name, action, busy) => {
     expect(planSelectAction({ action, id: "x", surface, sourceComponentId: "preview", busy })).toEqual({ kind: "none" });
+  });
+});
+
+describe("graph canvas actions", () => {
+  const surface = buildSurface(questionComponents, {});
+
+  it.each<[string, GraphAction]>([
+    ["C22 a selection", { name: "select_entity", sourceComponentId: "graph", context: { from: "canvas", entityId: "api" } }],
+    ["C24 a drop", { name: "move_entity", sourceComponentId: "graph", context: { entityId: "api", position: { x: 40, y: 12 } } }],
+  ])("%s goes to the agent with the context that the canvas built", (_name, action) => {
+    expect(planGraphAction({ action, surface, busy: false, timestamp: AT })).toEqual({
+      kind: "send",
+      message: { version: "1.0", action: { name: action.name, surfaceId: SURFACE, sourceComponentId: "graph", timestamp: AT, context: action.context } },
+    });
+  });
+
+  it("C22 sends nothing while a turn runs", () => {
+    const action = { name: "select_entity", sourceComponentId: "graph", context: { entityId: "api" } };
+    expect(planGraphAction({ action, surface, busy: true })).toEqual({ kind: "none" });
   });
 });
