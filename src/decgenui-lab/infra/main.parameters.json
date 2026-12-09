@@ -26,11 +26,17 @@
     "decgenuiAgentName": {
       "value": "${DECGENUI_AGENT_NAME=decgenui-agent}"
     },
+    "a2uiAgentName": {
+      "value": "${A2UI_AGENT_NAME=a2ui-builder-agent}"
+    },
     "decgenuiLabImage": {
       "value": "${SERVICE_DECGENUI_LAB_IMAGE_NAME=}"
     },
     "ownerCookieKey": {
       "value": "${DECGENUI_OWNER_KEY}"
+    },
+    "accessKey": {
+      "value": "${DECGENUI_ACCESS_KEY=}"
     }
   }
 }

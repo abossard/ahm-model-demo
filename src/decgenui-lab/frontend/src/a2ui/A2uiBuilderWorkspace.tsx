@@ -41,20 +41,36 @@ function StartPanel({ booted, hasSession }: { booted: boolean; hasSession: boole
           ? "Loading the catalog and the starter workloads."
           : hasSession
             ? "The session surface has no root component yet."
-            : "Pick a starter workload or an Azure resource group, then press Start. The agent reads the resources, proposes flows and signals, and asks only what it cannot infer."}
+            : "Pick a starter workload or an Azure resource group, then press Start. Existing health models in the resource group are excluded automatically."}
       </p>
     </section>
   );
 }
 
+const groupKeyOf = (subscriptionId: string, resourceGroup: string) =>
+  `${subscriptionId.trim().toLowerCase()}::${resourceGroup.trim().toLowerCase()}`;
+
 export function A2uiBuilderWorkspace() {
   const builder = useBuilder();
   const entries = useLab(state => state.entries);
   const clearEntries = useLab(state => state.clear);
-  const { boot, booted, sessionId, workloads, defaultAzureScope } = builder;
+  const {
+    boot,
+    booted,
+    sessionId,
+    workloads,
+    defaultAzureScope,
+    azureResourceGroups,
+    azureResourceGroupsLoaded,
+    azureResourceGroupsLoading,
+    azureResourceGroupsError,
+    azureAllowAnyScope,
+    loadAzureResourceGroups,
+  } = builder;
 
   const [choice, setChoice] = useState<string | null>(null);
-  const [azure, setAzure] = useState<{ subscriptionId?: string; resourceGroup?: string }>({});
+  const [azure, setAzure] = useState<{ subscriptionId?: string; resourceGroup?: string; location?: string }>({});
+  const [manualAzure, setManualAzure] = useState(false);
   const [inspect, setInspect] = useState(false);
 
   useEffect(() => { void boot(); }, [boot]);
@@ -74,10 +90,54 @@ export function A2uiBuilderWorkspace() {
   }, [booted, sessionId]);
 
   const selected = choice ?? workloads[0]?.id ?? AZURE_CHOICE;
-  const subscriptionId = azure.subscriptionId ?? defaultAzureScope?.subscriptionId ?? "";
-  const resourceGroup = azure.resourceGroup ?? defaultAzureScope?.resourceGroup ?? "";
+  useEffect(() => {
+    if (booted && selected === AZURE_CHOICE && !azureResourceGroupsLoaded && !azureResourceGroupsLoading && !azureResourceGroupsError) {
+      void loadAzureResourceGroups();
+    }
+  }, [booted, selected, azureResourceGroupsLoaded, azureResourceGroupsLoading, azureResourceGroupsError, loadAzureResourceGroups]);
+
+  const defaultMatchedGroup = useMemo(() => {
+    if (azureResourceGroups.length === 0) return null;
+    if (defaultAzureScope) {
+      const key = groupKeyOf(defaultAzureScope.subscriptionId, defaultAzureScope.resourceGroup);
+      const match = azureResourceGroups.find(group => groupKeyOf(group.subscriptionId, group.resourceGroup) === key);
+      if (match) return match;
+    }
+    return azureResourceGroups[0];
+  }, [azureResourceGroups, defaultAzureScope]);
+
+  const subscriptionId = azure.subscriptionId ?? defaultMatchedGroup?.subscriptionId ?? defaultAzureScope?.subscriptionId ?? "";
+  const resourceGroup = azure.resourceGroup ?? defaultMatchedGroup?.resourceGroup ?? defaultAzureScope?.resourceGroup ?? "";
+  const selectedGroupKey = subscriptionId.trim() && resourceGroup.trim() ? groupKeyOf(subscriptionId, resourceGroup) : "";
+  const matchedGroup = useMemo(
+    () => (selectedGroupKey ? azureResourceGroups.find(group => groupKeyOf(group.subscriptionId, group.resourceGroup) === selectedGroupKey) ?? null : null),
+    [azureResourceGroups, selectedGroupKey],
+  );
+  const location = azure.location ?? (matchedGroup?.location || undefined);
+
+  const groupedBySubscription = useMemo(() => {
+    const map = new Map<string, { id: string; label: string; groups: typeof azureResourceGroups }>();
+    for (const group of azureResourceGroups) {
+      const subKey = group.subscriptionId.toLowerCase();
+      let bucket = map.get(subKey);
+      if (!bucket) {
+        bucket = {
+          id: group.subscriptionId,
+          label: group.subscriptionName ? `${group.subscriptionName} (${group.subscriptionId.slice(0, 8)}…)` : group.subscriptionId,
+          groups: [],
+        };
+        map.set(subKey, bucket);
+      }
+      bucket.groups.push(group);
+    }
+    return [...map.values()];
+  }, [azureResourceGroups]);
+
+  const showGroupDropdown = !manualAzure && (azureResourceGroupsLoading || azureResourceGroups.length > 0);
   const source: BuilderSource | null = selected === AZURE_CHOICE
-    ? subscriptionId.trim() && resourceGroup.trim() ? { kind: "azure", subscriptionId: subscriptionId.trim(), resourceGroup: resourceGroup.trim() } : null
+    ? subscriptionId.trim() && resourceGroup.trim()
+      ? { kind: "azure", subscriptionId: subscriptionId.trim(), resourceGroup: resourceGroup.trim(), ...(location ? { location } : {}) }
+      : null
     : { kind: "workload", workloadId: selected };
 
   const traceSnapshot = useMemo(() => ({
@@ -111,24 +171,114 @@ export function A2uiBuilderWorkspace() {
             </option>
           </select>
           {selected === AZURE_CHOICE && (
-            <>
-              <input
-                className="a2b-input a2b-input--inline a2b-input--guid"
-                aria-label="Subscription ID"
-                placeholder="Subscription ID"
-                value={subscriptionId}
-                disabled={busy}
-                onChange={event => setAzure(current => ({ ...current, subscriptionId: event.target.value }))}
-              />
-              <input
-                className="a2b-input a2b-input--inline"
-                aria-label="Resource group"
-                placeholder="Resource group"
-                value={resourceGroup}
-                disabled={busy}
-                onChange={event => setAzure(current => ({ ...current, resourceGroup: event.target.value }))}
-              />
-            </>
+            showGroupDropdown ? (
+              <>
+                <select
+                  className="a2b-select a2b-select--rg"
+                  aria-label="Azure resource group"
+                  value={selectedGroupKey}
+                  disabled={busy || azureResourceGroupsLoading}
+                  onChange={event => {
+                    const match = azureResourceGroups.find(group => groupKeyOf(group.subscriptionId, group.resourceGroup) === event.target.value);
+                    if (match) {
+                      setAzure({
+                        subscriptionId: match.subscriptionId,
+                        resourceGroup: match.resourceGroup,
+                        ...(match.location ? { location: match.location } : {}),
+                      });
+                    }
+                  }}
+                >
+                  {azureResourceGroupsLoading && azureResourceGroups.length === 0 && (
+                    <option value="">Loading resource groups…</option>
+                  )}
+                  {selectedGroupKey && !matchedGroup && (
+                    <option value={selectedGroupKey}>{resourceGroup}</option>
+                  )}
+                  {groupedBySubscription.length > 1
+                    ? groupedBySubscription.map(bucket => (
+                      <optgroup key={bucket.id} label={bucket.label}>
+                        {bucket.groups.map(group => {
+                          const key = groupKeyOf(group.subscriptionId, group.resourceGroup);
+                          return (
+                            <option key={key} value={key}>
+                              {group.location ? `${group.resourceGroup} (${group.location})` : group.resourceGroup}
+                            </option>
+                          );
+                        })}
+                      </optgroup>
+                    ))
+                    : azureResourceGroups.map(group => {
+                      const key = groupKeyOf(group.subscriptionId, group.resourceGroup);
+                      return (
+                        <option key={key} value={key}>
+                          {group.location ? `${group.resourceGroup} (${group.location})` : group.resourceGroup}
+                        </option>
+                      );
+                    })}
+                </select>
+                <button
+                  type="button"
+                  className="button button-quiet"
+                  disabled={busy || azureResourceGroupsLoading}
+                  onClick={() => { void loadAzureResourceGroups(true); }}
+                >
+                  Refresh
+                </button>
+                {azureAllowAnyScope && (
+                  <button
+                    type="button"
+                    className="button button-quiet"
+                    disabled={busy}
+                    onClick={() => setManualAzure(true)}
+                  >
+                    Manual
+                  </button>
+                )}
+              </>
+            ) : (
+              <>
+                <input
+                  className="a2b-input a2b-input--inline a2b-input--guid"
+                  aria-label="Subscription ID"
+                  placeholder="Subscription ID"
+                  value={subscriptionId}
+                  disabled={busy}
+                  onChange={event => setAzure(current => ({ ...current, subscriptionId: event.target.value, location: undefined }))}
+                />
+                <input
+                  className="a2b-input a2b-input--inline"
+                  aria-label="Resource group"
+                  placeholder="Resource group"
+                  value={resourceGroup}
+                  disabled={busy}
+                  onChange={event => setAzure(current => ({ ...current, resourceGroup: event.target.value, location: undefined }))}
+                />
+                {azureResourceGroups.length > 0 && (
+                  <button
+                    type="button"
+                    className="button button-quiet"
+                    disabled={busy}
+                    onClick={() => setManualAzure(false)}
+                  >
+                    List
+                  </button>
+                )}
+                {azureResourceGroupsError && (
+                  <>
+                    <span className="a2b-rg-error" role="status">{azureResourceGroupsError}</span>
+                    <button
+                      type="button"
+                      className="button button-quiet"
+                      disabled={busy || azureResourceGroupsLoading}
+                      onClick={() => { void loadAzureResourceGroups(true); }}
+                    >
+                      Retry
+                    </button>
+                  </>
+                )}
+              </>
+            )
           )}
           <button type="button" className="button" disabled={busy || !source} onClick={() => { if (source) void builder.startSession(source); }}>
             {sessionId ? "Reset" : "Start"}
@@ -178,8 +328,12 @@ export function A2uiBuilderWorkspace() {
           </section>
           <BuilderChatRail
             entries={builder.chatHistory}
+            revision={builder.revision}
+            protocolVersion={builder.catalogVersion}
             busy={busy}
             progress={builder.streamProgress}
+            progressFrames={builder.streamProgressFrames}
+            a2uiMessageCount={builder.liveMessages.length}
             usage={builder.lastUsage}
             draft={builder.chatDraft}
             canSend={Boolean(builder.surface)}

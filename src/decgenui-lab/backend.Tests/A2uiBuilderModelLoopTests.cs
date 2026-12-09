@@ -623,6 +623,54 @@ public sealed class A2uiBuilderModelLoopTests
         Assert.True((defaultSubscription is not null && defaultGroup is not null) == (service.DefaultScope is not null), name);
     }
 
+    [Fact]
+    public async Task ListsAllReadableResourceGroupsAcrossEnabledSubscriptionsWhenAnyScopeIsAllowed()
+    {
+        const string sub2 = "22222222-2222-4222-8222-222222222222";
+        const string disabledSub = "33333333-3333-4333-8333-333333333333";
+        var handler = new ArmHandler(request =>
+        {
+            var url = request.RequestUri!.ToString();
+            if (url.Contains("/subscriptions?api-version="))
+            {
+                return (HttpStatusCode.OK,
+                    $$"""{"value":[{"subscriptionId":"{{Sub}}","displayName":"Primary","state":"Enabled"},{"subscriptionId":"{{sub2}}","displayName":"Blocked","state":"Enabled"},{"subscriptionId":"{{disabledSub}}","displayName":"Disabled","state":"Disabled"}]}""");
+            }
+            if (url.Contains($"/subscriptions/{Sub}/resourcegroups"))
+            {
+                return url.Contains("page=2")
+                    ? (HttpStatusCode.OK, """{"value":[{"name":"rg-alpha","location":"swedencentral"}]}""")
+                    : (HttpStatusCode.OK, """{"value":[{"name":"rg-zeta","location":"eastus2"}],"nextLink":"https://management.azure.com/subscriptions/""" + Sub + """/resourcegroups?page=2"}""");
+            }
+            if (url.Contains($"/subscriptions/{sub2}/resourcegroups"))
+                return (HttpStatusCode.Forbidden, """{"error":{"code":"AuthorizationFailed"}}""");
+            return (HttpStatusCode.NotFound, "{}");
+        });
+
+        var groups = await Service(handler, ("A2uiBuilder:AllowAnyScope", "true")).ListResourceGroupsAsync(CancellationToken.None);
+
+        Assert.Equal(new[] { "rg-alpha", "rg-zeta" }, groups.Select(group => group.ResourceGroup).ToArray());
+        Assert.All(groups, group => Assert.Equal("Primary", group.SubscriptionName));
+        Assert.All(handler.Requests, request => Assert.Equal(HttpMethod.Get, request.Method));
+        Assert.DoesNotContain(handler.Requests, request => request.Url.Contains(disabledSub));
+    }
+
+    [Fact]
+    public async Task ListsOnlyDefaultScopeWhenAnyScopeIsDisabled()
+    {
+        var handler = new ArmHandler(_ => (HttpStatusCode.OK, """{"value":[]}"""));
+
+        var groups = await Service(handler, ("AZURE_SUBSCRIPTION_ID", Sub), ("AZURE_RESOURCE_GROUP", Rg)).ListResourceGroupsAsync(CancellationToken.None);
+
+        var single = Assert.Single(groups);
+        Assert.Equal(Sub, single.SubscriptionId);
+        Assert.Equal(Rg, single.ResourceGroup);
+        Assert.Empty(handler.Requests);
+
+        var unconfigured = await Assert.ThrowsAsync<AzureDiscoveryException>(() => Service(handler).ListResourceGroupsAsync(CancellationToken.None));
+        Assert.Equal(HttpStatusCode.Forbidden, unconfigured.Status);
+    }
+
     [Theory]
     [InlineData(HttpStatusCode.NotFound, HttpStatusCode.NotFound)]
     [InlineData(HttpStatusCode.Forbidden, HttpStatusCode.BadGateway)]

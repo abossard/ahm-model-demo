@@ -200,6 +200,8 @@ internal sealed class FakeAzureDiscovery : IAzureResourceDiscoveryService
     private readonly List<(string Subscription, string Group)> calls = [];
 
     public AzureDefaultScope? DefaultScope { get; init; }
+    public bool AllowAnyScope { get; init; }
+    public Func<IReadOnlyList<AzureResourceGroupRecord>> ResourceGroups { get; set; } = () => [];
     public Func<string, string, IReadOnlyList<AzureResourceRecord>> Resources { get; set; } = (_, _) => [];
     public Exception? Failure { get; set; }
 
@@ -211,6 +213,9 @@ internal sealed class FakeAzureDiscovery : IAzureResourceDiscoveryService
                 return [.. calls];
         }
     }
+
+    public Task<IReadOnlyList<AzureResourceGroupRecord>> ListResourceGroupsAsync(CancellationToken cancellationToken) =>
+        Failure is null ? Task.FromResult(ResourceGroups()) : Task.FromException<IReadOnlyList<AzureResourceGroupRecord>>(Failure);
 
     public Task<IReadOnlyList<AzureResourceRecord>> DiscoverAsync(string subscriptionId, string resourceGroup, CancellationToken cancellationToken)
     {

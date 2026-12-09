@@ -1,6 +1,7 @@
 FROM node:22-slim AS ui-build
 WORKDIR /src/frontend
 COPY shared/component-catalog.json /src/shared/component-catalog.json
+COPY shared/a2ui/ /src/shared/a2ui/
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
 COPY frontend/ ./

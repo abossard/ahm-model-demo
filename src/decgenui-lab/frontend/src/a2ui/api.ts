@@ -13,6 +13,7 @@ import {
 } from "../api";
 import {
   agentMessageEnvelopeSchema,
+  azureResourceGroupListSchema,
   azureResourceListSchema,
   builderSessionSnapshotSchema,
   catalogDocumentSchema,
@@ -28,6 +29,7 @@ import {
 } from "./contracts";
 import type {
   AgentMessageEnvelope,
+  AzureResourceGroupList,
   AzureResourceList,
   BuilderCatalogDocument,
   BuilderMessageData,
@@ -98,6 +100,11 @@ export async function fetchBuilderCatalog(signal?: AbortSignal): Promise<Builder
 export async function fetchBuilderWorkloads(signal?: AbortSignal): Promise<StarterWorkloadCatalog> {
   const response = await expectSuccess(await tracedFetch(`${builderBase}/workloads`, { signal, credentials: "include" }));
   return readJson(response, starterWorkloadCatalogSchema, "Starter workloads");
+}
+
+export async function fetchAzureResourceGroups(signal?: AbortSignal): Promise<AzureResourceGroupList> {
+  const response = await expectSuccess(await tracedFetch(`${builderBase}/azure/resource-groups`, { signal, credentials: "include" }));
+  return readJson(response, azureResourceGroupListSchema, "Azure resource groups");
 }
 
 export async function fetchAzureResources(subscriptionId: string, resourceGroup: string, signal?: AbortSignal): Promise<AzureResourceList> {

@@ -699,6 +699,21 @@ export const defaultAzureScopeSchema = z.strictObject({
 });
 export type DefaultAzureScope = z.infer<typeof defaultAzureScopeSchema>;
 
+export const azureResourceGroupSchema = z.strictObject({
+  subscriptionId: z.string().min(1),
+  resourceGroup: z.string().min(1).max(90),
+  location: z.string().max(100),
+  subscriptionName: z.string().min(1).max(200).optional(),
+});
+export type AzureResourceGroup = z.infer<typeof azureResourceGroupSchema>;
+
+export const azureResourceGroupListSchema = z.strictObject({
+  allowAnyScope: z.boolean(),
+  defaultScope: defaultAzureScopeSchema.optional(),
+  resourceGroups: z.array(azureResourceGroupSchema),
+});
+export type AzureResourceGroupList = z.infer<typeof azureResourceGroupListSchema>;
+
 export const starterWorkloadCatalogSchema = z.strictObject({
   schemaVersion: z.literal("1.0.0"),
   subscriptionId: z.string().min(1),

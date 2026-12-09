@@ -76,6 +76,8 @@ public sealed class A2uiBuilderAgent(
     private const int MaxChatEntries = 200;
     private const int MaxTurnReceipts = 25;
     private const string HealthModelTypePrefix = "Microsoft.CloudHealth/healthmodels";
+    private const string CloudHealthProviderPrefix = "Microsoft.CloudHealth/";
+    private const string CloudHealthIdSegment = "/providers/Microsoft.CloudHealth/";
 
     private readonly TimeProvider clock = timeProvider ?? TimeProvider.System;
     private readonly A2uiSchemaRegistry registry = schemas ?? A2uiSchemaRegistry.Shared;
@@ -176,7 +178,7 @@ public sealed class A2uiBuilderAgent(
     {
         var supplied = builderPayload?["availableResources"]?.Deserialize<List<AzureResourceRecord>>(A2uiJson.Options) ?? [];
         var resources = supplied
-            .Where(resource => !IsHealthModel(resource.Type))
+            .Where(resource => !IsHealthModel(resource))
             .GroupBy(resource => resource.Id, StringComparer.OrdinalIgnoreCase).Select(group => group.First())
             .ToList();
         if (scope.ResourceIds is { Count: > 0 } wanted)
@@ -188,7 +190,9 @@ public sealed class A2uiBuilderAgent(
         }
 
         if (resources.Count == 0)
-            return (null, "The scope has no Azure resources the builder can use.");
+            return (null, supplied.Count > 0
+                ? "The scope contains only existing health models, which are excluded."
+                : "The scope has no Azure resources the builder can use.");
 
         var group = scope.ResourceGroup ?? resources[0].ResourceGroup;
         var location = scope.Location
@@ -202,7 +206,13 @@ public sealed class A2uiBuilderAgent(
         return (state with { CompiledPreview = CompiledPreview.Empty(ScopeHashCalculator.Compute(state), now) }, null);
     }
 
-    public static bool IsHealthModel(string type) => type.StartsWith(HealthModelTypePrefix, StringComparison.OrdinalIgnoreCase);
+    public static bool IsHealthModel(string type) =>
+        type.StartsWith(HealthModelTypePrefix, StringComparison.OrdinalIgnoreCase)
+        || type.StartsWith(CloudHealthProviderPrefix, StringComparison.OrdinalIgnoreCase);
+
+    public static bool IsHealthModel(AzureResourceRecord resource) =>
+        IsHealthModel(resource.Type)
+        || resource.Id.Contains(CloudHealthIdSegment, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>An ARM name: letters, digits and hyphens, 3 to 64 characters, starting and ending with a letter or digit.</summary>
     private static string ModelName(string seed)

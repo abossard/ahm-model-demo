@@ -7,6 +7,8 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using DecGenUiLab.Core;
 using DecGenUiLab.Core.A2ui;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Configuration;
 using Xunit;
 using Executor = AgentApp::DecGenUiLab.Agent.A2ui.A2uiBuilderToolExecutor;
 
@@ -255,6 +257,7 @@ public sealed class A2uiBuilderContractTests
     [InlineData("Microsoft.CloudHealth/healthmodels")]
     [InlineData("microsoft.cloudhealth/healthmodels")]
     [InlineData("Microsoft.CloudHealth/healthmodels/entities")]
+    [InlineData("Microsoft.CloudHealth/discoveryRules")]
     public async Task CreatesASessionFromLiveAzureScopeAndNeverSeesHealthModels(string healthModelType)
     {
         var discovery = new FakeAzureDiscovery { Resources = (subscription, group) => LiveResources(subscription, group, healthModelType) };
@@ -1263,6 +1266,32 @@ public sealed class A2uiBuilderContractTests
     }
 
     [Fact]
+    public async Task ListsReadableAzureResourceGroupsAgainstTheWireContract()
+    {
+        var discovery = new FakeAzureDiscovery
+        {
+            AllowAnyScope = true,
+            DefaultScope = new AzureDefaultScope(Subscription, Group),
+            ResourceGroups = () =>
+            [
+                new AzureResourceGroupRecord(Subscription, "rg-alpha", "swedencentral", "Demo Sub"),
+                new AzureResourceGroupRecord(Subscription, Group, "eastus2", "Demo Sub")
+            ]
+        };
+        using var host = new A2uiBuilderTestHost(discovery: discovery);
+        using var client = host.CreateCookieClient();
+
+        using var response = await client.GetAsync("/api/a2ui-builder/azure/resource-groups");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var list = await ContractJson.ReadAsync(response, CancellationToken.None);
+        Valid("AzureResourceGroupList", list);
+        Assert.True(list.GetProperty("allowAnyScope").GetBoolean());
+        Assert.Equal(Group, list.GetProperty("defaultScope").GetProperty("resourceGroup").GetString());
+        Assert.Equal(2, list.GetProperty("resourceGroups").GetArrayLength());
+    }
+
+    [Fact]
     public async Task ListsAzureResourcesWithoutHealthModels()
     {
         using var host = new A2uiBuilderTestHost(discovery: new FakeAzureDiscovery { Resources = (subscription, group) => LiveResources(subscription, group, "Microsoft.CloudHealth/healthmodels") });
@@ -1308,13 +1337,79 @@ public sealed class A2uiBuilderContractTests
         using var client = host.CreateCookieClient();
 
         using var listing = await client.GetAsync($"/api/a2ui-builder/azure/resources?subscriptionId={Subscription}&resourceGroup={Group}");
+        using var groups = await client.GetAsync("/api/a2ui-builder/azure/resource-groups");
         using var create = await Post(client, "/api/a2ui-builder/sessions", new JsonObject
         {
             ["customScope"] = new JsonObject { ["subscriptionId"] = Subscription, ["resourceGroup"] = Group }
         }, CancellationToken.None);
 
         await AssertProblemAsync(listing, expected);
+        await AssertProblemAsync(groups, expected);
         await AssertProblemAsync(create, expected);
+    }
+
+    // ---- access key ----
+
+    [Theory]
+    [InlineData("/healthz", "none", HttpStatusCode.OK)]
+    [InlineData("/", "none", HttpStatusCode.Unauthorized)]
+    [InlineData("/", "wrong-query", HttpStatusCode.Unauthorized)]
+    [InlineData("/api/a2ui-builder/workloads", "none", HttpStatusCode.Unauthorized)]
+    [InlineData("/api/a2ui-builder/workloads", "wrong-query", HttpStatusCode.Unauthorized)]
+    [InlineData("/api/a2ui-builder/workloads", "wrong-header", HttpStatusCode.Unauthorized)]
+    [InlineData("/api/a2ui-builder/workloads", "wrong-cookie", HttpStatusCode.Unauthorized)]
+    [InlineData("/?harness=health-graph", "query", HttpStatusCode.Found)]
+    [InlineData("/api/a2ui-builder/workloads", "query", HttpStatusCode.OK)]
+    [InlineData("/api/a2ui-builder/workloads", "header", HttpStatusCode.OK)]
+    [InlineData("/api/a2ui-builder/workloads", "cookie", HttpStatusCode.OK)]
+    public async Task GatesTheAppBehindTheAccessKey(string path, string credential, HttpStatusCode expected)
+    {
+        const string secret = "test-access-key";
+        using var host = new A2uiBuilderTestHost();
+        using var gated = host.WithWebHostBuilder(builder => builder.ConfigureAppConfiguration((_, config) =>
+            config.AddInMemoryCollection(new Dictionary<string, string?> { ["DECGENUI_ACCESS_KEY"] = $" {secret} " })));
+        using var client = gated.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        string WithKey(string key) => path.Contains('?') ? path.Replace("?", $"?key={key}&") : $"{path}?key={key}";
+        using var request = new HttpRequestMessage(HttpMethod.Get, credential switch
+        {
+            "query" => WithKey(secret),
+            "wrong-query" => WithKey("wrong"),
+            _ => path
+        });
+        switch (credential)
+        {
+            case "header": request.Headers.Add("X-Access-Key", secret); break;
+            case "wrong-header": request.Headers.Add("X-Access-Key", "wrong"); break;
+            case "wrong-cookie": request.Headers.Add("Cookie", "decgenui_access=deadbeef"); break;
+            case "cookie":
+                using (var signIn = await client.GetAsync($"/?key={secret}"))
+                    request.Headers.Add("Cookie", signIn.Headers.GetValues("Set-Cookie").Single().Split(';')[0]);
+                break;
+        }
+
+        using var response = await client.SendAsync(request);
+
+        Assert.Equal(expected, response.StatusCode);
+        if (expected == HttpStatusCode.Found)
+        {
+            Assert.Equal("/?harness=health-graph", response.Headers.Location?.OriginalString);
+            var cookie = response.Headers.GetValues("Set-Cookie").Single();
+            Assert.StartsWith("decgenui_access=", cookie);
+            Assert.Contains("httponly", cookie, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("samesite=lax", cookie, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(secret, cookie);
+        }
+        else if (expected == HttpStatusCode.Unauthorized && path.StartsWith("/api/"))
+        {
+            await AssertProblemAsync(response, expected);
+            Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
+        }
+        else if (expected == HttpStatusCode.Unauthorized)
+        {
+            Assert.Equal("text/html", response.Content.Headers.ContentType?.MediaType);
+            Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
+        }
     }
 
     // ---- engine ----

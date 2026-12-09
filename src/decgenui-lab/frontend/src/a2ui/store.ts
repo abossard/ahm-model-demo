@@ -7,8 +7,10 @@ import {
   buildErrorFromDiagnostics,
   chatTextProblem,
 } from "./actions";
+import { CHAT_ACTION_NAME } from "./contracts";
 import {
   createBuilderSession,
+  fetchAzureResourceGroups,
   fetchBuilderCatalog,
   fetchBuilderWorkloads,
   loadBuilderSession,
@@ -17,6 +19,7 @@ import {
 import type {
   ActionEnvelope,
   AgentMessageEnvelope,
+  AzureResourceGroup,
   BuilderCatalogDocument,
   BuilderProgress,
   BuilderSessionSnapshot,
@@ -39,9 +42,15 @@ import type { Surface, SurfaceDiagnostic } from "./surfaceEngine";
 
 export type BuilderSource =
   | { readonly kind: "workload"; readonly workloadId: string }
-  | { readonly kind: "azure"; readonly subscriptionId: string; readonly resourceGroup: string };
+  | { readonly kind: "azure"; readonly subscriptionId: string; readonly resourceGroup: string; readonly location?: string };
 
-export type ChatItem = ChatEntry & { readonly pending?: boolean };
+export type ChatItemKind = "user" | "agent" | "action";
+export type ChatItem = ChatEntry & {
+  readonly pending?: boolean;
+  readonly kind?: ChatItemKind;
+  readonly usage?: BuilderTurnUsage;
+  readonly a2uiOps?: number;
+};
 
 export const SESSION_STORAGE_KEY = "decgenui.a2uiBuilderSessionId";
 const HASH_PREFIX = "#a2ui-builder";
@@ -59,7 +68,13 @@ const ANALYZE = {
 export function requestOf(source: BuilderSource): CreateSessionRequest {
   return source.kind === "workload"
     ? { workloadId: source.workloadId }
-    : { customScope: { subscriptionId: source.subscriptionId, resourceGroup: source.resourceGroup } };
+    : {
+      customScope: {
+        subscriptionId: source.subscriptionId,
+        resourceGroup: source.resourceGroup,
+        ...(source.location ? { location: source.location } : {}),
+      },
+    };
 }
 
 /** The toolbar value of an Azure resource group. A starter workload uses its own id. */
@@ -92,8 +107,49 @@ type SnapshotState = Pick<
   "sessionId" | "revision" | "etag" | "state" | "compiledPreview" | "chatHistory" | "surface" | "surfaceDiagnostics" | "conflictRevision"
 >;
 
+function hydratedChatHistory(
+  snapshot: BuilderSessionSnapshot,
+  previous: readonly ChatItem[],
+): ChatItem[] {
+  const previousById = new Map(previous.map(entry => [entry.id, entry]));
+  const kindByTurn = new Map<string, ChatItemKind>();
+  const a2uiOpsByTurn = new Map<string, number>();
+
+  for (const record of snapshot.transcript) {
+    if (record.direction === "agent_to_renderer") {
+      a2uiOpsByTurn.set(record.turnId, (a2uiOpsByTurn.get(record.turnId) ?? 0) + 1);
+      continue;
+    }
+    if ("action" in record.message) {
+      kindByTurn.set(
+        record.turnId,
+        record.message.action.name === CHAT_ACTION_NAME ? "user" : "action",
+      );
+    }
+  }
+
+  return snapshot.chatHistory.map(entry => {
+    const previousEntry = previousById.get(entry.id);
+    const kind = previousEntry?.kind
+      ?? (entry.role === "assistant" ? "agent" : kindByTurn.get(entry.turnId) ?? "user");
+    const a2uiOps = entry.role === "assistant"
+      ? previousEntry?.a2uiOps ?? a2uiOpsByTurn.get(entry.turnId)
+      : undefined;
+    return {
+      ...previousEntry,
+      ...entry,
+      pending: false,
+      kind,
+      ...(a2uiOps !== undefined ? { a2uiOps } : {}),
+    };
+  });
+}
+
 /** The store fields that a committed snapshot sets. A surface that the engine cannot read leaves surface null and lists the problems. */
-export function stateFromSnapshot(snapshot: BuilderSessionSnapshot): SnapshotState {
+export function stateFromSnapshot(
+  snapshot: BuilderSessionSnapshot,
+  previousChatHistory: readonly ChatItem[] = [],
+): SnapshotState {
   const hydrated = surfaceFromCommitted(snapshot.surface);
   return {
     sessionId: snapshot.sessionId,
@@ -101,7 +157,7 @@ export function stateFromSnapshot(snapshot: BuilderSessionSnapshot): SnapshotSta
     etag: snapshot.etag,
     state: snapshot.state,
     compiledPreview: snapshot.compiledPreview,
-    chatHistory: snapshot.chatHistory,
+    chatHistory: hydratedChatHistory(snapshot, previousChatHistory),
     surface: hydrated.ok ? hydrated.surface : null,
     surfaceDiagnostics: hydrated.ok ? [] : [...hydrated.diagnostics],
     conflictRevision: null,
@@ -170,6 +226,11 @@ const initialHashSessionId = typeof window === "undefined" ? null : readHashSess
 export type BuilderStore = {
   workloads: StarterWorkload[];
   defaultAzureScope: DefaultAzureScope | null;
+  azureResourceGroups: AzureResourceGroup[];
+  azureResourceGroupsLoaded: boolean;
+  azureResourceGroupsLoading: boolean;
+  azureResourceGroupsError: string | null;
+  azureAllowAnyScope: boolean;
   catalogSummary: string | null;
   catalog: BuilderCatalogDocument | null;
   booted: boolean;
@@ -186,6 +247,7 @@ export type BuilderStore = {
 
   busy: boolean;
   streamProgress: BuilderProgress | null;
+  streamProgressFrames: number;
   liveMessages: AgentMessageEnvelope[];
   lastUsage: BuilderTurnUsage | null;
   selectedEntityId: string | null;
@@ -194,6 +256,7 @@ export type BuilderStore = {
   chatDraft: string;
 
   boot(): Promise<void>;
+  loadAzureResourceGroups(force?: boolean): Promise<void>;
   startSession(source: BuilderSource): Promise<void>;
   reload(): Promise<void>;
   dispatchAction(message: ActionEnvelope): Promise<void>;
@@ -215,6 +278,7 @@ const emptySession = {
   surfaceDiagnostics: [],
   chatHistory: [],
   streamProgress: null,
+  streamProgressFrames: 0,
   liveMessages: [],
   lastUsage: null,
   selectedEntityId: null,
@@ -231,7 +295,13 @@ function nextTurnId(): string {
   return `trn_${turnCounter}_${random}`;
 }
 
-const localEntry = (role: ChatEntry["role"], text: string, turnId: string, revision: number): ChatItem => ({
+const localEntry = (
+  role: ChatEntry["role"],
+  text: string,
+  turnId: string,
+  revision: number,
+  kind: ChatItemKind,
+): ChatItem => ({
   id: `local-${role}-${turnId}`,
   role,
   text,
@@ -239,6 +309,7 @@ const localEntry = (role: ChatEntry["role"], text: string, turnId: string, revis
   revision,
   timestampUtc: new Date().toISOString(),
   pending: true,
+  kind,
 });
 
 type TurnOptions = {
@@ -251,15 +322,36 @@ type TurnOptions = {
 };
 
 let bootPromise: Promise<void> | null = null;
+let groupsPromise: Promise<void> | null = null;
 let automaticReports = 0;
 
 export const useBuilder = create<BuilderStore>()((set, get) => {
   const failWith = (error: unknown, fallback: string) => set({ error: describeError(error, fallback) });
 
   /** The committed snapshot is the truth. A surface that this renderer cannot read keeps the last good one and lists the problems. */
-  function applyCommitted(committed: TurnResponse, before: Surface | null): SurfaceDiagnostic[] {
-    const next = stateFromSnapshot(committed.snapshot);
-    set({ ...next, surface: next.surface ?? before, lastUsage: committed.usage ?? null });
+  function applyCommitted(
+    committed: TurnResponse,
+    before: Surface | null,
+    previousChatHistory: readonly ChatItem[],
+    turnKind: ChatItemKind,
+  ): SurfaceDiagnostic[] {
+    const next = stateFromSnapshot(committed.snapshot, previousChatHistory);
+    const chatHistory = next.chatHistory.map(entry => {
+      if (entry.turnId !== committed.turnId) return entry;
+      if (entry.role === "user") return { ...entry, kind: turnKind };
+      return {
+        ...entry,
+        kind: "agent" as const,
+        a2uiOps: committed.messages.length,
+        ...(committed.usage ? { usage: committed.usage } : {}),
+      };
+    });
+    set({
+      ...next,
+      chatHistory,
+      surface: next.surface ?? before,
+      lastUsage: committed.usage ?? null,
+    });
     return next.surfaceDiagnostics;
   }
 
@@ -269,29 +361,42 @@ export const useBuilder = create<BuilderStore>()((set, get) => {
     const { sessionId, surface: baseSurface, chatHistory } = before;
     const turnId = nextTurnId();
     if (!options.automatic) automaticReports = 0;
+    const turnKind: ChatItemKind =
+      "action" in message && message.action.name === CHAT_ACTION_NAME ? "user" : "action";
 
     set({
       busy: true,
       error: null,
       conflictRevision: null,
       liveMessages: [],
+      streamProgressFrames: 0,
       streamProgress: { stage: "starting", message: "Connecting to the builder agent" },
-      chatHistory: options.echo ? [...chatHistory, localEntry("user", options.echo, turnId, before.revision)] : chatHistory,
+      chatHistory: options.echo
+        ? [...chatHistory, localEntry("user", options.echo, turnId, before.revision, turnKind)]
+        : chatHistory,
     });
 
     let diagnostics: SurfaceDiagnostic[] = [];
     try {
       const committed = await streamBuilderTurn(sessionId, { turnId, expectedRevision: before.revision, message }, {
-        onProgress: streamProgress => set({ streamProgress }),
+        onProgress: streamProgress => set(state => ({
+          streamProgress,
+          streamProgressFrames: state.streamProgressFrames + 1,
+        })),
         onMessage: data => {
           const liveMessages = [...get().liveMessages, data.message];
           // A half-built tree is not shown: the surface changes only when the messages so far make a valid whole.
           const live = baseSurface ? applyAgentMessages(baseSurface, liveMessages, serverRootsOf(baseSurface.dataModel)) : null;
           set(live?.ok && live.surface ? { liveMessages, surface: live.surface } : { liveMessages });
         },
-        onAssistantReply: text => set(state => ({ chatHistory: [...state.chatHistory, localEntry("assistant", text, turnId, state.revision + 1)] })),
+        onAssistantReply: text => set(state => ({
+          chatHistory: [
+            ...state.chatHistory,
+            localEntry("assistant", text, turnId, state.revision + 1, "agent"),
+          ],
+        })),
       });
-      diagnostics = applyCommitted(committed, baseSurface);
+      diagnostics = applyCommitted(committed, baseSurface, chatHistory, turnKind);
     } catch (error) {
       set({ surface: baseSurface, chatHistory, ...(options.restoreDraft ? { chatDraft: options.restoreDraft } : {}) });
       if (error instanceof RevisionConflictError) {
@@ -300,7 +405,12 @@ export const useBuilder = create<BuilderStore>()((set, get) => {
         failWith(error, "The builder turn failed");
       }
     } finally {
-      set({ busy: false, streamProgress: null, liveMessages: [] });
+      set({
+        busy: false,
+        streamProgress: null,
+        streamProgressFrames: 0,
+        liveMessages: [],
+      });
     }
 
     // Tell the agent once when this renderer cannot read the surface it committed. A second report would only loop.
@@ -314,6 +424,11 @@ export const useBuilder = create<BuilderStore>()((set, get) => {
   return {
     workloads: [],
     defaultAzureScope: null,
+    azureResourceGroups: [],
+    azureResourceGroupsLoaded: false,
+    azureResourceGroupsLoading: false,
+    azureResourceGroupsError: null,
+    azureAllowAnyScope: false,
     catalogSummary: null,
     catalog: null,
     booted: false,
@@ -322,6 +437,31 @@ export const useBuilder = create<BuilderStore>()((set, get) => {
     busy: false,
     error: null,
     chatDraft: "",
+
+    loadAzureResourceGroups(force = false) {
+      if (!force && get().azureResourceGroupsLoaded) return Promise.resolve();
+      groupsPromise ??= (async () => {
+        set({ azureResourceGroupsLoading: true, azureResourceGroupsError: null });
+        try {
+          const list = await fetchAzureResourceGroups();
+          set(state => ({
+            azureResourceGroups: list.resourceGroups,
+            azureAllowAnyScope: list.allowAnyScope,
+            defaultAzureScope: list.defaultScope ?? state.defaultAzureScope,
+            azureResourceGroupsLoaded: true,
+            azureResourceGroupsLoading: false,
+            azureResourceGroupsError: null,
+          }));
+        } catch (error) {
+          const info = describeError(error, "Could not list Azure resource groups");
+          set({
+            azureResourceGroupsLoading: false,
+            azureResourceGroupsError: info.title,
+          });
+        }
+      })().finally(() => { groupsPromise = null; });
+      return groupsPromise;
+    },
 
     boot() {
       if (get().booted) return Promise.resolve();
@@ -340,7 +480,7 @@ export const useBuilder = create<BuilderStore>()((set, get) => {
             try {
               const snapshot = await loadBuilderSession(savedId);
               if (snapshot) {
-                set(stateFromSnapshot(snapshot));
+                set(stateFromSnapshot(snapshot, get().chatHistory));
                 // A session that opened from the address is the active one, so a reload without the address finds it again.
                 storeSessionId(snapshot.sessionId);
               } else {
@@ -388,7 +528,7 @@ export const useBuilder = create<BuilderStore>()((set, get) => {
       try {
         const snapshot = await loadBuilderSession(sessionId);
         if (snapshot) {
-          set(stateFromSnapshot(snapshot));
+          set(stateFromSnapshot(snapshot, get().chatHistory));
         } else {
           forgetSessionId(sessionId);
           set({ ...emptySession });

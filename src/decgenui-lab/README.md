@@ -58,6 +58,15 @@ azd -C src/decgenui-lab up
 
 The `postdeploy` hook runs `deploy/deploy-agent.sh`, which builds `decgenui-agent` with `az acr build --platform linux/amd64`, attaches `decgenui-agent-egress`, verifies the policy attachment, and waits for `active` status. When `A2UI_AGENT_NAME` is set, the script deploys a second hosted agent with that name from the same image.
 
+## Access key
+
+Set `DECGENUI_ACCESS_KEY` to put the UI and the API behind one shared secret. When it is empty, the app is open.
+
+- `GET /healthz` stays open for probes.
+- A link with `?key=<secret>` sets the `decgenui_access` cookie (`HttpOnly`, 30 days) and redirects to the same URL without `key`.
+- A script sends the `X-Access-Key: <secret>` header.
+- Any other request gets `401`.
+
 ## Validate
 
 ```sh
@@ -116,7 +125,8 @@ The builder routes live under `/api/a2ui-builder` and follow `shared/a2ui/health
 | `GET /api/a2ui-builder/catalog` | Returns the health builder catalog. |
 | `GET /api/a2ui-builder/workloads` | Returns the starter workloads, plus `defaultAzureScope` when `AZURE_SUBSCRIPTION_ID` and `AZURE_RESOURCE_GROUP` are set. |
 | `GET /api/a2ui-builder/azure/default-scope` | Returns the default Azure scope, or `404`. |
-| `GET /api/a2ui-builder/azure/resources?subscriptionId=&resourceGroup=` | Lists a resource group read-only. Resources of type `Microsoft.CloudHealth/healthmodels` never appear. Discovery works only for the default scope, unless `A2uiBuilder:AllowAnyScope` is `true`. `subscriptionId` is a GUID with hyphens. `resourceGroup` has 1 to 90 characters and does not end with `.`. Any other value returns `400`. An Azure sign-in, network or reply failure returns `502`. |
+| `GET /api/a2ui-builder/azure/resource-groups` | Lists Azure resource groups readable by `DefaultAzureCredential` when `A2uiBuilder:AllowAnyScope` is `true`, or returns only the default scope when `false`. |
+| `GET /api/a2ui-builder/azure/resources?subscriptionId=&resourceGroup=` | Lists a resource group read-only. Resources of type `Microsoft.CloudHealth/healthmodels` (and all `Microsoft.CloudHealth/*` resources) never appear. Discovery works only for the default scope, unless `A2uiBuilder:AllowAnyScope` is `true`. `subscriptionId` is a GUID with hyphens. `resourceGroup` has 1 to 90 characters and does not end with `.`. Any other value returns `400`. An Azure sign-in, network or reply failure returns `502`. |
 | `POST /api/a2ui-builder/sessions` | Takes `{ workloadId }` or `{ customScope }` and returns `201` with a valid revision-0 snapshot. |
 | `GET /api/a2ui-builder/sessions/{sessionId}` | Returns the snapshot, or `404` for an absent or foreign session. |
 | `POST /api/a2ui-builder/sessions/{sessionId}/turns` | Takes `{ turnId, expectedRevision, message }`, where `message` is a renderer-to-agent `action` or `error`. Returns `200` with the A2UI messages and the snapshot, `409` on a stale revision, or `502` after the repairs fail. A failed turn writes nothing. Only the latest committed `turnId` replays, and a replay does not call the model. An earlier `turnId` returns `409` with the current revision and ETag. |

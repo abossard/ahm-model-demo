@@ -48,6 +48,17 @@ param playgroundImage string = ''
 @description('Image of the playground MCP server, published by "azd deploy playground-mcp". Empty until the first deploy.')
 param playgroundMcpImage string = ''
 
+@description('Image of decgenui-lab, published by "azd deploy decgenui-lab". Empty until the first deploy.')
+param decgenuiLabImage string = ''
+
+@secure()
+@description('Stable HMAC key for signing HttpOnly browser cookies in decgenui-lab.')
+param decgenuiOwnerKey string = ''
+
+@secure()
+@description('Shared URL access key (?key=...) gating decgenui-lab without Entra sign-in.')
+param decgenuiAccessKey string = ''
+
 @description('Object ID of the hosted agent identity. Empty until the agent exists: the agent deploy script sets it as an azd environment value, and the web app uses it to recognise the agent\'s token requests.')
 param foundryAgentPrincipalId string = ''
 
@@ -359,6 +370,25 @@ module playground 'modules/playground.bicep' = {
   }
 }
 
+// Declarative generative UI workbench and A2UI Health Model Builder.
+module decgenuiLab 'modules/decgenui-lab.bicep' = {
+  scope: rg
+  name: 'decgenui-lab'
+  params: {
+    location: location
+    namePrefix: namePrefix
+    tags: tags
+    environmentId: foundation.outputs.environmentId
+    registryName: foundation.outputs.registryName
+    foundryAccountName: foundry.outputs.accountName
+    foundryProjectName: foundry.outputs.projectName
+    decgenuiLabImage: decgenuiLabImage
+    placeholderImage: placeholderImage
+    ownerCookieKey: decgenuiOwnerKey
+    accessKey: decgenuiAccessKey
+  }
+}
+
 module availabilityTests 'modules/availability-tests.bicep' = {
   scope: rg
   name: 'availability-tests'
@@ -491,6 +521,8 @@ output SESSIONS_CONTAINER_URL string = rbac.outputs.sessionsContainerUrl
 output FOUNDRY_ACCOUNT_NAME string = foundry.outputs.accountName
 output FOUNDRY_PROJECT_NAME string = foundry.outputs.projectName
 output FOUNDRY_PROJECT_ENDPOINT string = foundry.outputs.projectEndpoint
+output AZURE_AI_PROJECT_ID string = foundry.outputs.projectId
+output AZURE_AI_PROJECT_ENDPOINT string = foundry.outputs.projectEndpoint
 output FOUNDRY_MODEL_DEPLOYMENT_NAME string = foundry.outputs.modelDeploymentName
 output FOUNDRY_AGENT_EGRESS_POLICY_ID string = foundry.outputs.agentEgressPolicyId
 output FOUNDRY_AGENT_NAME string = foundryAgentName
@@ -507,6 +539,12 @@ output PLAYGROUND_URL string = 'https://${playground.outputs.hostFqdn}/'
 output PLAYGROUND_MCP_URL string = 'https://${playground.outputs.mcpFqdn}/'
 output SERVICE_PLAYGROUND_NAME string = playground.outputs.hostAppName
 output SERVICE_PLAYGROUND_MCP_NAME string = playground.outputs.mcpAppName
+output DECGENUI_LAB_URL string = 'https://${decgenuiLab.outputs.fqdn}/'
+output SERVICE_DECGENUI_LAB_NAME string = decgenuiLab.outputs.containerAppName
+output DECGENUI_AGENT_NAME string = decgenuiLab.outputs.decgenuiAgentName
+output A2UI_AGENT_NAME string = decgenuiLab.outputs.a2uiAgentName
+output DECGENUI_AGENT_EGRESS_POLICY_ID string = decgenuiLab.outputs.egressPolicyId
+output DECGENUI_LAB_IDENTITY_PRINCIPAL_ID string = decgenuiLab.outputs.identityPrincipalId
 output ENTRA_TENANT_ID string = entra.outputs.tenantId
 output ENTRA_CLIENT_ID string = entra.outputs.webClientId
 output ENTRA_API_SCOPE string = entra.outputs.webApiScope

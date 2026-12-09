@@ -140,6 +140,7 @@ _ = app.Services.GetRequiredService<A2uiBuilderTransport>();
 app.UseForwardedHeaders();
 app.UseExceptionHandler();
 app.UseCors();
+app.UseAccessKeyGate();
 app.UseRateLimiter();
 
 var webRoot = Path.Combine(app.Environment.ContentRootPath, "wwwroot");

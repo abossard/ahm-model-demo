@@ -205,3 +205,39 @@ test("a builder link keeps its session in the address while it loads, and the pa
   expect(new URL(page.url()).hash).toBe(`#a2ui-builder=${SESSION}`);
   expect(labSessionPosts).toEqual([]);
 });
+
+test("selecting Azure resource group loads a dropdown of readable resource groups and starts a customScope session", async ({ page }) => {
+  const { seen } = await mockBuilder(page);
+  const sub = "11111111-1111-1111-1111-111111111111";
+  await page.route("**/api/a2ui-builder/azure/resource-groups", route => json(route, {
+    allowAnyScope: true,
+    defaultScope: { subscriptionId: sub, resourceGroup: "rg-anboahmdemo" },
+    resourceGroups: [
+      { subscriptionId: sub, resourceGroup: "anbo-mixed", location: "swedencentral", subscriptionName: "Demo Sub" },
+      { subscriptionId: sub, resourceGroup: "rg-anboahmdemo", location: "swedencentral", subscriptionName: "Demo Sub" },
+      { subscriptionId: sub, resourceGroup: "rg-custom-app", location: "westeurope", subscriptionName: "Demo Sub" },
+    ],
+  }));
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "4. A2UI Model Builder" }).click();
+  const builder = page.getByTestId("a2ui-builder");
+  await builder.getByLabel("Workload").selectOption("azure");
+
+  const rgPicker = builder.getByLabel("Azure resource group");
+  await expect(rgPicker).toBeVisible();
+  await expect(rgPicker.locator("option")).toContainText(["anbo-mixed (swedencentral)", "rg-anboahmdemo (swedencentral)", "rg-custom-app (westeurope)"]);
+  await expect(rgPicker).toHaveValue(`${sub}::rg-anboahmdemo`);
+
+  await rgPicker.selectOption(`${sub}::rg-custom-app`);
+  await builder.getByRole("button", { name: "Manual" }).click();
+  await expect(builder.getByLabel("Resource group")).toHaveValue("rg-custom-app");
+  await builder.getByRole("button", { name: "List" }).click();
+  await expect(rgPicker).toHaveValue(`${sub}::rg-custom-app`);
+
+  await builder.getByRole("button", { name: "Start" }).click();
+  await expect(builder.getByTestId("a2ui-revision")).toHaveText("rev 1");
+  expect(seen.create[0]).toEqual({
+    customScope: { subscriptionId: sub, resourceGroup: "rg-custom-app", location: "westeurope" },
+  });
+});

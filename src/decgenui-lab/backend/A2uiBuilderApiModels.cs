@@ -56,6 +56,11 @@ internal sealed record BuilderTranscriptRecord(string Direction, string TurnId, 
 
 internal sealed record BuilderAzureResources(string SubscriptionId, string ResourceGroup, IReadOnlyList<AzureResourceRecord> Resources);
 
+internal sealed record BuilderAzureResourceGroups(
+    bool AllowAnyScope,
+    AzureDefaultScope? DefaultScope,
+    IReadOnlyList<AzureResourceGroupRecord> ResourceGroups);
+
 /// <summary>Agent responses to wire shapes. Pure: no I/O.</summary>
 internal static class BuilderWire
 {
@@ -119,6 +124,7 @@ internal static class BuilderWire
     private static string TypeUri(int status) => status switch
     {
         400 => "https://tools.ietf.org/html/rfc9110#section-15.5.1",
+        401 => "https://tools.ietf.org/html/rfc9110#section-15.5.2",
         403 => "https://tools.ietf.org/html/rfc9110#section-15.5.4",
         404 => "https://tools.ietf.org/html/rfc9110#section-15.5.5",
         409 => "https://tools.ietf.org/html/rfc9110#section-15.5.10",

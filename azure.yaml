@@ -44,6 +44,14 @@ services:
       context: ..
       remoteBuild: true
 
+  decgenui-lab:
+    project: ./src/decgenui-lab
+    language: docker
+    host: containerapp
+    docker:
+      path: ./Dockerfile
+      remoteBuild: true
+
 hooks:
   postprovision:
     shell: sh

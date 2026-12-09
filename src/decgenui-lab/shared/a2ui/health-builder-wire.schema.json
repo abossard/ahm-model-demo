@@ -412,6 +412,57 @@
         }
       }
     },
+    "AzureResourceGroup": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "subscriptionId",
+        "resourceGroup",
+        "location"
+      ],
+      "properties": {
+        "subscriptionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "resourceGroup": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 90
+        },
+        "location": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "subscriptionName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      }
+    },
+    "AzureResourceGroupList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "allowAnyScope",
+        "resourceGroups"
+      ],
+      "properties": {
+        "allowAnyScope": {
+          "type": "boolean"
+        },
+        "defaultScope": {
+          "$ref": "#/$defs/DefaultAzureScope"
+        },
+        "resourceGroups": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AzureResourceGroup"
+          }
+        }
+      }
+    },
     "AzureResourceList": {
       "type": "object",
       "additionalProperties": false,
@@ -1054,6 +1105,32 @@
           }
         },
         "404": {
+          "contentType": "application/problem+json",
+          "schema": {
+            "$ref": "#/$defs/ProblemDetails"
+          }
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/a2ui-builder/azure/resource-groups",
+      "operationId": "getA2uiBuilderAzureResourceGroups",
+      "requestBody": false,
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "schema": {
+            "$ref": "#/$defs/AzureResourceGroupList"
+          }
+        },
+        "403": {
+          "contentType": "application/problem+json",
+          "schema": {
+            "$ref": "#/$defs/ProblemDetails"
+          }
+        },
+        "502": {
           "contentType": "application/problem+json",
           "schema": {
             "$ref": "#/$defs/ProblemDetails"

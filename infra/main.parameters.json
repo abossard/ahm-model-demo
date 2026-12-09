@@ -32,6 +32,15 @@
     "playgroundMcpImage": {
       "value": "${SERVICE_PLAYGROUND_MCP_IMAGE_NAME}"
     },
+    "decgenuiLabImage": {
+      "value": "${SERVICE_DECGENUI_LAB_IMAGE_NAME}"
+    },
+    "decgenuiOwnerKey": {
+      "value": "${DECGENUI_OWNER_KEY:-}"
+    },
+    "decgenuiAccessKey": {
+      "value": "${DECGENUI_ACCESS_KEY:-}"
+    },
     "entraAllowAzureCli": {
       "value": "${ENTRA_ALLOW_AZURE_CLI:-false}"
     },

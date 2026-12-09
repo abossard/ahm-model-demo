@@ -42,6 +42,19 @@ internal static class A2uiBuilderEndpoints
                 ? Reply(StatusCodes.Status200OK, scope)
                 : Problem(StatusCodes.Status404NotFound, "No default scope", "AZURE_SUBSCRIPTION_ID and AZURE_RESOURCE_GROUP are not both set."));
 
+        builder.MapGet("/azure/resource-groups", async (IAzureResourceDiscoveryService discovery, HttpContext context) =>
+        {
+            try
+            {
+                var groups = await discovery.ListResourceGroupsAsync(context.RequestAborted);
+                return Reply(StatusCodes.Status200OK, new BuilderAzureResourceGroups(discovery.AllowAnyScope, discovery.DefaultScope, groups));
+            }
+            catch (AzureDiscoveryException exception)
+            {
+                return DiscoveryProblem(exception);
+            }
+        }).RequireRateLimiting(RateLimitPolicy);
+
         builder.MapGet("/azure/resources", async (string? subscriptionId, string? resourceGroup, IAzureResourceDiscoveryService discovery, HttpContext context) =>
         {
             var errors = new Dictionary<string, string[]>();
@@ -400,7 +413,7 @@ internal static class A2uiBuilderEndpoints
     }
 
     private static IReadOnlyList<AzureResourceRecord> Usable(IEnumerable<AzureResourceRecord> resources) =>
-        [.. resources.Where(resource => !A2uiBuilderAgent.IsHealthModel(resource.Type))];
+        [.. resources.Where(resource => !A2uiBuilderAgent.IsHealthModel(resource))];
 
     // ---- results ----
 
