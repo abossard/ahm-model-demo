@@ -717,6 +717,7 @@ class SourceLayoutContractTests(unittest.TestCase):
             [
                 "availability-tests.bicep",
                 "container-app.bicep",
+                "decgenui-lab.bicep",
                 "design-health-model.bicep",
                 "entra.bicep",
                 "event-hub-diagnostics.bicep",
@@ -764,17 +765,19 @@ class SourceLayoutContractTests(unittest.TestCase):
         text = (ROOT / "azure.yaml").read_text()
         services, hooks = text.split("\nservices:\n")[1].split("\nhooks:\n")
 
-        self.assertEqual(re.findall(r"^  ([\w-]+):$", services, re.MULTILINE), ["web", "mcp", "playground", "playground-mcp"])
+        self.assertEqual(re.findall(r"^  ([\w-]+):$", services, re.MULTILINE), ["web", "mcp", "playground", "playground-mcp", "decgenui-lab"])
         self.assertNotIn("hooks:", services)
         self.assertEqual(re.findall(r"^  ([\w-]+):$", hooks, re.MULTILINE), ["postprovision", "postdeploy", "postup", "predown"])
         web, rest = services.split("\n  mcp:\n")
         mcp, rest = rest.split("\n  playground:\n")
-        playground, playground_mcp = rest.split("\n  playground-mcp:\n")
+        playground, rest = rest.split("\n  playground-mcp:\n")
+        playground_mcp, decgenui_lab = rest.split("\n  decgenui-lab:\n")
         for service, block, lines in (
             ("web", web, ("    project: ./src/web", "    language: py")),
             ("mcp", mcp, ("    project: ./src/mcp", "    language: docker")),
             ("playground", playground, ("    project: ./src/playground/host", "    language: docker", "      context: ..")),
             ("playground-mcp", playground_mcp, ("    project: ./src/playground/mcp", "    language: docker", "      context: ..")),
+            ("decgenui-lab", decgenui_lab, ("    project: ./src/decgenui-lab", "    language: docker")),
         ):
             for line in lines + ("    host: containerapp", "      path: ./Dockerfile", "      remoteBuild: true"):
                 with self.subTest(service=service, line=line):
@@ -949,6 +952,7 @@ class InfrastructureContractTests(unittest.TestCase):
                     "container-app-web",
                     "container-app-mcp",
                     "playground",
+                    "decgenui-lab",
                     "availability-tests",
                     "health-model",
                     "health-model-access",
@@ -976,6 +980,9 @@ class InfrastructureContractTests(unittest.TestCase):
                     "mcpImage",
                     "playgroundImage",
                     "playgroundMcpImage",
+                    "decgenuiLabImage",
+                    "decgenuiOwnerKey",
+                    "decgenuiAccessKey",
                     "entraAllowAzureCli",
                     "entraAllowLocalRedirect",
                     "entraAllowedTenants",
@@ -1002,14 +1009,14 @@ class InfrastructureContractTests(unittest.TestCase):
             {name: types for name, types in network.items() if types},
             NETWORK_RESOURCE_TYPES,
         )
-        # The web app and the MCP server are the only Container Apps, both from the one container-app module.
+        # The web app, MCP server, and decgenui-lab are the top-level Container Apps (playground nests its own).
         self.assertEqual(
             {name: len(of_type(t, "Microsoft.App/containerApps")) for name, t in templates().items() if name.startswith("container-app-")},
             {"container-app-web": 1, "container-app-mcp": 1},
         )
         self.assertEqual(
             sum(len(of_type(t, "Microsoft.App/containerApps")) for t in templates().values()),
-            2,
+            3,
         )
         environments = of_type(templates()["foundation"], "Microsoft.App/managedEnvironments")
         # Workload profiles with only the Consumption profile is what the service creates by default; the template says so.
@@ -1134,6 +1141,9 @@ class InfrastructureContractTests(unittest.TestCase):
         self.assertEqual(
             sorted(declared),
             [
+                "decgenuiAccessKey",
+                "decgenuiLabImage",
+                "decgenuiOwnerKey",
                 "entraAllowAzureCli",
                 "entraAllowLocalRedirect",
                 "entraAllowedTenants",
@@ -1163,6 +1173,9 @@ class InfrastructureContractTests(unittest.TestCase):
             ("mcpImage", "${SERVICE_MCP_IMAGE_NAME}"),
             ("playgroundImage", "${SERVICE_PLAYGROUND_IMAGE_NAME}"),
             ("playgroundMcpImage", "${SERVICE_PLAYGROUND_MCP_IMAGE_NAME}"),
+            ("decgenuiLabImage", "${SERVICE_DECGENUI_LAB_IMAGE_NAME}"),
+            ("decgenuiOwnerKey", "${DECGENUI_OWNER_KEY:-}"),
+            ("decgenuiAccessKey", "${DECGENUI_ACCESS_KEY:-}"),
             ("entraAllowAzureCli", "${ENTRA_ALLOW_AZURE_CLI:-false}"),
             ("entraAllowLocalRedirect", "${ENTRA_ALLOW_LOCAL_REDIRECT:-false}"),
             # Empty lets every directory sign in.
@@ -1177,6 +1190,9 @@ class InfrastructureContractTests(unittest.TestCase):
             ("mcpImage", ""),
             ("playgroundImage", ""),
             ("playgroundMcpImage", ""),
+            ("decgenuiLabImage", ""),
+            ("decgenuiOwnerKey", ""),
+            ("decgenuiAccessKey", ""),
             ("foundryAgentPrincipalId", ""),
             ("entraAllowAzureCli", False),
             ("entraAllowLocalRedirect", False),
@@ -2087,6 +2103,7 @@ class EntraAndMcpContractTests(unittest.TestCase):
                     "ENTRA_TENANT_ID",
                     "MCP_SCOPE",
                     "MCP_URL",
+                    "SERVICE_DECGENUI_LAB_NAME",
                     "SERVICE_MCP_FQDN",
                     "SERVICE_PLAYGROUND_MCP_NAME",
                     "SERVICE_PLAYGROUND_NAME",
