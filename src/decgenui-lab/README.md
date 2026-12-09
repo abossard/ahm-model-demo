@@ -5,6 +5,7 @@ A standalone workbench for declarative generative UI backed by a dedicated Micro
 - **Session:** enter a prompt for any user domain, submit generated forms or action buttons, inspect canonical stored state, and recover committed revisions across browser reloads or session restarts.
 - **Foundations:** inspect the six catalog primitives (`LayoutGrid`, `Card`, `Metric`, `DataTable`, `ActionButton`, `InputForm`), an ID-based nested tree, and sample patches.
 - **Experiments:** optional isolated replay and A2UI v1.0 player. Primary startup and the Session tab do not load or require the replay fixture.
+- **A2UI Model Builder:** an agent builds an Azure health model from real resources on one A2UI v1.0 surface. A milestone strip, a workplace and a chat rail stay in view. Open `/#a2ui-builder` for the tab.
 
 ```text
 src/decgenui-lab/
@@ -97,3 +98,19 @@ The builder routes live under `/api/a2ui-builder` and follow `shared/a2ui/health
 | `GET /api/a2ui-builder/sessions/{sessionId}/transcript[?direction=]` | NDJSON. Without `direction`, each line is `{ direction, turnId, revision, message }`. With `agent_to_renderer` or `renderer_to_agent`, each line is the raw A2UI message. A session keeps at most 2000 entries: the opening `createSurface` and the newest ones. |
 
 `tools/verify_a2ui.py --builder-transcript <file|url> --builder-model <file|url>` checks both transcript directions against the pinned upstream A2UI v1.0 schemas and the health builder catalog, and the compiled model against `model-resources.schema.json`. The transcript check also rejects a second `createSurface`, a data model root other than `/draft` and `/ui`, any message after `deleteSurface`, and `callRendererFunction`. Add `--offline` to use the vendored copies.
+
+### Builder tab
+
+`frontend/src/a2ui/` holds the fourth tab. Pure modules do the work. Thin React modules show it.
+
+| Module | Job |
+| --- | --- |
+| `contracts.ts` | Zod schemas of the wire, the canonical state, the catalog and the A2UI v1.0 messages. |
+| `surfaceEngine.ts` | JSON Pointer, root ownership, message application, bindings, `@checks` and the 14 Basic Catalog functions. It does no I/O. |
+| `actions.ts` | Renderer-to-agent `action` and `error` messages, and the plan of a button press or selection. |
+| `api.ts` | Typed HTTP and SSE client of the routes above. |
+| `store.ts` | One Zustand store. One turn runner sends actions and chat. It saves the session in local storage and in `#a2ui-builder=<sessionId>`. |
+| `A2uiSurface.tsx`, `BasicCatalogRenderer.tsx`, `HealthCustomComponents.tsx` | The renderers of the surface. |
+| `A2uiBuilderWorkspace.tsx`, `BuilderChatRail.tsx`, `a2uiBuilder.css` | The layout: milestone strip, workplace, persistent chat rail. |
+
+The browser writes only below `/draft` and `/ui`. The server owns every other data model root. Each turn sends `expectedRevision`. A stale revision shows a banner with a reload button. The surface shows agent text as text and never as markup. The nested graph canvas replaces `HealthModelGraph` in `HealthCustomComponents.tsx`. The browser flow is in `frontend/e2e/a2ui-builder.spec.ts` and uses mocked routes.

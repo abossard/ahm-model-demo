@@ -35,6 +35,7 @@ type PropSummary = {
 };
 
 function describePropSchema(schema: Record<string, unknown>): string {
+  if (typeof schema.$ref === "string") return schema.$ref.split("/").pop() ?? schema.$ref;
   if (Array.isArray(schema.enum)) {
     return schema.enum.map(item => JSON.stringify(item)).join(" | ");
   }

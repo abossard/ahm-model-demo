@@ -148,7 +148,7 @@ test("1. Foundations starts simple and builds across four levels with chat trace
 
   // 1. Foundations is the first and default tab, and State matches Level 1 immediately.
   const navButtons = page.getByRole("navigation", { name: "Lab sections" }).getByRole("button");
-  await expect(navButtons).toHaveText(["1. Foundations", "2. Session", "3. Experiments"]);
+  await expect(navButtons).toHaveText(["1. Foundations", "2. Session", "3. Experiments", "4. A2UI Model Builder"]);
   await expect(page.getByRole("heading", { name: "Level 1: One element and a root" })).toBeVisible();
   await expect(page.getByLabel("Foundation element tree")).toContainText("m_latency  Metric");
 

@@ -1,5 +1,7 @@
 import type { Spec } from "@json-render/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { A2uiBuilderWorkspace } from "./a2ui/A2uiBuilderWorkspace";
+import { clearBuilderHash } from "./a2ui/store";
 import {
   createSession,
   describeError,
@@ -30,6 +32,7 @@ const tiers: { id: Tier; title: string }[] = [
   { id: "foundations", title: "1. Foundations" },
   { id: "workspace", title: "2. Session" },
   { id: "experiments", title: "3. Experiments" },
+  { id: "a2ui-builder", title: "4. A2UI Model Builder" },
 ];
 
 const starterPrompts: { label: string; prompt: string }[] = [
@@ -66,7 +69,8 @@ function persistSessionId(sessionId: string | null) {
     if (sessionId) {
       window.localStorage.setItem(SESSION_STORAGE_KEY, sessionId);
       const nextHash = `#session=${encodeURIComponent(sessionId)}`;
-      if (window.location.hash !== nextHash) {
+      // The builder tab owns the hash while it is open.
+      if (window.location.hash !== nextHash && !window.location.hash.startsWith("#a2ui-builder")) {
         window.history.replaceState(null, "", nextHash);
       }
     } else {
@@ -167,6 +171,7 @@ export function GenerativeWorkspace() {
 
   const turnCounter = useRef(0);
   const bootstrapAbortRef = useRef<AbortController | null>(null);
+  const sessionBootstrapped = useRef(false);
   const promptRef = useRef(prompt);
   promptRef.current = prompt;
   const sessionRef = useRef({ sessionId, revision, spec });
@@ -217,7 +222,6 @@ export function GenerativeWorkspace() {
 
   useEffect(() => {
     const abort = new AbortController();
-    bootstrapAbortRef.current = abort;
     fetchHealth(abort.signal)
       .then(health => {
         if (abort.signal.aborted) return;
@@ -227,6 +231,14 @@ export function GenerativeWorkspace() {
       .catch(() => {
         if (!abort.signal.aborted) setAgentMode("Unavailable");
       });
+    return () => abort.abort();
+  }, []);
+
+  // The session starts when the person opens the Session tab. A page load that never opens it creates no session and sets no owner cookie.
+  useEffect(() => {
+    if (lab.tier !== "workspace" || sessionBootstrapped.current) return;
+    const abort = new AbortController();
+    bootstrapAbortRef.current = abort;
 
     async function bootstrap() {
       setInitializing(true);
@@ -252,7 +264,10 @@ export function GenerativeWorkspace() {
         const info = describeError(error, "Could not start a new session");
         useLab.setState({ error: info, notice: null });
       } finally {
-        if (!abort.signal.aborted) setInitializing(false);
+        if (!abort.signal.aborted) {
+          sessionBootstrapped.current = true;
+          setInitializing(false);
+        }
       }
     }
 
@@ -261,7 +276,7 @@ export function GenerativeWorkspace() {
       abort.abort();
       if (bootstrapAbortRef.current === abort) bootstrapAbortRef.current = null;
     };
-  }, [reloadActiveSession, startFreshSession]);
+  }, [lab.tier, reloadActiveSession, startFreshSession]);
 
   useEffect(() => {
     if (lab.tier !== "experiments" || fixture !== null) return;
@@ -485,12 +500,14 @@ export function GenerativeWorkspace() {
               className={lab.tier === tier.id ? "tier-active" : ""}
               onClick={() => {
                 if (tier.id === "experiments" && lab.tier !== tier.id) setExperiment({ spec: null, diff: null });
+                if (lab.tier === "a2ui-builder" && tier.id !== lab.tier) clearBuilderHash();
                 lab.setTier(tier.id);
               }}>
               {tier.title}
             </button>
           ))}
         </nav>
+        {lab.tier === "a2ui-builder" ? <A2uiBuilderWorkspace /> : (
         <div className="workbench">
           <div className="workspace">
             {lab.tier === "workspace" && (
@@ -677,6 +694,7 @@ export function GenerativeWorkspace() {
             />
           </aside>
         </div>
+        )}
         <footer className="lab-footer">Stateful declarative UI workbench backed by a Foundry hosted agent.</footer>
       </main>
     </>

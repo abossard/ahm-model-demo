@@ -431,8 +431,8 @@ code, pre { font-family: var(--mono); }
 @media (max-width: 540px) {
   .lab-shell { width: calc(100% - 20px); }
   .lab-intro { padding: 16px 0 10px; }
-  .lab-tiers { gap: 2px; margin-bottom: 14px; }
-  .lab-tiers button { flex: 1; padding-inline: 4px; text-align: center; font-size: .8rem; }
+  .lab-tiers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; margin-bottom: 14px; }
+  .lab-tiers button { margin-bottom: 0; padding-inline: 4px; text-align: center; font-size: .8rem; }
   .lab-panel { padding: 12px; }
   .panel-heading { flex-wrap: wrap; }
   .prompt-input .button { padding-inline: 8px; }

@@ -14,7 +14,7 @@ export function setHttpTraceListener(listener: HttpTraceListener | null) {
   traceListener = listener;
 }
 
-function emitTrace(entry: Omit<TraceEntry, "id">) {
+export function emitTrace(entry: Omit<TraceEntry, "id">) {
   traceListener?.(entry);
 }
 
@@ -176,7 +176,7 @@ export type ErrorInfo = {
   detail: string;
 };
 
-class NetworkFailure extends Error {
+export class NetworkFailure extends Error {
   constructor(
     readonly title: string,
     readonly detail: string,
@@ -188,7 +188,7 @@ class NetworkFailure extends Error {
   }
 }
 
-class ApiFailure extends Error {
+export class ApiFailure extends Error {
   constructor(
     readonly title: string,
     readonly detail: string,
@@ -212,7 +212,7 @@ export class RevisionConflictError extends Error {
   }
 }
 
-function isNetworkFetchError(error: unknown): boolean {
+export function isNetworkFetchError(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
   const msg = error.message.toLowerCase();
   return (
@@ -233,7 +233,7 @@ function inferProtocol(path: string, contentType?: string | null): TraceEntry["p
   return "system";
 }
 
-function shortPathOf(url: string): string {
+export function shortPathOf(url: string): string {
   try {
     const parsed = new URL(url, "http://localhost");
     return `${parsed.pathname}${parsed.search}`;
@@ -409,13 +409,27 @@ export async function fetchCatalog(signal?: AbortSignal): Promise<CatalogDocumen
   return catalogDocumentSchema.parse(await response.json());
 }
 
-export async function createSession(signal?: AbortSignal): Promise<CreatedSession> {
-  const response = await expectSuccess(await safeFetch(sessionsUrl, {
-    method: "POST",
-    credentials: "include",
-    signal,
-  }));
-  return createSessionSchema.parse(await response.json());
+let ownerMintGate: Promise<unknown> = Promise.resolve();
+
+/**
+ * Both session-creating POSTs set the owner cookie when the browser has none. Two of them in flight at once would set two cookies,
+ * and the session of the first would belong to an owner that the browser no longer holds. Run them one at a time.
+ */
+export function serializeOwnerMint<T>(run: () => Promise<T>): Promise<T> {
+  const result = ownerMintGate.then(run);
+  ownerMintGate = result.catch(() => undefined);
+  return result;
+}
+
+export function createSession(signal?: AbortSignal): Promise<CreatedSession> {
+  return serializeOwnerMint(async () => {
+    const response = await expectSuccess(await safeFetch(sessionsUrl, {
+      method: "POST",
+      credentials: "include",
+      signal,
+    }));
+    return createSessionSchema.parse(await response.json());
+  });
 }
 
 export async function loadSession(sessionId: string, signal?: AbortSignal): Promise<SessionSnapshot | null> {

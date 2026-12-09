@@ -2,7 +2,12 @@ import { create } from "zustand";
 import type { ErrorInfo } from "./api";
 import type { TraceEntry } from "./debug/trace";
 
-export type Tier = "workspace" | "foundations" | "experiments";
+export type Tier = "workspace" | "foundations" | "experiments" | "a2ui-builder";
+
+// A link such as #a2ui-builder=<sessionId> opens the builder tab.
+function initialTier(): Tier {
+  return typeof window !== "undefined" && /^#a2ui-builder(?:=|$)/.test(window.location.hash) ? "a2ui-builder" : "foundations";
+}
 
 type Lab = {
   tier: Tier;
@@ -16,7 +21,7 @@ type Lab = {
 };
 
 export const useLab = create<Lab>()((set) => ({
-  tier: "foundations",
+  tier: initialTier(),
   error: null,
   notice: null,
   entries: [],
