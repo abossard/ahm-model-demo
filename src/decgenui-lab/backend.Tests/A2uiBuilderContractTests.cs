@@ -42,6 +42,19 @@ public sealed class A2uiBuilderContractTests
         """{"id":"root","component":"Column","children":["strip","readiness","summary","decide","preview","ledger"]}""",
         Strip, Bar, $$"""{"id":"summary","component":"Text","text":"{{label}}"}""", Decision, DecisionLabel, Preview, Ledger);
 
+    private static readonly string[] GraphParts =
+    [
+        """{"id":"graph","component":"HealthGraphCanvas","children":["web","db"],"edges":["web-db"],"selectAction":{"event":{"name":"inspect_entity","context":{}}}}""",
+        """{"id":"web","component":"HealthEntityNode","label":"Web app","state":"Healthy","children":["web-p95"]}""",
+        """{"id":"db","component":"HealthEntityNode","label":"Database","state":"Degraded"}""",
+        """{"id":"web-p95","component":"HealthSignalRow","label":"P95 latency","state":"Healthy","value":"120 ms"}""",
+        """{"id":"web-db","component":"HealthRelationshipEdge","source":"web","target":"db","label":"reads","rollup":"WorstOf"}"""
+    ];
+
+    private static readonly string GraphSurface = Components(
+        """{"id":"root","component":"Column","children":["strip","readiness","summary","decide","preview","ledger","graph"]}""",
+        [Strip, Bar, """{"id":"summary","component":"Text","text":"Reviewing the model."}""", Decision, DecisionLabel, Preview, Ledger, .. GraphParts]);
+
     public static IEnumerable<object[]> BadSubmissions() =>
     [
         ["write to a server root", """{"version":"1.0","updateDataModel":{"surfaceId":"health-builder","path":"/model/entities","value":[]}}""", "RESERVED_DATA_PATH", "/messages/0/updateDataModel/path"],
@@ -520,6 +533,44 @@ public sealed class A2uiBuilderContractTests
         Assert.Equal(0, after.GetProperty("state").GetProperty("answerLedger").GetArrayLength());
         Assert.Equal(1, after.GetProperty("chatHistory").GetArrayLength());
         Assert.Equal(2, after.GetProperty("transcript").GetArrayLength());
+    }
+
+    public static IEnumerable<object[]> NestedGraphSurfaces() =>
+    [
+        ["valid nested graph", GraphSurface, ""],
+        ["entity that lists a missing signal row", GraphSurface.Replace("\"children\":[\"web-p95\"]", "\"children\":[\"ghost\"]"), "/components/web/"],
+        ["edge that names an unknown entity", GraphSurface.Replace("\"target\":\"db\"", "\"target\":\"ghost\""), "/components/web-db/target"]
+    ];
+
+    [Theory]
+    [MemberData(nameof(NestedGraphSurfaces))]
+    public async Task CommitsANestedHealthGraphOrRollsBackABrokenOneWithoutAWrite(string name, string surface, string failedPath)
+    {
+        var log = new List<string>();
+        using var host = HostWith(failedPath.Length == 0 ? ToolTurn(log, surface) : NeverValid(log, surface));
+        var (client, sessionId, _) = await CreateAsync(host);
+        using var _ = client;
+        var before = await SnapshotAsync(client, sessionId);
+
+        using var response = await Post(client, $"/api/a2ui-builder/sessions/{sessionId}/turns", TurnBody("trn_0001", 0, ActionMessage("analyze_workload", "Show the graph.")), CancellationToken.None);
+
+        var after = await SnapshotAsync(client, sessionId);
+        if (failedPath.Length == 0)
+        {
+            Assert.True(response.StatusCode == HttpStatusCode.OK, $"{name}: {await response.Content.ReadAsStringAsync()}");
+            Valid("TurnResponse", await ContractJson.ReadAsync(response, CancellationToken.None));
+            Assert.Equal(1, after.GetProperty("revision").GetInt32());
+            var drawn = after.GetProperty("surface").GetProperty("components").EnumerateArray().Select(component => component.GetProperty("component").GetString()).ToArray();
+            Assert.All(new[] { "HealthGraphCanvas", "HealthEntityNode", "HealthSignalRow", "HealthRelationshipEdge" }, type => Assert.Contains(type, drawn));
+            return;
+        }
+
+        await AssertProblemAsync(response, HttpStatusCode.BadGateway);
+        var problem = await ContractJson.ReadAsync(response, CancellationToken.None);
+        Assert.Contains(problem.GetProperty("errors").EnumerateObject(), error => error.Name.StartsWith(failedPath, StringComparison.Ordinal));
+        ContractJson.Equal(before, after);
+        Assert.Equal(0, after.GetProperty("revision").GetInt32());
+        Assert.Equal(0, after.GetProperty("state").GetProperty("flows").GetArrayLength());
     }
 
     [Fact]

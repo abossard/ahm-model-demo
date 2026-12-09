@@ -1,50 +1,25 @@
-import { Fragment, lazy, Suspense, useId, useMemo, useState } from "react";
-import type { KeyboardEvent } from "react";
+import { Fragment, lazy, Suspense, useMemo, useState } from "react";
+import type { ReactNode } from "react";
 import type { z } from "zod";
 import { planGraphAction, planSelectAction } from "./actions";
 import type { DataBinding, DiffChange, HealthComponentName, HealthDiff, Milestone, PreviewModel, Readiness } from "./contracts";
 import { healthDiffSchema, milestoneSchema, previewModelSchema, readinessSchema } from "./contracts";
-import {
-  countDiff,
-  diffOpsByEntity,
-  entityNameOfChange,
-  healthOf,
-  kindLabelOf,
-  layoutModel,
-  signalCountOf,
-} from "./healthGraph";
-import type { DiffOp, EntityHealth, GraphNode, LayoutMode } from "./healthGraph";
+import { countDiff, entityNameOfChange } from "./healthGraph";
+import type { DiffOp, LayoutMode } from "./healthGraph";
 import { useRuntime } from "./renderContext";
 import type { NodeRenderer } from "./renderContext";
 import { toText } from "./surfaceEngine";
 
 /**
- * The four health components. Each is a read-only view of server-owned data-model paths.
+ * The health components. Each is a read-only view of server-owned data-model paths.
  * The views take plain props, so a renderer can change its insides without touching the catalog wiring.
- *
- * Plug-in point for the nested graph canvas: replace the body of HealthModelGraph. Its props stay the same:
- * the compiled model, the diff, the selected entity, the layout mode and one onSelect(entityName) callback.
+ * The HealthModelPreview and the HealthGraphCanvas draw their graph with the React Flow canvas of ./healthGraph.
  */
 
 // ---- shared ----
 
 const OP_LABEL: Readonly<Record<DiffOp, string>> = { add: "Added", change: "Changed", remove: "Removed" };
 const OP_GLYPH: Readonly<Record<DiffOp, string>> = { add: "+", change: "Δ", remove: "−" };
-
-// A node card is 188 wide. The name gets the width inside both insets, about 22 characters of 13px semibold text. The clip is the hard stop for wide letters.
-const NAME_INSET = 14;
-const NAME_BUDGET = 22;
-
-function truncate(text: string, length: number): string {
-  return text.length > length ? `${text.slice(0, length - 1)}…` : text;
-}
-
-const onActivate = (action: () => void) => (event: KeyboardEvent) => {
-  if (event.key === "Enter" || event.key === " ") {
-    event.preventDefault();
-    action();
-  }
-};
 
 function useBound<T>(binding: DataBinding | undefined, schema: z.ZodType<T>, scope?: string): { data: T | null; path: string } {
   const runtime = useRuntime();
@@ -130,102 +105,18 @@ export function HealthReadinessBarView({ readiness }: { readonly readiness: Read
   );
 }
 
-// ---- model graph ----
+// ---- model preview ----
 
-export type HealthModelGraphProps = {
+export type HealthModelPreviewViewProps = {
   readonly model: PreviewModel;
   readonly diff: HealthDiff | null;
-  readonly selectedEntityId: string | null;
   readonly layoutMode: LayoutMode;
-  onSelect(entityId: string): void;
+  onLayoutModeChange?(mode: LayoutMode): void;
+  /** The graph canvas. */
+  readonly children?: ReactNode;
 };
 
-const HEALTH_TEXT: Readonly<Record<EntityHealth, string>> = { healthy: "Healthy", degraded: "Degraded", unhealthy: "Unhealthy", unknown: "Not evaluated" };
-
-/** A shape for each health state, so the state does not rest on color alone. */
-function HealthGlyph({ health }: { health: EntityHealth }) {
-  return (
-    <g className={`a2b-glyph a2b-glyph--${health}`} aria-hidden="true">
-      {health === "healthy" && (<><circle r="7" /><path d="M-3.5 0l2.5 2.5 4.5-5" /></>)}
-      {health === "degraded" && (<><path d="M0-7.5L8 6.5H-8z" /><path d="M0-2v4" /></>)}
-      {health === "unhealthy" && (<><path d="M0-8L8 0 0 8-8 0z" /><path d="M-3-3l6 6M3-3l-6 6" /></>)}
-      {health === "unknown" && <circle r="7" strokeDasharray="3 2.5" />}
-    </g>
-  );
-}
-
-function EntityNode({ node, op, selected, onSelect }: { node: GraphNode; op: DiffOp | undefined; selected: boolean; onSelect(id: string): void }) {
-  const { entity } = node;
-  const name = entity.properties.displayName ?? entity.name;
-  const health = healthOf(entity);
-  const signals = signalCountOf(entity);
-  const impact = entity.properties.impact;
-  const kind = kindLabelOf(node.depth);
-  const label = `${name}. ${kind}. ${HEALTH_TEXT[health]}. ${signals} ${signals === 1 ? "signal" : "signals"}.${impact ? ` ${impact} impact.` : ""}${op ? ` ${OP_LABEL[op]} in this draft.` : ""}`;
-  const select = () => onSelect(entity.name);
-  const clipId = `a2b-name-${useId().replace(/[^\w-]/g, "")}`;
-  return (
-    <g
-      className={`a2b-node${selected ? " is-selected" : ""}${op ? ` is-${op}` : ""}`}
-      transform={`translate(${node.x} ${node.y})`}
-      role="button"
-      tabIndex={0}
-      aria-pressed={selected}
-      aria-label={label}
-      onClick={select}
-      onKeyDown={onActivate(select)}
-    >
-      <title>{label}</title>
-      <clipPath id={clipId}><rect x={NAME_INSET} y="36" width={node.width - 2 * NAME_INSET} height="20" /></clipPath>
-      <rect className="a2b-node-box" width={node.width} height={node.height} rx="9" />
-      <g transform="translate(20 22)"><HealthGlyph health={health} /></g>
-      <text className="a2b-node-kind" x="36" y="26">{kind.toUpperCase()}</text>
-      {op && (
-        <g transform={`translate(${node.width - 12} 22)`} className={`a2b-diff-badge a2b-diff-badge--${op}`}>
-          <rect x={op === "change" ? -46 : -34} y="-10" width={op === "change" ? 46 : 34} height="19" rx="9.5" />
-          <text x={op === "change" ? -23 : -17} y="4" textAnchor="middle">{OP_GLYPH[op]} {op === "change" ? "edit" : op === "add" ? "new" : "del"}</text>
-        </g>
-      )}
-      <text className="a2b-node-name" x={NAME_INSET} y="50" clipPath={`url(#${clipId})`}>{truncate(name, NAME_BUDGET)}</text>
-      <text className="a2b-node-meta" x="14" y="68">{signals} {signals === 1 ? "signal" : "signals"}</text>
-      {impact && (
-        <g transform={`translate(${node.width - 12} 62)`} className={`a2b-impact a2b-impact--${impact}`}>
-          <rect x="-66" y="-10" width="66" height="18" rx="9" />
-          <text x="-33" y="3" textAnchor="middle">{impact}</text>
-        </g>
-      )}
-    </g>
-  );
-}
-
-/** The interactive SVG graph: entity cards joined by curved parent to child edges. */
-export function HealthModelGraph({ model, diff, selectedEntityId, layoutMode, onSelect }: HealthModelGraphProps) {
-  const layout = useMemo(() => layoutModel(model, layoutMode), [model, layoutMode]);
-  const ops = useMemo(() => diffOpsByEntity(diff), [diff]);
-  return (
-    <div className="a2b-graph-scroll">
-      <svg className="a2b-graph" viewBox={`0 0 ${layout.width} ${layout.height}`} width={layout.width} height={layout.height} role="group" aria-label="Health model graph">
-        <g aria-hidden="true">
-          {layout.edges.map(edge => (
-            <path
-              key={edge.id}
-              d={edge.d}
-              className={`a2b-edge${selectedEntityId !== null && (edge.from === selectedEntityId || edge.to === selectedEntityId) ? " is-active" : ""}`}
-            />
-          ))}
-        </g>
-        {layout.nodes.map(node => (
-          <EntityNode key={node.id} node={node} op={ops.get(node.id)} selected={node.id === selectedEntityId} onSelect={onSelect} />
-        ))}
-      </svg>
-    </div>
-  );
-}
-
-export type HealthModelPreviewViewProps = HealthModelGraphProps & { onLayoutModeChange?(mode: LayoutMode): void };
-
-export function HealthModelPreviewView({ onLayoutModeChange, ...graph }: HealthModelPreviewViewProps) {
-  const { model, diff, layoutMode } = graph;
+export function HealthModelPreviewView({ model, diff, layoutMode, onLayoutModeChange, children }: HealthModelPreviewViewProps) {
   const counts = countDiff(diff);
   const empty = model.entities.length <= 1;
   return (
@@ -243,7 +134,7 @@ export function HealthModelPreviewView({ onLayoutModeChange, ...graph }: HealthM
           ))}
         </div>
       </header>
-      {model.entities.length > 0 && <HealthModelGraph {...graph} />}
+      {model.entities.length > 0 && children}
       {empty && (
         <p className="a2b-empty" role="note">
           No entities beyond the root yet. Answer the questions or ask in the chat, and flows, components and signals appear here as the agent builds them.
@@ -379,32 +270,49 @@ const HealthReadinessBar: NodeRenderer<"HealthReadinessBar"> = ({ component, sco
   return readiness.data ? <HealthReadinessBarView readiness={readiness.data} /> : <Unbound path={readiness.path} what="readiness" />;
 };
 
+// The canvas loads when a surface first holds one, so the workspace does not carry React Flow until then.
+const LazyGraphCanvas = lazy(async () => ({ default: (await import("./healthGraph/HealthGraphCanvas")).HealthGraphCanvas }));
+
+const GRAPH_LOADING = <div className="a2b-unbound" role="status">Loading the graph…</div>;
+
+// A preview that declares no selectAction still selects an entity on the page. It sends nothing to the agent.
+const LOCAL_SELECT = { event: { name: "select_entity" } };
+
 const HealthModelPreview: NodeRenderer<"HealthModelPreview"> = ({ component, scope }) => {
   const runtime = useRuntime();
+  const { surface } = runtime;
   const model = useBound(component.model, previewModelSchema, scope);
   const diff = useBound(component.diff, healthDiffSchema, scope);
   const [layoutMode, setLayoutMode] = useState<LayoutMode>(component.layoutMode ?? "vertical");
-  if (!model.data) return <Unbound path={model.path} what="health model" />;
   const agentSelected = component.selectedEntityId === undefined ? "" : toText(runtime.resolve(component.selectedEntityId, scope));
+  const selectedEntityId = runtime.selectedEntityId ?? (agentSelected || undefined);
+  // The canvas reads the layout and the selection from the component, so it gets a copy that holds what the page shows.
+  const graph = useMemo(() => ({
+    components: [...surface.components.values()].map(candidate => candidate.id === component.id
+      ? { ...candidate, layoutMode, selectedEntityId, selectAction: component.selectAction ?? LOCAL_SELECT }
+      : candidate),
+    dataModel: surface.dataModel,
+  }), [surface, component.id, component.selectAction, layoutMode, selectedEntityId]);
+  if (!model.data) return <Unbound path={model.path} what="health model" />;
   return (
-    <HealthModelPreviewView
-      model={model.data}
-      diff={diff.data}
-      selectedEntityId={runtime.selectedEntityId ?? (agentSelected || null)}
-      layoutMode={layoutMode}
-      onLayoutModeChange={setLayoutMode}
-      onSelect={id => {
-        runtime.selectEntity(id);
-        runtime.run(planSelectAction({
-          action: component.selectAction,
-          id,
-          surface: runtime.surface,
-          sourceComponentId: component.id,
-          scopePrefix: scope,
-          busy: runtime.busy,
-        }));
-      }}
-    />
+    <HealthModelPreviewView model={model.data} diff={diff.data} layoutMode={layoutMode} onLayoutModeChange={setLayoutMode}>
+      <Suspense fallback={GRAPH_LOADING}>
+        <LazyGraphCanvas
+          surface={graph}
+          rootId={component.id}
+          theme="dark"
+          onAction={action => {
+            const entityId = action.context.entityId ?? action.context.id;
+            if (entityId === undefined || entityId === null) return;
+            runtime.selectEntity(String(entityId));
+            if (component.selectAction) {
+              // The agent reads the entity as context.id, as it does for a milestone.
+              runtime.run(planGraphAction({ action: { ...action, context: { ...action.context, id: entityId } }, surface, busy: runtime.busy }));
+            }
+          }}
+        />
+      </Suspense>
+    </HealthModelPreviewView>
   );
 };
 
@@ -416,18 +324,16 @@ const HealthDiffLedger: NodeRenderer<"HealthDiffLedger"> = ({ component, scope }
   return <HealthDiffLedgerView diff={diff.data} model={model.data} selectedEntityId={runtime.selectedEntityId} onSelectEntity={runtime.selectEntity} />;
 };
 
-// The canvas loads when a surface first holds one, so the workspace does not carry React Flow until then.
-const LazyGraphCanvas = lazy(async () => ({ default: (await import("./healthGraph/HealthGraphCanvas")).HealthGraphCanvas }));
-
 const HealthGraphCanvas: NodeRenderer<"HealthGraphCanvas"> = ({ component }) => {
   const runtime = useRuntime();
   const { surface } = runtime;
   const graph = useMemo(() => ({ components: [...surface.components.values()], dataModel: surface.dataModel }), [surface]);
   return (
-    <Suspense fallback={<div className="a2b-unbound" role="status">Loading the graph…</div>}>
+    <Suspense fallback={GRAPH_LOADING}>
       <LazyGraphCanvas
         surface={graph}
         rootId={component.id}
+        theme="dark"
         onAction={action => runtime.run(planGraphAction({ action, surface, busy: runtime.busy }))}
       />
     </Suspense>

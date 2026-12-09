@@ -102,7 +102,7 @@ test("the builder tab runs a session: start, analyze, answer, select, chat, relo
   await expect(strip.getByRole("button", { name: /Model/ })).toHaveAttribute("aria-current", "step");
   await expect(builder.getByRole("progressbar", { name: "Readiness score" })).toHaveAttribute("aria-valuenow", "42");
   const graph = builder.getByRole("group", { name: "Health model graph" });
-  await expect(graph.getByRole("button")).toHaveCount(4);
+  await expect(graph.locator("[data-entity]")).toHaveCount(4);
 
   // A failing check disables the button. A filled field enables it, and the press sends the resolved context.
   const save = builder.getByRole("button", { name: "Save answer" });

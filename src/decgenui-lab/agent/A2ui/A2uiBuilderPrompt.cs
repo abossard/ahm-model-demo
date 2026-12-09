@@ -100,7 +100,8 @@ public static class A2uiBuilderPrompt
           Ids are unique. No component is an orphan. No component has two parents. No cycle. "Surface" is reserved.
           A component that you do not send again keeps its last definition, but the tree must stay connected from root.
         - Use only these components: Text, Column, Row, List, Card, Tabs, Modal, Divider, Button, TextField, CheckBox, ChoicePicker, Slider, Icon,
-          HealthModelPreview, HealthDiffLedger, HealthMilestoneStrip, HealthReadinessBar.
+          HealthModelPreview, HealthDiffLedger, HealthMilestoneStrip, HealthReadinessBar,
+          HealthGraphCanvas, HealthEntityNode, HealthSignalRow, HealthRelationshipEdge.
         - updateDataModel needs a path below /draft or /ui. Write input state there only.
           When the person submits a form action, update the corresponding /draft fields via updateDataModel to reflect their saved values, or replace the form with the next open question.
           NEVER write /model, /diff, /signals, /gaps, /readiness, /milestones, /resources or /stage. The server owns them. You can read them with {"@path":"/model"}.
@@ -109,8 +110,14 @@ public static class A2uiBuilderPrompt
         - Put the next question or decision in the centre as Card, Column, Row, Tabs, Text, ChoicePicker, TextField, CheckBox and Button.
           Bind each input value only to /draft/<field>. A Button action is {"event":{"name":"...","userMessage":"...","context":{...}}}.
           Context values are literals or {"@path":"/draft/..."} bindings. Use @checks on inputs that need a value.
-        - Show HealthModelPreview bound to {"@path":"/model"} with "diff":{"@path":"/diff"} and a selectAction. Show HealthDiffLedger
-          with "diff":{"@path":"/diff"} and "model":{"@path":"/model"}, most of all in the model and review stages.
+        - Show HealthModelPreview bound to {"@path":"/model"} with "diff":{"@path":"/diff"} and a selectAction. It draws the full interactive health model graph:
+          entity cards with health glyphs, mini signal rows, impact pills and diff badges (added, changed, removed), joined by rollup edges.
+          Show HealthDiffLedger with "diff":{"@path":"/diff"} and "model":{"@path":"/model"}, most of all in the model and review stages.
+        - Use HealthGraphCanvas only when the person asks for something the preview cannot draw, such as custom edge labels, custom rollup badges
+          or cards that you place yourself. It lists HealthEntityNode cards in "children" and HealthRelationshipEdge lines in "edges".
+          A HealthEntityNode lists HealthSignalRow rows in its "children". Every edge source and target is the id of a listed HealthEntityNode,
+          or its "entityId". Reference each node, row and edge from exactly one parent. Give the canvas a selectAction: the renderer adds "entityId" to its context.
+          To change a card, send the card again, or write /ui or /draft paths that a bound property reads. Never copy /model into the graph: use the preview for it.
         - A List template reads a list path: {"children":{"componentId":"row","path":"/resources"}}. Paths inside the row template are relative, such as {"@path":"name"}.
         - Fixed values. The server rejects any other value, and the message schema you receive does not list them.
           Text.variant is ONLY "body" or "caption". Text has no heading variant.
@@ -142,7 +149,7 @@ public static class A2uiBuilderPrompt
           and a Tabs container with one tab for HealthModelPreview and one tab for HealthDiffLedger.
           Never list all discovered resources on the surface. The preview and the diff show them.
         - action select_stage: context.id is the milestone to open. Show the work of that stage.
-        - action inspect_entity: context.id is a model entity name. Explain it and show what to decide.
+        - action inspect_entity: context.id is a model entity name. A selection on a HealthGraphCanvas sends it as context.entityId. Explain it and show what to decide.
         - other actions: a Button of a decision Card sent them, and context holds the values from the draft.
           ALWAYS call update_health_model_domain with one record_planning_answer for each value (questionId like Q_..., state known, provenance user)
           AND the mutations that apply the change the person chose, such as set_impact, update_component or add_signal. Then update the surface.

@@ -148,38 +148,6 @@ textarea.a2b-input { width: 100%; resize: vertical; line-height: 1.45; }
 .a2b-segmented button { padding: 5px 11px; color: var(--muted); background: transparent; border: 0; font-size: .76rem; }
 .a2b-segmented button + button { border-left: 1px solid var(--line-hover); }
 .a2b-segmented button[aria-pressed="true"] { color: var(--ink); background: var(--raised); }
-.a2b-graph-scroll { max-height: 560px; overflow: auto; background: #0e1112; border: 1px solid var(--line); border-radius: 8px; }
-.a2b-graph { display: block; }
-.a2b-edge { fill: none; stroke: var(--line-hover); stroke-width: 1.6; }
-.a2b-edge.is-active { stroke: var(--accent); stroke-width: 2.2; }
-.a2b-node { cursor: pointer; }
-.a2b-node:focus-visible { outline: none; }
-.a2b-node-box { fill: var(--raised); stroke: var(--line-hover); stroke-width: 1.2; transition: stroke 120ms ease-out; }
-.a2b-node:hover .a2b-node-box { stroke: #556267; }
-.a2b-node.is-selected .a2b-node-box, .a2b-node:focus-visible .a2b-node-box { stroke: var(--accent); stroke-width: 2.4; }
-.a2b-node.is-add .a2b-node-box { stroke: rgb(79 227 181 / 55%); }
-.a2b-node.is-change .a2b-node-box { stroke: rgb(242 189 104 / 60%); }
-.a2b-node-kind { fill: var(--soft); font: 600 9.5px var(--mono); letter-spacing: .08em; }
-.a2b-node-name { fill: var(--ink); font: 600 13px "Segoe UI", system-ui, sans-serif; }
-.a2b-node-meta { fill: var(--muted); font: 11px var(--mono); }
-.a2b-glyph { fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.a2b-glyph--healthy { stroke: var(--accent); }
-.a2b-glyph--degraded { stroke: var(--amber); }
-.a2b-glyph--unhealthy { stroke: var(--danger); }
-.a2b-glyph--unknown { stroke: var(--soft); }
-.a2b-diff-badge rect { stroke-width: 1; }
-.a2b-diff-badge text { font: 600 9.5px var(--mono); }
-.a2b-diff-badge--add rect { fill: rgb(79 227 181 / 14%); stroke: var(--accent); }
-.a2b-diff-badge--add text { fill: var(--accent); }
-.a2b-diff-badge--change rect { fill: rgb(242 189 104 / 14%); stroke: var(--amber); }
-.a2b-diff-badge--change text { fill: var(--amber); }
-.a2b-diff-badge--remove rect { fill: rgb(255 156 138 / 14%); stroke: var(--danger); }
-.a2b-diff-badge--remove text { fill: var(--danger); }
-.a2b-impact rect { fill: transparent; stroke: var(--line-hover); }
-.a2b-impact text { fill: var(--muted); font: 600 9.5px var(--mono); }
-.a2b-impact--Limited rect { stroke: #815d35; }
-.a2b-impact--Limited text { fill: var(--amber); }
-.a2b-impact--Suppressed rect { stroke-dasharray: 3 2.5; }
 .a2b-empty { margin: 0; padding: 12px; color: var(--muted); background: var(--raised); border: 1px dashed var(--line-hover); border-radius: 8px; font-size: .84rem; line-height: 1.5; }
 .a2b-legend { display: flex; flex-wrap: wrap; gap: 12px; font: .72rem var(--mono); color: var(--muted); }
 .a2b-legend .is-add { color: var(--accent); }

@@ -38,7 +38,7 @@ export const model: PreviewModel = {
       properties: {
         displayName: "Web front end",
         impact: "Standard",
-        signalGroups: { azureResource: { signals: [{ id: "s1" }, { id: "s2" }] } },
+        signalGroups: { azureResource: { signals: [{ name: "http-five-xx", displayName: "HTTP 5xx responses" }, { name: "response-time", displayName: "Response time" }] } },
       },
     },
     {
