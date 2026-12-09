@@ -12,6 +12,7 @@ src/decgenui-lab/
   core/                    Shared UiCatalog, PatchTree, StateTransaction, and TurnEngine
     A2ui/                  Pure A2UI model-builder modules: state reducer, CloudHealth compiler, protocol validator, surface reducer
   agent/                   .NET 11 Foundry hosted agent (Responses 2.0.0 + FoundryStateStore)
+    A2ui/                  A2UIBuilderAgent model loop: prompt, tool executor, Foundry builder session store
   backend/                 ASP.NET Core BFF API, signed owner cookie, static UI host
   backend.Tests/           HTTP contract, concurrency, rollback, and isolation tests
   frontend/                React workspace, pure patch engine, Vitest, Playwright E2E
@@ -35,6 +36,8 @@ src/decgenui-lab/scripts/run-local.sh foundry
 src/decgenui-lab/scripts/run-local.sh local-container
 ```
 
+The script exports `AZURE_SUBSCRIPTION_ID` and `AZURE_RESOURCE_GROUP` from the azd environment. The A2UI builder reads that one resource group, read-only, with your Azure CLI identity. Set `A2UI_AGENT_NAME` to run the builder on its own hosted agent in `foundry` mode.
+
 Open `http://localhost:5173`. Vite proxies `/api` and `/healthz` to `http://127.0.0.1:5081` on the same origin so the `HttpOnly` signed owner cookie stays active across requests.
 
 ## Deploy to Azure with azd up
@@ -52,13 +55,14 @@ azd -C src/decgenui-lab up
 - `id-<env>-decgenui`: user-assigned Managed Identity with `AcrPull` and `Foundry Agent Consumer`.
 - `ca-<env>-decgenui`: single-origin Container App serving the Vite bundle and the ASP.NET Core BFF on port `8080`.
 
-The `postdeploy` hook runs `deploy/deploy-agent.sh`, which builds `decgenui-agent` with `az acr build --platform linux/amd64`, attaches `decgenui-agent-egress`, verifies the policy attachment, and waits for `active` status.
+The `postdeploy` hook runs `deploy/deploy-agent.sh`, which builds `decgenui-agent` with `az acr build --platform linux/amd64`, attaches `decgenui-agent-egress`, verifies the policy attachment, and waits for `active` status. When `A2UI_AGENT_NAME` is set, the script deploys a second hosted agent with that name from the same image.
 
 ## Validate
 
 ```sh
 cd src/decgenui-lab
 dotnet test DecGenUiLab.sln
+python3 tools/verify_a2ui.py --verify-vendored   # offline: vendored schemas and the health builder catalog
 npm --prefix frontend run build
 npm --prefix frontend test
 npm --prefix frontend run e2e
@@ -75,3 +79,21 @@ npm --prefix frontend run e2e
 | `POST /api/sessions/{sessionId}/turns` | Accepts `{ turnId, kind: "prompt" \| "action", prompt?, actionId?, payload?, expectedRevision, conversationId? }`. Returns `409 Conflict` on stale revisions, `502 Bad Gateway` on failed validation with zero state writes, or `200 OK` `application/x-ndjson` RFC 6902 patches (`add`, `replace`, `remove`) with `X-Session-Revision` and `X-Session-Etag` headers. |
 | `GET /api/fixtures/reviewed-plan*` | Optional isolated fixture routes used only by the Experiments tab. |
 
+
+## A2UI model builder
+
+The builder routes live under `/api/a2ui-builder` and follow `shared/a2ui/health-builder-wire.schema.json`. They never touch the legacy `/api/sessions` routes. The hosted agent tells the two apart by `agentRoute`: no route runs the RFC 6902 `TurnEngine`, and `a2ui-builder` runs `A2UIBuilderAgent`.
+
+| Endpoint | Contract |
+| --- | --- |
+| `GET /api/a2ui-builder/catalog` | Returns the health builder catalog. |
+| `GET /api/a2ui-builder/workloads` | Returns the starter workloads, plus `defaultAzureScope` when `AZURE_SUBSCRIPTION_ID` and `AZURE_RESOURCE_GROUP` are set. |
+| `GET /api/a2ui-builder/azure/default-scope` | Returns the default Azure scope, or `404`. |
+| `GET /api/a2ui-builder/azure/resources?subscriptionId=&resourceGroup=` | Lists a resource group read-only. Resources of type `Microsoft.CloudHealth/healthmodels` never appear. Discovery works only for the default scope, unless `A2uiBuilder:AllowAnyScope` is `true`. `subscriptionId` is a GUID with hyphens. `resourceGroup` has 1 to 90 characters and does not end with `.`. Any other value returns `400`. An Azure sign-in, network or reply failure returns `502`. |
+| `POST /api/a2ui-builder/sessions` | Takes `{ workloadId }` or `{ customScope }` and returns `201` with a valid revision-0 snapshot. |
+| `GET /api/a2ui-builder/sessions/{sessionId}` | Returns the snapshot, or `404` for an absent or foreign session. |
+| `POST /api/a2ui-builder/sessions/{sessionId}/turns` | Takes `{ turnId, expectedRevision, message }`, where `message` is a renderer-to-agent `action` or `error`. Returns `200` with the A2UI messages and the snapshot, `409` on a stale revision, or `502` after the repairs fail. A failed turn writes nothing. Only the latest committed `turnId` replays, and a replay does not call the model. An earlier `turnId` returns `409` with the current revision and ETag. |
+| `POST /api/a2ui-builder/sessions/{sessionId}/turns/stream` | The same turn as SSE: `progress`, `a2ui_message`, `assistant_reply`, then `committed`. A failure is a `failed` or `conflict` event. |
+| `GET /api/a2ui-builder/sessions/{sessionId}/transcript[?direction=]` | NDJSON. Without `direction`, each line is `{ direction, turnId, revision, message }`. With `agent_to_renderer` or `renderer_to_agent`, each line is the raw A2UI message. A session keeps at most 2000 entries: the opening `createSurface` and the newest ones. |
+
+`tools/verify_a2ui.py --builder-transcript <file|url> --builder-model <file|url>` checks both transcript directions against the pinned upstream A2UI v1.0 schemas and the health builder catalog, and the compiled model against `model-resources.schema.json`. The transcript check also rejects a second `createSurface`, a data model root other than `/draft` and `/ui`, any message after `deleteSurface`, and `callRendererFunction`. Add `--offline` to use the vendored copies.

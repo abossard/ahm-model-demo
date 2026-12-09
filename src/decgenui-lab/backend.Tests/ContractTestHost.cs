@@ -1,8 +1,11 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using DecGenUiLab.Core;
+using DecGenUiLab.Core.A2ui;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Xunit;
@@ -162,5 +165,189 @@ internal static class ContractJson
             JsonValueKind.True or JsonValueKind.False => left.GetBoolean() == right.GetBoolean(),
             _ => true
         };
+    }
+}
+
+// ---- A2UI builder host ----
+
+internal delegate Task<A2uiBuilderTurnProposal> BuilderScript(
+    A2uiBuilderTurnContext context,
+    A2uiBuilderTransaction transaction,
+    CancellationToken cancellationToken,
+    Func<TurnProgressEvent, ValueTask>? onProgress);
+
+/// <summary>A model stand-in. The script plays the tool calls a model would make, so the real transaction and engine do the work.</summary>
+internal sealed class ScriptedBuilderGenerator(BuilderScript script) : IA2uiBuilderTurnGenerator
+{
+    private int calls;
+
+    public BuilderScript Script { get; set; } = script;
+    public int Calls => Volatile.Read(ref calls);
+
+    public Task<A2uiBuilderTurnProposal> GenerateTurnAsync(
+        A2uiBuilderTurnContext context,
+        A2uiBuilderTransaction transaction,
+        CancellationToken cancellationToken,
+        Func<TurnProgressEvent, ValueTask>? onProgress = null)
+    {
+        Interlocked.Increment(ref calls);
+        return Script(context, transaction, cancellationToken, onProgress);
+    }
+}
+
+internal sealed class FakeAzureDiscovery : IAzureResourceDiscoveryService
+{
+    private readonly List<(string Subscription, string Group)> calls = [];
+
+    public AzureDefaultScope? DefaultScope { get; init; }
+    public Func<string, string, IReadOnlyList<AzureResourceRecord>> Resources { get; set; } = (_, _) => [];
+    public Exception? Failure { get; set; }
+
+    public IReadOnlyList<(string Subscription, string Group)> Calls
+    {
+        get
+        {
+            lock (calls)
+                return [.. calls];
+        }
+    }
+
+    public Task<IReadOnlyList<AzureResourceRecord>> DiscoverAsync(string subscriptionId, string resourceGroup, CancellationToken cancellationToken)
+    {
+        lock (calls)
+            calls.Add((subscriptionId, resourceGroup));
+        return Failure is null ? Task.FromResult(Resources(subscriptionId, resourceGroup)) : Task.FromException<IReadOnlyList<AzureResourceRecord>>(Failure);
+    }
+}
+
+internal sealed record TransportCall(string Op, string? Route, string? ConversationId, bool AttachConversation, AgentRequestEnvelope? Envelope = null);
+
+/// <summary>The hosted agent in the same process: the BFF talks to the real A2uiBuilderAgent through the transport seam.</summary>
+internal sealed class InProcessBuilderTransport(A2uiBuilderAgent agent) : IAgentTransport
+{
+    private readonly List<TransportCall> calls = [];
+
+    public string Mode => "InProcess";
+
+    public IReadOnlyList<TransportCall> Calls
+    {
+        get
+        {
+            lock (calls)
+                return [.. calls];
+        }
+    }
+
+    public Task<string?> CreateConversationAsync(CancellationToken cancellationToken) => Task.FromResult<string?>("conv_builder_01");
+
+    public async Task<AgentTurnResponse> SendAsync(AgentRequestEnvelope envelope, string? conversationId, bool attachConversation, CancellationToken cancellationToken)
+    {
+        Record(envelope, conversationId, attachConversation);
+        return (await agent.ExecuteAsync(envelope, cancellationToken)).ToTransport();
+    }
+
+    public async Task<AgentTurnResponse> SendStreamingAsync(
+        AgentRequestEnvelope envelope,
+        string? conversationId,
+        bool attachConversation,
+        Func<TurnProgressEvent, ValueTask> onProgress,
+        CancellationToken cancellationToken)
+    {
+        Record(envelope, conversationId, attachConversation);
+        return (await agent.ExecuteAsync(envelope, cancellationToken, onProgress)).ToTransport();
+    }
+
+    private void Record(AgentRequestEnvelope envelope, string? conversationId, bool attachConversation)
+    {
+        lock (calls)
+            calls.Add(new TransportCall(envelope.Op, envelope.AgentRoute, conversationId, attachConversation, envelope));
+    }
+}
+
+/// <summary>The legacy engine behind the legacy transport seam. It records every envelope it gets.</summary>
+internal sealed class RecordingLegacyTransport : IAgentTransport
+{
+    private sealed class NoGenerator : IModelTurnGenerator
+    {
+        public Task<ModelTurnProposal> GenerateTurnAsync(
+            ModelTurnContext context,
+            StateTransaction transaction,
+            CancellationToken cancellationToken,
+            Func<TurnProgressEvent, ValueTask>? onProgress = null) =>
+            throw new InvalidOperationException("The route test makes no legacy turn.");
+    }
+
+    private readonly TurnEngine engine = new(
+        UiCatalog.Load(Path.Combine(AppContext.BaseDirectory, "component-catalog.json")),
+        new InMemorySessionStateStore(),
+        new NoGenerator());
+    private readonly List<TransportCall> calls = [];
+
+    public string Mode => "InProcess";
+
+    public IReadOnlyList<TransportCall> Calls
+    {
+        get
+        {
+            lock (calls)
+                return [.. calls];
+        }
+    }
+
+    public Task<string?> CreateConversationAsync(CancellationToken cancellationToken) => Task.FromResult<string?>(null);
+
+    public Task<AgentTurnResponse> SendAsync(AgentRequestEnvelope envelope, string? conversationId, bool attachConversation, CancellationToken cancellationToken)
+    {
+        lock (calls)
+            calls.Add(new TransportCall(envelope.Op, envelope.AgentRoute, conversationId, attachConversation));
+        return engine.ExecuteAsync(envelope, cancellationToken);
+    }
+}
+
+/// <summary>The BFF with an in-memory builder agent. Every client of the host gets its own cookie jar, so its own owner.</summary>
+internal sealed class A2uiBuilderTestHost : WebApplicationFactory<Program>
+{
+    public A2uiBuilderTestHost(ScriptedBuilderGenerator? generator = null, FakeAzureDiscovery? discovery = null)
+    {
+        Generator = generator ?? new ScriptedBuilderGenerator((_, _, _, _) => throw new InvalidOperationException("No script is set."));
+        Discovery = discovery ?? new FakeAzureDiscovery();
+        Store = new InMemoryA2uiBuilderSessionStore();
+        Agent = new A2uiBuilderAgent(
+            Store,
+            Generator,
+            StarterWorkloadCatalog.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "a2ui", "starter-workloads.json"))));
+        Builder = new InProcessBuilderTransport(Agent);
+        Legacy = new RecordingLegacyTransport();
+    }
+
+    public ScriptedBuilderGenerator Generator { get; }
+    public FakeAzureDiscovery Discovery { get; }
+    public InMemoryA2uiBuilderSessionStore Store { get; }
+    public A2uiBuilderAgent Agent { get; }
+    public InProcessBuilderTransport Builder { get; }
+    public RecordingLegacyTransport Legacy { get; }
+
+    public HttpClient CreateCookieClient()
+    {
+        var client = CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, HandleCookies = true });
+        client.Timeout = Timeout.InfiniteTimeSpan;
+        return client;
+    }
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["DECGENUI_OWNER_KEY"] = "test-stable-hmac-signing-key",
+            ["RateLimiting:TurnsPerMinute"] = "1000"
+        }));
+        builder.ConfigureServices(services =>
+        {
+            services.RemoveAll<IAgentTransport>();
+            services.AddSingleton<IAgentTransport>(Legacy);
+            services.AddKeyedSingleton<IAgentTransport>(DecGenUiLab.A2uiBuilderTransport.ServiceKey, Builder);
+            services.RemoveAll<IAzureResourceDiscoveryService>();
+            services.AddSingleton<IAzureResourceDiscoveryService>(Discovery);
+        });
     }
 }

@@ -285,6 +285,16 @@ public sealed record HealthBuilderState(
 
 public sealed record A2uiTranscriptEntry(string Direction, string TurnId, int Revision, JsonObject Message);
 
+/// <summary>The committed outcome of one turn. A replay of the same turn returns it without a model call.</summary>
+public sealed record A2uiBuilderTurnReceipt(
+    string TurnId,
+    int BaseRevision,
+    int CommittedRevision,
+    string InputFingerprint,
+    string Summary,
+    string AssistantReply,
+    int RepairAttempts);
+
 public sealed record A2uiBuilderSessionDocument(
     string SessionId,
     string OwnerId,
@@ -293,7 +303,13 @@ public sealed record A2uiBuilderSessionDocument(
     string? ConversationId,
     HealthBuilderState State,
     IReadOnlyList<A2uiTranscriptEntry> Transcript,
-    DateTimeOffset UpdatedAtUtc);
+    DateTimeOffset UpdatedAtUtc,
+    string CatalogVersion = A2uiBuilderSessions.CatalogVersion,
+    IReadOnlyList<A2uiBuilderTurnReceipt>? TurnReceipts = null)
+{
+    [JsonIgnore]
+    public IReadOnlyList<A2uiBuilderTurnReceipt> Receipts => TurnReceipts ?? [];
+}
 
 public sealed record StarterWorkload(
     string Id,

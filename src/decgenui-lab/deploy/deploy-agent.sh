@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
 # Builds the decgenui-lab .NET hosted agent image in ACR, creates or updates the Foundry hosted agent version,
 # enforces the egress RAI policy, and waits until the version is active. Does not touch health-model-agent or web.
+# One image serves both routes. DECGENUI_AGENT_NAME (default decgenui-agent) is always deployed.
+# When A2UI_AGENT_NAME is set, a second hosted agent with that name runs the same image for the A2UI builder.
 set -euo pipefail
 
 LAB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 AGENT_NAME="${DECGENUI_AGENT_NAME:-decgenui-agent}"
+LEGACY_AGENT_NAME="$AGENT_NAME"
+A2UI_AGENT_NAME="${A2UI_AGENT_NAME:-}"
 EGRESS_POLICY_ID="${DECGENUI_AGENT_EGRESS_POLICY_ID:-}"
 MODEL_NAME="${FOUNDRY_MODEL_DEPLOYMENT_NAME:-gpt-54-mini}"
 ACTIVATION_TIMEOUT_SECONDS="${ACTIVATION_TIMEOUT_SECONDS:-600}"
@@ -56,7 +60,7 @@ image_tag() {
   (
     cd "$LAB_DIR"
     cat global.json shared/component-catalog.json agent/Dockerfile
-    find core agent -type f \
+    find core agent shared/a2ui -type f \
       -not -path '*/bin/*' -not -path '*/obj/*' \
       | LC_ALL=C sort | xargs cat
   ) | sha256 | cut -c1-12
@@ -143,8 +147,7 @@ create_version() {
 }
 
 PROJECT_URL="${FOUNDRY_PROJECT_ENDPOINT%/}"
-AGENT_URL="$PROJECT_URL/agents/$AGENT_NAME?api-version=$API_VERSION"
-IMAGE_REPO="$(printf '%s' "$AGENT_NAME" | tr '[:upper:]' '[:lower:]')"
+IMAGE_REPO="$(printf '%s' "$LEGACY_AGENT_NAME" | tr '[:upper:]' '[:lower:]')"
 
 POLICY_JSON="$(az resource show --ids "$EGRESS_POLICY_ID" --api-version 2026-05-15-preview -o json)" \
   || { echo "Egress policy $EGRESS_POLICY_ID does not exist; aborting to avoid open egress." >&2; exit 1; }
@@ -169,22 +172,35 @@ DEFINITION="$(definition_for "$IMAGE")"
 printf 'header = "Authorization: Bearer %s"\nheader = "Content-Type: application/json"\n' \
   "$(az account get-access-token --resource https://ai.azure.com --query accessToken -o tsv)" > "$CURL_CONFIG"
 
-status="$(request GET "$AGENT_URL")"
-case "$status" in
-  200)
-    case "$(matching_status "$DEFINITION")" in
-      active) echo "Latest version already runs $IMAGE with verified egress policy" ;;
-      creating) wait_until_active "$(jq -r '.versions.latest.version' "$BODY_FILE")" ;;
-      *) create_version "$PROJECT_URL/agents/$AGENT_NAME/versions?api-version=$API_VERSION" \
-        "$(jq -n --argjson definition "$DEFINITION" '{definition: $definition}')" ;;
-    esac
-    ;;
-  404)
-    create_version "$PROJECT_URL/agents?api-version=$API_VERSION" \
-      "$(jq -n --arg name "$AGENT_NAME" --argjson definition "$DEFINITION" '{name: $name, definition: $definition}')"
-    ;;
-  *) fail_with_body "Reading agent $AGENT_NAME returned $status" ;;
-esac
+deploy_agent() {
+  AGENT_NAME="$1"
+  AGENT_URL="$PROJECT_URL/agents/$AGENT_NAME?api-version=$API_VERSION"
+  local status
+  status="$(request GET "$AGENT_URL")"
+  case "$status" in
+    200)
+      case "$(matching_status "$DEFINITION")" in
+        active) echo "Latest version already runs $IMAGE with verified egress policy" ;;
+        creating) wait_until_active "$(jq -r '.versions.latest.version' "$BODY_FILE")" ;;
+        *) create_version "$PROJECT_URL/agents/$AGENT_NAME/versions?api-version=$API_VERSION" \
+          "$(jq -n --argjson definition "$DEFINITION" '{definition: $definition}')" ;;
+      esac
+      ;;
+    404)
+      create_version "$PROJECT_URL/agents?api-version=$API_VERSION" \
+        "$(jq -n --arg name "$AGENT_NAME" --argjson definition "$DEFINITION" '{name: $name, definition: $definition}')"
+      ;;
+    *) fail_with_body "Reading agent $AGENT_NAME returned $status" ;;
+  esac
 
-echo "Hosted agent $AGENT_NAME is active on $IMAGE"
-echo "Responses endpoint: $PROJECT_URL/agents/$AGENT_NAME/endpoint/protocols/openai/responses?api-version=$API_VERSION"
+  echo "Hosted agent $AGENT_NAME is active on $IMAGE"
+  echo "Responses endpoint: $PROJECT_URL/agents/$AGENT_NAME/endpoint/protocols/openai/responses?api-version=$API_VERSION"
+}
+
+AGENT_NAMES=("$LEGACY_AGENT_NAME")
+if [ -n "$A2UI_AGENT_NAME" ] && [ "$A2UI_AGENT_NAME" != "$LEGACY_AGENT_NAME" ]; then
+  AGENT_NAMES+=("$A2UI_AGENT_NAME")
+fi
+for agent in "${AGENT_NAMES[@]}"; do
+  deploy_agent "$agent"
+done

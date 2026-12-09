@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using DecGenUiLab.Core.A2ui;
 
 namespace DecGenUiLab.Core;
 
@@ -93,7 +94,8 @@ public sealed record AgentTurnResponse(
     IReadOnlyList<string>? Patches = null,
     IReadOnlyList<SessionTurnRecord>? History = null,
     TurnUsage? Usage = null,
-    string? Error = null);
+    string? Error = null,
+    A2uiBuilderResponse? Builder = null);
 
 public interface ISessionStateStore
 {

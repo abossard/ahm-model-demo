@@ -43,6 +43,7 @@ public sealed class A2uiSchemaRegistry
         var modelResources = Register(directory, "model-resources.schema.json", ModelResourcesBase, baseUri: ModelResourcesBase);
         Register(directory, "health-builder-state.schema.json", LabBase + "health-builder-state.schema.json");
         Register(directory, "health-builder-agent-tools.schema.json", LabBase + "health-builder-agent-tools.schema.json");
+        Register(directory, "health-builder-wire.schema.json", LabBase + "health-builder-wire.schema.json");
 
         // The upstream schemas name their targets by relative reference only.
         Alias(UpstreamBase + "catalog.json", healthCatalog);
@@ -103,6 +104,10 @@ public sealed class A2uiSchemaRegistry
         var issues = Check(Target(LabBase + "health-builder-agent-tools.schema.json" + definition), mutation);
         return issues.Count == 0 ? issues : RefineSignalIssues(mutation, issues);
     }
+
+    /// <summary>A value against one definition of the builder wire contract, such as TurnRequest or BuilderSessionSnapshot.</summary>
+    public IReadOnlyList<SchemaIssue> ValidateWire(string defName, JsonElement value) =>
+        Check(Target(LabBase + "health-builder-wire.schema.json#/$defs/" + defName), value);
 
     public IReadOnlyList<SchemaIssue> ValidateState(JsonElement state) =>
         Check(Target(LabBase + "health-builder-state.schema.json"), state);

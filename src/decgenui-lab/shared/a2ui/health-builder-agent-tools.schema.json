@@ -810,6 +810,7 @@
           "enum": [
             "create_session",
             "get_session",
+            "get_transcript",
             "turn"
           ]
         },
@@ -824,6 +825,19 @@
         "turnId": {
           "type": "string",
           "pattern": "^[A-Za-z0-9_-]{4,64}$"
+        },
+        "builderPayload": {
+          "type": "object",
+          "description": "Server-side data for create_session with a custom scope: the resources the BFF discovered. The hosted agent has no Azure access of its own. Resources of type Microsoft.CloudHealth/healthmodels are dropped.",
+          "additionalProperties": false,
+          "properties": {
+            "availableResources": {
+              "type": "array",
+              "items": {
+                "$ref": "health-builder-state.schema.json#/$defs/AzureResource"
+              }
+            }
+          }
         },
         "kind": {
           "const": "action"

@@ -6,6 +6,7 @@ using Azure.Core;
 using Azure.Identity;
 using DecGenUiLab;
 using DecGenUiLab.Core;
+using DecGenUiLab.Core.A2ui;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.Extensions.AI;
@@ -92,6 +93,35 @@ builder.Services.AddSingleton<IAgentTransport>(sp =>
     return new FoundryResponsesTransport(http, credential, opts, logger);
 });
 
+// The builder route may run on its own hosted agent (A2UI_AGENT_NAME). Without one, the legacy agent hosts it: both run the same image.
+builder.Services.AddKeyedSingleton<IAgentTransport>(A2uiBuilderTransport.ServiceKey, (sp, _) =>
+{
+    var config = sp.GetRequiredService<IConfiguration>();
+    var opts = sp.GetRequiredService<AgentTransportOptions>();
+    var http = sp.GetRequiredService<IHttpClientFactory>().CreateClient("HostedAgent");
+    TokenCredential? credential = string.Equals(opts.Mode, "Foundry", StringComparison.OrdinalIgnoreCase)
+        ? CreateCredential(config)
+        : null;
+    var builderOptions = new AgentTransportOptions
+    {
+        Mode = opts.Mode,
+        LocalEndpoint = opts.LocalEndpoint,
+        ProjectEndpoint = opts.ProjectEndpoint,
+        AgentName = ResolveBuilderAgentName(config, opts.AgentName)
+    };
+    return new FoundryResponsesTransport(http, credential, builderOptions, sp.GetRequiredService<ILogger<FoundryResponsesTransport>>());
+});
+builder.Services.AddSingleton(sp => new A2uiBuilderTransport(
+    sp.GetRequiredKeyedService<IAgentTransport>(A2uiBuilderTransport.ServiceKey),
+    ResolveBuilderAgentName(sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<AgentTransportOptions>().AgentName)));
+
+builder.Services.AddHttpClient("AzureArm", client => client.Timeout = TimeSpan.FromSeconds(30));
+builder.Services.AddSingleton<IAzureResourceDiscoveryService>(sp =>
+{
+    var config = sp.GetRequiredService<IConfiguration>();
+    return new AzureResourceDiscoveryService(sp.GetRequiredService<IHttpClientFactory>().CreateClient("AzureArm"), CreateCredential(config), config);
+});
+
 builder.Services.AddSingleton<IChatClient>(sp => builder.Configuration["Generator:Provider"] switch
 {
     "Mock" => new FixtureChatClient(
@@ -106,6 +136,7 @@ builder.Services.AddSingleton<UiStream>();
 var app = builder.Build();
 _ = app.Services.GetRequiredService<IChatClient>();
 _ = app.Services.GetRequiredService<IAgentTransport>();
+_ = app.Services.GetRequiredService<A2uiBuilderTransport>();
 app.UseForwardedHeaders();
 app.UseExceptionHandler();
 app.UseCors();
@@ -119,11 +150,16 @@ if (hasStaticUi)
     app.UseStaticFiles();
 }
 
-app.MapGet("/healthz", (IAgentTransport transport, UiCatalog uiCatalog) => Results.Ok(new
+app.MapGet("/healthz", (IAgentTransport transport, UiCatalog uiCatalog, A2uiBuilderTransport builderTransport, IConfiguration configuration) => Results.Ok(new
 {
     status = "ok",
     agentMode = transport.Mode,
-    catalogVersion = uiCatalog.Version
+    catalogVersion = uiCatalog.Version,
+    a2uiBuilder = new
+    {
+        agentName = builderTransport.AgentName,
+        dedicated = !string.IsNullOrWhiteSpace(configuration["A2UI_AGENT_NAME"])
+    }
 }));
 
 app.MapGet("/api/catalog", (UiCatalog uiCatalog) =>
@@ -655,6 +691,8 @@ app.MapPost("/api/ui-action", (UiActionRequest action, LazyReviewedPlan fixture,
         : Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Fixture unavailable", detail: "The optional reviewed-plan fixture is not installed.");
 });
 
+app.MapA2uiBuilderEndpoints();
+
 if (hasStaticUi)
 {
     app.MapFallbackToFile("index.html");
@@ -695,6 +733,9 @@ static AgentTransportOptions ResolveAgentOptions(IConfiguration configuration)
         AgentName = agentName
     };
 }
+
+static string ResolveBuilderAgentName(IConfiguration configuration, string legacyAgentName) =>
+    configuration["A2UI_AGENT_NAME"] is { } name && !string.IsNullOrWhiteSpace(name) ? name.Trim() : legacyAgentName;
 
 static TokenCredential CreateCredential(IConfiguration configuration)
 {

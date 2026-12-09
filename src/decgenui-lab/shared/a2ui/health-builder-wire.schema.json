@@ -370,6 +370,91 @@
           "items": {
             "$ref": "health-builder-state.schema.json#/$defs/AzureResource"
           }
+        },
+        "defaultAzureScope": {
+          "$ref": "#/$defs/DefaultAzureScope",
+          "description": "Present only when the server sets AZURE_SUBSCRIPTION_ID and AZURE_RESOURCE_GROUP."
+        }
+      }
+    },
+    "DefaultAzureScope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "subscriptionId",
+        "resourceGroup"
+      ],
+      "properties": {
+        "subscriptionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "resourceGroup": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 90
+        }
+      }
+    },
+    "AzureResourceList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "subscriptionId",
+        "resourceGroup",
+        "resources"
+      ],
+      "properties": {
+        "subscriptionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "resourceGroup": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 90
+        },
+        "resources": {
+          "type": "array",
+          "items": {
+            "$ref": "health-builder-state.schema.json#/$defs/AzureResource"
+          }
+        }
+      }
+    },
+    "TurnUsage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "inputTokens",
+        "outputTokens",
+        "totalTokens",
+        "latencyMs"
+      ],
+      "properties": {
+        "inputTokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "outputTokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "totalTokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "latencyMs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cachedTokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "reasoningTokens": {
+          "type": "integer",
+          "minimum": 0
         }
       }
     },
@@ -715,6 +800,9 @@
         },
         "snapshot": {
           "$ref": "#/$defs/BuilderSessionSnapshot"
+        },
+        "usage": {
+          "$ref": "#/$defs/TurnUsage"
         }
       }
     },
@@ -751,6 +839,22 @@
                 },
                 "revision": {
                   "$ref": "#/$defs/Revision"
+                },
+                "tokensIn": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "tokensOut": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "tokensTotal": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "elapsedMs": {
+                  "type": "integer",
+                  "minimum": 0
                 }
               }
             }
@@ -917,6 +1021,84 @@
           "contentType": "application/json",
           "schema": {
             "$ref": "#/$defs/StarterWorkloadCatalog"
+          }
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/a2ui-builder/azure/default-scope",
+      "operationId": "getA2uiBuilderDefaultAzureScope",
+      "requestBody": false,
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "schema": {
+            "$ref": "#/$defs/DefaultAzureScope"
+          }
+        },
+        "404": {
+          "contentType": "application/problem+json",
+          "schema": {
+            "$ref": "#/$defs/ProblemDetails"
+          }
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/a2ui-builder/azure/resources",
+      "operationId": "getA2uiBuilderAzureResources",
+      "querySchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "subscriptionId",
+          "resourceGroup"
+        ],
+        "properties": {
+          "subscriptionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "resourceGroup": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 90
+          }
+        }
+      },
+      "requestBody": false,
+      "description": "A read-only Azure Resource Manager listing. Resources of type Microsoft.CloudHealth/healthmodels are never returned.",
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "schema": {
+            "$ref": "#/$defs/AzureResourceList"
+          }
+        },
+        "400": {
+          "contentType": "application/problem+json",
+          "schema": {
+            "$ref": "#/$defs/ProblemDetails"
+          }
+        },
+        "403": {
+          "contentType": "application/problem+json",
+          "schema": {
+            "$ref": "#/$defs/ProblemDetails"
+          }
+        },
+        "404": {
+          "contentType": "application/problem+json",
+          "schema": {
+            "$ref": "#/$defs/ProblemDetails"
+          }
+        },
+        "502": {
+          "contentType": "application/problem+json",
+          "schema": {
+            "$ref": "#/$defs/ProblemDetails"
           }
         }
       }

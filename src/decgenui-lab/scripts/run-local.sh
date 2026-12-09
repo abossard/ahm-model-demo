@@ -3,6 +3,9 @@
 # Usage:
 #   ./scripts/run-local.sh foundry          # BFF + Vite calling deployed Foundry hosted agent
 #   ./scripts/run-local.sh local-container  # Local .NET agent (127.0.0.1:8088) + BFF (:5081) + Vite (:5173)
+# The A2UI builder reads the live resource group named by AZURE_SUBSCRIPTION_ID and AZURE_RESOURCE_GROUP.
+# Both come from the shell or the azd environment. Without them the builder offers only its starter workloads.
+# A2UI_AGENT_NAME selects a dedicated hosted agent for the builder in foundry mode. Without it the legacy agent hosts the builder.
 set -euo pipefail
 
 LAB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -19,6 +22,13 @@ fi
 if [ -z "${FOUNDRY_MODEL_DEPLOYMENT_NAME:-}" ]; then
   FOUNDRY_MODEL_DEPLOYMENT_NAME="$(read_azd_var FOUNDRY_MODEL_DEPLOYMENT_NAME)"
 fi
+
+for name in AZURE_SUBSCRIPTION_ID AZURE_RESOURCE_GROUP A2UI_AGENT_NAME; do
+  if [ -z "${!name:-}" ]; then
+    value="$(read_azd_var "$name")"
+    [ -z "$value" ] || export "$name=$value"
+  fi
+done
 
 export FOUNDRY_PROJECT_ENDPOINT="${FOUNDRY_PROJECT_ENDPOINT:?Set FOUNDRY_PROJECT_ENDPOINT or select an azd environment}"
 export AZURE_AI_MODEL_DEPLOYMENT_NAME="${FOUNDRY_MODEL_DEPLOYMENT_NAME:-gpt-54-mini}"
@@ -55,6 +65,8 @@ if [ "$MODE" = "local-container" ]; then
   wait_ready "http://127.0.0.1:8088/readiness" "DecGenUiLab.Agent"
   export Agent__Mode="LocalContainer"
   export Agent__LocalEndpoint="http://127.0.0.1:8088"
+  # The local container hosts both routes, so a dedicated builder agent name does not apply.
+  unset A2UI_AGENT_NAME
 elif [ "$MODE" = "foundry" ]; then
   export Agent__Mode="Foundry"
 else

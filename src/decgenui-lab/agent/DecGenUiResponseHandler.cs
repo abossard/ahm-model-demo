@@ -5,10 +5,28 @@ using System.Threading.Channels;
 using Azure.AI.AgentServer.Responses;
 using Azure.AI.AgentServer.Responses.Models;
 using DecGenUiLab.Core;
+using DecGenUiLab.Core.A2ui;
 
 namespace DecGenUiLab.Agent;
 
-public sealed class DecGenUiResponseHandler(TurnEngine engine, ILogger<DecGenUiResponseHandler> logger)
+/// <summary>Sends a request to the engine its agentRoute names. An absent route is the legacy RFC 6902 engine, unchanged.</summary>
+public sealed class AgentRouteDispatcher(TurnEngine legacy, A2uiBuilderAgent builder)
+{
+    public async Task<AgentTurnResponse> ExecuteAsync(
+        AgentRequestEnvelope envelope,
+        CancellationToken cancellationToken,
+        Func<TurnProgressEvent, ValueTask>? onProgress = null)
+    {
+        if (string.IsNullOrEmpty(envelope.AgentRoute))
+            return await legacy.ExecuteAsync(envelope, cancellationToken, onProgress);
+        if (A2uiBuilderRoute.IsBuilder(envelope))
+            return (await builder.ExecuteAsync(envelope, cancellationToken, onProgress)).ToTransport();
+
+        return new AgentTurnResponse("failed", envelope.SessionId ?? "", 0, Error: $"Unknown agentRoute '{envelope.AgentRoute}'.");
+    }
+}
+
+public sealed class DecGenUiResponseHandler(AgentRouteDispatcher dispatcher, ILogger<DecGenUiResponseHandler> logger)
     : ResponseHandler
 {
     public override async IAsyncEnumerable<ResponseStreamEvent> CreateAsync(
@@ -35,7 +53,8 @@ public sealed class DecGenUiResponseHandler(TurnEngine engine, ILogger<DecGenUiR
         }
 
         logger.LogInformation(
-            "Handling op={Op} session={SessionId} expectedRevision={ExpectedRevision} stream={Stream}",
+            "Handling route={Route} op={Op} session={SessionId} expectedRevision={ExpectedRevision} stream={Stream}",
+            envelope.AgentRoute ?? "decgenui",
             envelope.Op,
             envelope.SessionId,
             envelope.ExpectedRevision,
@@ -44,7 +63,7 @@ public sealed class DecGenUiResponseHandler(TurnEngine engine, ILogger<DecGenUiR
         // Non-streaming requests (get_session, create_session, sync turns) return plain JSON AgentTurnResponse.
         if (request.Stream != true || envelope.Op != "turn")
         {
-            var payload = await engine.ExecuteAsync(envelope, cancellationToken);
+            var payload = await dispatcher.ExecuteAsync(envelope, cancellationToken);
             var json = JsonSerializer.Serialize(payload, UiJson.Options);
             foreach (var evt in stream.OutputItemMessage(json))
                 yield return evt;
@@ -58,7 +77,7 @@ public sealed class DecGenUiResponseHandler(TurnEngine engine, ILogger<DecGenUiR
         {
             try
             {
-                var result = await engine.ExecuteAsync(
+                var result = await dispatcher.ExecuteAsync(
                     envelope,
                     cancellationToken,
                     async progress =>

@@ -2,7 +2,9 @@ using Azure.AI.AgentServer.Responses;
 using Azure.Core;
 using Azure.Identity;
 using DecGenUiLab.Agent;
+using DecGenUiLab.Agent.A2ui;
 using DecGenUiLab.Core;
+using DecGenUiLab.Core.A2ui;
 
 ResponsesServer.Run<DecGenUiResponseHandler>(args, configure: builder =>
 {
@@ -36,6 +38,22 @@ ResponsesServer.Run<DecGenUiResponseHandler>(args, configure: builder =>
             sp.GetRequiredService<ILogger<FoundryModelTurnGenerator>>()));
 
     builder.Services.AddSingleton<TurnEngine>();
+
+    builder.Services.AddSingleton(StarterWorkloadCatalog.Parse(
+        File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "a2ui", "starter-workloads.json"))));
+    builder.Services.AddSingleton<IA2uiBuilderSessionStore>(sp =>
+        new FoundryA2uiBuilderSessionStore(
+            sp.GetRequiredService<TokenCredential>(),
+            Environment.GetEnvironmentVariable("A2UI_BUILDER_STATE_STORE_NAME")));
+    builder.Services.AddSingleton<IA2uiBuilderTurnGenerator>(sp =>
+        new A2uiBuilderModelTurnGenerator(
+            sp.GetRequiredService<IHttpClientFactory>().CreateClient("FoundryModel"),
+            sp.GetRequiredService<TokenCredential>(),
+            projectEndpoint,
+            modelDeployment,
+            sp.GetRequiredService<ILogger<A2uiBuilderModelTurnGenerator>>()));
+    builder.Services.AddSingleton<A2uiBuilderAgent>();
+    builder.Services.AddSingleton<AgentRouteDispatcher>();
 });
 
 static TokenCredential CreateCredential()
