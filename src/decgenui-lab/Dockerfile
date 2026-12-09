@@ -13,6 +13,7 @@ COPY shared/component-catalog.json ./shared/component-catalog.json
 COPY core/DecGenUiLab.Core.csproj ./core/
 COPY backend/DecGenUiLab.Api.csproj ./backend/
 RUN dotnet restore backend/DecGenUiLab.Api.csproj
+COPY shared/a2ui/ ./shared/a2ui/
 COPY core/ ./core/
 COPY backend/ ./backend/
 RUN dotnet publish backend/DecGenUiLab.Api.csproj -c Release -o /app/publish --no-restore

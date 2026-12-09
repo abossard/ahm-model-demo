@@ -17,6 +17,8 @@
   <ItemGroup>
     <Content Include="../shared/component-catalog.json" Link="component-catalog.json"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../shared/a2ui/**/*.json" Link="a2ui/%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Update="Fixtures/reviewed-plan.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

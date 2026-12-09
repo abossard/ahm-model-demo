@@ -72,7 +72,9 @@ public sealed record AgentRequestEnvelope(
     string? ActionId = null,
     JsonElement? Payload = null,
     int? ExpectedRevision = null,
-    string? ConversationId = null);
+    string? ConversationId = null,
+    string? AgentRoute = null,
+    JsonObject? BuilderPayload = null);
 
 public sealed record AgentTurnResponse(
     string Status,

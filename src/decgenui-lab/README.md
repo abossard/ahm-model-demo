@@ -10,11 +10,13 @@ A standalone workbench for declarative generative UI backed by a dedicated Micro
 src/decgenui-lab/
   DecGenUiLab.sln
   core/                    Shared UiCatalog, PatchTree, StateTransaction, and TurnEngine
+    A2ui/                  Pure A2UI model-builder modules: state reducer, CloudHealth compiler, protocol validator, surface reducer
   agent/                   .NET 11 Foundry hosted agent (Responses 2.0.0 + FoundryStateStore)
   backend/                 ASP.NET Core BFF API, signed owner cookie, static UI host
   backend.Tests/           HTTP contract, concurrency, rollback, and isolation tests
   frontend/                React workspace, pure patch engine, Vitest, Playwright E2E
   shared/                  Generated component-catalog.json shared across UI, BFF, and agent
+    a2ui/                  Vendored A2UI v1.0 and CloudHealth schemas, copied to a2ui/ beside each build output
   infra/                   Standalone Bicep template for ca-<env>-decgenui and egress policy
   deploy/                  Idempotent ACR build and Foundry hosted agent deploy script
   scripts/                 Local run helper with DefaultAzureCredential

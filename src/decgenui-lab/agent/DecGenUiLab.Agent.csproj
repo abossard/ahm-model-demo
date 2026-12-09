@@ -8,6 +8,10 @@
     <ProjectReference Include="../core/DecGenUiLab.Core.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <Content Include="../shared/a2ui/**/*.json" Link="a2ui/%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="Azure.AI.AgentServer.Core" Version="1.0.0" />
     <PackageReference Include="Azure.AI.AgentServer.Responses" Version="1.0.0-beta.9" />
     <PackageReference Include="Azure.AI.Extensions.OpenAI" Version="3.0.0" />

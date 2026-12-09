@@ -7,6 +7,7 @@ COPY core/DecGenUiLab.Core.csproj ./core/
 COPY agent/DecGenUiLab.Agent.csproj ./agent/
 RUN dotnet restore agent/DecGenUiLab.Agent.csproj
 
+COPY shared/a2ui/ ./shared/a2ui/
 COPY core/ ./core/
 COPY agent/ ./agent/
 RUN dotnet publish agent/DecGenUiLab.Agent.csproj -c Release -o /app/publish --no-restore
