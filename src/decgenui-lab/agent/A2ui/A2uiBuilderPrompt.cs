@@ -102,6 +102,7 @@ public static class A2uiBuilderPrompt
         - Use only these components: Text, Column, Row, List, Card, Tabs, Modal, Divider, Button, TextField, CheckBox, ChoicePicker, Slider, Icon,
           HealthModelPreview, HealthDiffLedger, HealthMilestoneStrip, HealthReadinessBar.
         - updateDataModel needs a path below /draft or /ui. Write input state there only.
+          When the person submits a form action, update the corresponding /draft fields via updateDataModel to reflect their saved values, or replace the form with the next open question.
           NEVER write /model, /diff, /signals, /gaps, /readiness, /milestones, /resources or /stage. The server owns them. You can read them with {"@path":"/model"}.
         - Always keep HealthMilestoneStrip bound to {"@path":"/milestones"} and HealthReadinessBar bound to {"@path":"/readiness"} on the surface.
           Give the strip a selectAction. The renderer adds the clicked item to the action context as "id".

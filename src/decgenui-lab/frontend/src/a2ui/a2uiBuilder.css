@@ -13,8 +13,8 @@
 .a2b-toolbar-scope { flex: 1 1 auto; }
 .a2b-toolbar-status { flex: 0 1 auto; justify-content: flex-end; gap: 6px; margin-left: auto; }
 .a2b-select, .a2b-input { min-width: 0; padding: 7px 10px; color: var(--ink); background: #0b0d0e; border: 1px solid var(--line-hover); border-radius: 6px; font-size: .85rem; }
-.a2b-input--inline { flex: 1 1 200px; min-width: 200px; max-width: 100%; }
-.a2b-input--guid { flex-basis: 300px; min-width: 280px; }
+.a2b-input--inline { flex: 1 1 160px; min-width: 150px; max-width: 100%; }
+.a2b-input--guid { flex: 1 1 260px; min-width: 245px; max-width: 310px; font-family: var(--mono); font-size: .78rem; }
 .a2b-input[readonly] { color: var(--muted); }
 .a2b-input[aria-invalid="true"] { border-color: var(--amber); }
 .a2b-input::placeholder { color: var(--soft); }
