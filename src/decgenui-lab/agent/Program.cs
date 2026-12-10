@@ -11,7 +11,7 @@ ResponsesServer.Run<DecGenUiResponseHandler>(args, configure: builder =>
     var projectEndpoint = RequiredEnv("FOUNDRY_PROJECT_ENDPOINT");
     var modelDeployment = Environment.GetEnvironmentVariable("AZURE_AI_MODEL_DEPLOYMENT_NAME");
     if (string.IsNullOrWhiteSpace(modelDeployment))
-        modelDeployment = "gpt-54-mini";
+        modelDeployment = "gpt-54";
 
     var credential = CreateCredential();
     var catalog = UiCatalog.Load(Path.Combine(AppContext.BaseDirectory, "component-catalog.json"));

@@ -847,7 +847,7 @@ public sealed class A2uiBuilderContractTests
 
         Assert.False(output.Accepted);
         Assert.Equal("/mutations", Assert.Single(output.DomainErrors).Path);
-        Assert.Equal("resources", transaction.Staged.Stage);
+        Assert.Equal("intent", transaction.Staged.Stage);
         Assert.Empty(output.ChangedDomainPaths);
     }
 

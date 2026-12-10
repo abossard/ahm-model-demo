@@ -140,6 +140,26 @@ test("isolated Experiments tab replays fault injection and A2UI cleanly", async 
   await expect(page.getByTestId("a2ui-topology").getByRole("img", { name: /Health model diagram/ })).toBeVisible();
   await next.click();
   await expect(a2ui).toContainText(`${oracle.title}: 8 entities, 7 relationships`);
+
+  // Gradual nested HealthGraphCanvas A2UI patch experiment runs static and templated incremental updates.
+  const graphExp = page.getByTestId("graph-patch-experiment");
+  await expect(graphExp).toBeVisible();
+  const expGraph = graphExp.getByRole("group", { name: "Health model graph" });
+  await expect(expGraph.locator("[data-entity]")).toHaveCount(9);
+  await graphExp.getByRole("button", { name: "Step patch" }).click();
+  await expect(expGraph.locator("[data-entity]")).toHaveCount(10);
+  await expect(graphExp.getByTestId("graph-patch-status")).toContainText("Add a node");
+  await expect(page.getByTestId("debug-inspector")).toContainText("Static graph · Add a node");
+  await graphExp.scrollIntoViewIfNeeded();
+  await screenshot(page, info, "04-experiments-graph-patches");
+
+  await graphExp.getByLabel("Graph patch mode").selectOption("templated");
+  await expect(expGraph.locator("[data-entity]")).toHaveCount(9);
+  await graphExp.getByRole("button", { name: "Step patch" }).click();
+  await expect(expGraph.locator("[data-entity]")).toHaveCount(10);
+  await expect(page.getByTestId("debug-inspector")).toContainText("Templated graph · Add a node");
+  await graphExp.getByRole("button", { name: "Reset graph" }).click();
+  await expect(expGraph.locator("[data-entity]")).toHaveCount(9);
 });
 
 test("1. Foundations starts simple and builds across four levels with chat trace on a narrow screen", async ({ page }, info) => {

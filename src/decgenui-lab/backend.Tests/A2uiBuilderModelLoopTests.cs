@@ -247,7 +247,7 @@ public sealed class A2uiBuilderModelLoopTests
             Assert.Equal("required", request["tool_choice"]!.GetValue<string>());
             Assert.False(request["parallel_tool_calls"]!.GetValue<bool>());
             Assert.False(request["store"]!.GetValue<bool>());
-            Assert.Equal(8192, request["max_output_tokens"]!.GetValue<int>());
+            Assert.Equal(16384, request["max_output_tokens"]!.GetValue<int>());
             Assert.Equal(Prompt.System, request["instructions"]!.GetValue<string>());
             Assert.Equal(FrozenTools, request["tools"]!.AsArray().Select(tool => tool!["name"]!.GetValue<string>()).ToArray());
         });
@@ -288,7 +288,7 @@ public sealed class A2uiBuilderModelLoopTests
         return
         [
             ["four rejected submissions", new[] { Bad(), Bad(), Bad(), Bad() }, 4, "repair attempts"],
-            ["ten rounds without a submission", Enumerable.Range(0, 10).Select(_ => Read()).ToArray(), 10, "tool rounds"],
+            ["max rounds without a submission", Enumerable.Range(0, 14).Select(_ => Read()).ToArray(), 14, "tool rounds"],
             ["a text answer without a tool call", new[] { TextAnswer, TextAnswer, TextAnswer }, 3, "without submitting"],
             ["an output without an array", new[] { """{"usage":{}}""" }, 1, "output array"],
             ["a response that is not an object", new[] { "[]" }, 1, "output array"],
@@ -693,6 +693,138 @@ public sealed class A2uiBuilderModelLoopTests
 
         Assert.Equal(new AzureDefaultScope(Sub, Rg), service.DefaultScope);
         await Task.CompletedTask;
+    }
+
+    // ---- Entra OBO ----
+
+    private const string HomeTenant = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    private const string GuestTenant = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    private const string ClientId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+    private const string UserOid = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+
+    private static string Base64Url(byte[] bytes) =>
+        Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
+    private static string SignJwt(System.Security.Cryptography.RSA rsa, string kid, object payload)
+    {
+        var headerJson = JsonSerializer.Serialize(new { alg = "RS256", typ = "JWT", kid });
+        var payloadJson = JsonSerializer.Serialize(payload);
+        var head = Base64Url(Encoding.UTF8.GetBytes(headerJson));
+        var body = Base64Url(Encoding.UTF8.GetBytes(payloadJson));
+        var sig = rsa.SignData(Encoding.ASCII.GetBytes($"{head}.{body}"), System.Security.Cryptography.HashAlgorithmName.SHA256, System.Security.Cryptography.RSASignaturePadding.Pkcs1);
+        return $"{head}.{body}.{Base64Url(sig)}";
+    }
+
+    public static IEnumerable<object[]> RejectedEntraClaims()
+    {
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        return
+        [
+            ["personal Microsoft account", new { tid = EntraTokenRules.ConsumersTenantId, iss = $"{EntraTokenRules.AuthorityHost}/{EntraTokenRules.ConsumersTenantId}/v2.0", aud = $"api://{ClientId}", oid = UserOid, scp = "access_as_user", exp = now + 600 }, HttpStatusCode.Forbidden, "personal_account"],
+            ["disallowed tenant", new { tid = GuestTenant, iss = $"{EntraTokenRules.AuthorityHost}/{GuestTenant}/v2.0", aud = ClientId, oid = UserOid, scp = "access_as_user", exp = now + 600 }, HttpStatusCode.Forbidden, "tenant_not_allowed"],
+            ["wrong issuer", new { tid = HomeTenant, iss = "https://evil.example/v2.0", aud = ClientId, oid = UserOid, scp = "access_as_user", exp = now + 600 }, HttpStatusCode.Unauthorized, "issuer"],
+            ["wrong audience", new { tid = HomeTenant, iss = $"{EntraTokenRules.AuthorityHost}/{HomeTenant}/v2.0", aud = "other-app", oid = UserOid, scp = "access_as_user", exp = now + 600 }, HttpStatusCode.Unauthorized, "audience"],
+            ["expired token", new { tid = HomeTenant, iss = $"{EntraTokenRules.AuthorityHost}/{HomeTenant}/v2.0", aud = ClientId, oid = UserOid, scp = "access_as_user", exp = now - 600 }, HttpStatusCode.Unauthorized, "expired"],
+            ["app-only token", new { tid = HomeTenant, iss = $"{EntraTokenRules.AuthorityHost}/{HomeTenant}/v2.0", aud = ClientId, oid = UserOid, idtyp = "app", roles = new[] { "Admin" }, exp = now + 600 }, HttpStatusCode.Unauthorized, "app_only"],
+            ["missing scope", new { tid = HomeTenant, iss = $"{EntraTokenRules.AuthorityHost}/{HomeTenant}/v2.0", aud = ClientId, oid = UserOid, scp = "other_scope", exp = now + 600 }, HttpStatusCode.Unauthorized, "scope"]
+        ];
+    }
+
+    [Theory]
+    [MemberData(nameof(RejectedEntraClaims))]
+    public void RejectsInvalidEntraTokenClaims(string name, object payload, HttpStatusCode expectedStatus, string expectedCode)
+    {
+        var rules = new EntraTokenRules(HomeTenant, ClientId, "access_as_user", new HashSet<string>(StringComparer.OrdinalIgnoreCase) { HomeTenant });
+        using var doc = JsonDocument.Parse(JsonSerializer.Serialize(payload));
+
+        var ex = Assert.Throws<EntraAuthException>(() => EntraJwtChecks.CheckClaims(doc.RootElement, "raw", rules, DateTimeOffset.UtcNow));
+
+        Assert.True(ex.Status == expectedStatus, name);
+        Assert.Equal(expectedCode, ex.ErrorCode);
+    }
+
+    [Fact]
+    public async Task ValidatesRs256BearerTokenAndExchangesForArmTokenUsingFederatedManagedIdentityAssertion()
+    {
+        using var rsa = System.Security.Cryptography.RSA.Create(2048);
+        var pub = rsa.ExportParameters(false);
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var userJwt = SignJwt(rsa, "kid-1", new
+        {
+            tid = HomeTenant,
+            iss = $"{EntraTokenRules.AuthorityHost}/{HomeTenant}/v2.0",
+            aud = $"api://{ClientId}",
+            oid = UserOid,
+            scp = "access_as_user",
+            name = "Ada Lovelace",
+            exp = now + 1800
+        });
+
+        var oboBodies = new List<string>();
+        var oboHandler = new ArmHandler(request =>
+        {
+            oboBodies.Add(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
+            return (HttpStatusCode.OK, """{"access_token":"arm-obo-token","expires_in":3600}""");
+        });
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["ENTRA_TENANT_ID"] = HomeTenant,
+            ["ENTRA_CLIENT_ID"] = ClientId,
+            ["ENTRA_API_SCOPE"] = $"api://{ClientId}/access_as_user"
+        }).Build();
+
+        var obo = new EntraOboService(
+            new HttpClient(oboHandler),
+            config,
+            assertionCredential: new DummyCredential(),
+            keyResolver: (kid, _) => Task.FromResult<System.Security.Cryptography.RSAParameters?>(kid == "kid-1" ? pub : null));
+
+        Assert.True(obo.IsEntraEnabled);
+        Assert.Equal("entra", obo.Config.AuthMode);
+
+        var httpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+        httpContext.Request.Headers.Authorization = $"Bearer {userJwt}";
+        var userCredential = await obo.ResolveUserAzureCredentialAsync(httpContext, CancellationToken.None);
+        Assert.NotNull(userCredential);
+
+        // User OBO credential lists resource groups via ARM even when AllowAnyScope is false on the service.
+        var armHandler = new ArmHandler(request =>
+        {
+            var url = request.RequestUri!.ToString();
+            if (url.Contains("/subscriptions?api-version="))
+                return (HttpStatusCode.OK, $$"""{"value":[{"subscriptionId":"{{Sub}}","displayName":"My Sub","state":"Enabled"}]}""");
+            return (HttpStatusCode.OK, """{"value":[{"name":"rg-my-own","location":"swedencentral"}]}""");
+        });
+        var discovery = Service(armHandler);
+
+        var groups = await discovery.ListResourceGroupsAsync(CancellationToken.None, userCredential);
+
+        var only = Assert.Single(groups);
+        Assert.Equal("rg-my-own", only.ResourceGroup);
+        Assert.All(armHandler.Requests, req => Assert.Equal("arm-obo-token", req.Token));
+        Assert.Single(oboBodies);
+        Assert.Contains("grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer", oboBodies[0]);
+        Assert.Contains("requested_token_use=on_behalf_of", oboBodies[0]);
+        Assert.Contains("client_assertion=unused", oboBodies[0]);
+        Assert.Contains("scope=https%3A%2F%2Fmanagement.azure.com%2Fuser_impersonation", oboBodies[0]);
+
+        // Second call uses the cached OBO ARM token without hitting Entra again.
+        await discovery.ListResourceGroupsAsync(CancellationToken.None, userCredential);
+        Assert.Single(oboBodies);
+    }
+
+    [Theory]
+    [InlineData("""{"error":"consent_required","error_codes":[65001]}""", HttpStatusCode.Forbidden, "consent_required", false)]
+    [InlineData("""{"error":"interaction_required","error_codes":[50076],"claims":"{\"access_token\":{\"acrs\":{\"essential\":true}}}"}""", HttpStatusCode.Unauthorized, "interaction_required", true)]
+    public void MapsEntraOboErrorPayloadsToStructuredFailures(string json, HttpStatusCode expectedStatus, string expectedCode, bool hasClaims)
+    {
+        using var doc = JsonDocument.Parse(json);
+
+        var ex = EntraOboService.MapOboFailure(doc.RootElement);
+
+        Assert.Equal(expectedStatus, ex.Status);
+        Assert.Equal(expectedCode, ex.ErrorCode);
+        Assert.Equal(hasClaims, !string.IsNullOrEmpty(ex.Claims));
     }
 
     private sealed class DummyCredential : TokenCredential

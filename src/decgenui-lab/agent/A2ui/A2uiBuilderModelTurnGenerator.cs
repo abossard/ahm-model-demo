@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
@@ -16,9 +17,9 @@ namespace DecGenUiLab.Agent.A2ui;
 /// </summary>
 public sealed class A2uiBuilderModelTurnGenerator : IA2uiBuilderTurnGenerator
 {
-    public const int MaxToolRounds = 10;
+    public const int MaxToolRounds = 14;
     public const int MaxInvalidSubmitAttempts = A2uiProtocolValidator.MaxRepairAttempts;
-    public const int MaxOutputTokens = 8192;
+    public const int MaxOutputTokens = 16384;
     public const int MaxNudges = 2;
     public const string NudgeMessage = "You did not invoke a tool. Call update_health_model_domain or submit_a2ui_messages now.";
 
@@ -155,46 +156,95 @@ public sealed class A2uiBuilderModelTurnGenerator : IA2uiBuilderTurnGenerator
             clock.ElapsedMilliseconds));
     }
 
+    private const int MaxTransientAttempts = 4;
+
     private async Task<JsonDocument> PostResponsesAsync(JsonObject body, CancellationToken cancellationToken)
     {
-        try
+        var payload = body.ToJsonString(UiJson.Options);
+        for (var attempt = 1; attempt <= MaxTransientAttempts; attempt++)
         {
-            var token = await credential.GetTokenAsync(new TokenRequestContext(FoundryScopes), cancellationToken);
-            using var request = new HttpRequestMessage(HttpMethod.Post, responsesEndpoint)
+            try
             {
-                Content = new StringContent(body.ToJsonString(UiJson.Options), Encoding.UTF8, "application/json")
-            };
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.Token);
+                var token = await credential.GetTokenAsync(new TokenRequestContext(FoundryScopes), cancellationToken);
+                using var request = new HttpRequestMessage(HttpMethod.Post, responsesEndpoint)
+                {
+                    Content = new StringContent(payload, Encoding.UTF8, "application/json")
+                };
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.Token);
 
-            using var response = await httpClient.SendAsync(request, cancellationToken);
-            var raw = await response.Content.ReadAsStringAsync(cancellationToken);
-            if (!response.IsSuccessStatusCode)
-            {
-                logger.LogWarning("Foundry model call failed HTTP {Status}: {Body}", (int)response.StatusCode, raw);
-                throw new A2uiBuilderTurnException($"Foundry model request failed with HTTP {(int)response.StatusCode}.");
+                using var response = await httpClient.SendAsync(request, cancellationToken);
+                var raw = await response.Content.ReadAsStringAsync(cancellationToken);
+                if (response.IsSuccessStatusCode)
+                    return JsonDocument.Parse(raw);
+
+                var status = (int)response.StatusCode;
+                if (IsTransientStatus(response.StatusCode) && attempt < MaxTransientAttempts)
+                {
+                    var delay = RetryDelay(response, attempt);
+                    logger.LogWarning("Foundry model call returned HTTP {Status} on attempt {Attempt}/{Max}; retrying after {DelayMs}ms.",
+                        status, attempt, MaxTransientAttempts, (int)delay.TotalMilliseconds);
+                    await Task.Delay(delay, cancellationToken);
+                    continue;
+                }
+
+                logger.LogWarning("Foundry model call failed HTTP {Status}: {Body}", status, raw);
+                throw new A2uiBuilderTurnException($"Foundry model request failed with HTTP {status}.");
             }
+            catch (AuthenticationFailedException exception)
+            {
+                logger.LogWarning(exception, "The sign-in to the Foundry model endpoint failed.");
+                throw new A2uiBuilderTurnException("The sign-in to the Foundry model endpoint failed.");
+            }
+            catch (HttpRequestException exception)
+            {
+                if (attempt < MaxTransientAttempts)
+                {
+                    var delay = TimeSpan.FromSeconds(attempt * 2);
+                    logger.LogWarning(exception, "Foundry model endpoint error on attempt {Attempt}/{Max}; retrying.", attempt, MaxTransientAttempts);
+                    await Task.Delay(delay, cancellationToken);
+                    continue;
+                }
 
-            return JsonDocument.Parse(raw);
+                logger.LogWarning(exception, "Foundry model endpoint is unreachable.");
+                throw new A2uiBuilderTurnException("The Foundry model endpoint is unreachable.");
+            }
+            catch (JsonException exception)
+            {
+                logger.LogWarning(exception, "The Foundry model response is not valid JSON.");
+                throw new A2uiBuilderTurnException("The Foundry model response is not valid JSON.");
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                throw new A2uiBuilderTurnException("The Foundry model request timed out.");
+            }
         }
-        catch (AuthenticationFailedException exception)
+
+        throw new A2uiBuilderTurnException("Foundry model request failed after all retry attempts.");
+    }
+
+    private static bool IsTransientStatus(HttpStatusCode status) =>
+        status is HttpStatusCode.TooManyRequests
+            or HttpStatusCode.BadGateway
+            or HttpStatusCode.ServiceUnavailable
+            or HttpStatusCode.GatewayTimeout;
+
+    private static TimeSpan RetryDelay(HttpResponseMessage response, int attempt)
+    {
+        if (response.Headers.RetryAfter?.Delta is { } delta && delta > TimeSpan.Zero)
+            return delta > TimeSpan.FromSeconds(30) ? TimeSpan.FromSeconds(30) : delta;
+        if (response.Headers.RetryAfter?.Date is { } date)
         {
-            logger.LogWarning(exception, "The sign-in to the Foundry model endpoint failed.");
-            throw new A2uiBuilderTurnException("The sign-in to the Foundry model endpoint failed.");
+            var wait = date - DateTimeOffset.UtcNow;
+            if (wait > TimeSpan.Zero)
+                return wait > TimeSpan.FromSeconds(30) ? TimeSpan.FromSeconds(30) : wait;
         }
-        catch (HttpRequestException exception)
+
+        return attempt switch
         {
-            logger.LogWarning(exception, "Foundry model endpoint is unreachable.");
-            throw new A2uiBuilderTurnException("The Foundry model endpoint is unreachable.");
-        }
-        catch (JsonException exception)
-        {
-            logger.LogWarning(exception, "The Foundry model response is not valid JSON.");
-            throw new A2uiBuilderTurnException("The Foundry model response is not valid JSON.");
-        }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-            throw new A2uiBuilderTurnException("The Foundry model request timed out.");
-        }
+            1 => TimeSpan.FromSeconds(2),
+            2 => TimeSpan.FromSeconds(5),
+            _ => TimeSpan.FromSeconds(10)
+        };
     }
 
     private sealed class UsageTally

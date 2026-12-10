@@ -1,5 +1,5 @@
 import type { Spec } from "@json-render/core";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { describeError, expectSuccess, fixtureUrl, readPreview, runAction, tracedFetch } from "./api";
 import type { ActionRequest, ErrorInfo } from "./api";
 import { A2uiPlayer } from "./debug/A2uiPlayer";
@@ -9,6 +9,10 @@ import { ModelTopology } from "./health/HealthBuilder";
 import { SpecCanvas } from "./registry";
 import { replayTranscript } from "./replay";
 import type { Fault, Frame } from "./replay";
+
+const LazyGraphPatchExperiment = lazy(async () => ({
+  default: (await import("./a2ui/healthGraph/GraphPatchExperiment")).GraphPatchExperiment,
+}));
 
 type Mode = Fault | "clean";
 
@@ -170,6 +174,9 @@ export function Experiments({ fixture, onRecord, onSnapshot }: {
           </div>
         </div>
       </section>
+      <Suspense fallback={<section className="lab-panel"><p role="status">Loading HealthGraphCanvas experiment…</p></section>}>
+        <LazyGraphPatchExperiment onRecord={onRecord} />
+      </Suspense>
       <A2uiPlayer endpoint={`${fixtureUrl}/a2ui`} onRecord={onRecord} />
     </div>
   );

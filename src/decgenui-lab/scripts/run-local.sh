@@ -19,8 +19,8 @@ read_azd_var() {
 if [ -z "${FOUNDRY_PROJECT_ENDPOINT:-}" ]; then
   FOUNDRY_PROJECT_ENDPOINT="$(read_azd_var FOUNDRY_PROJECT_ENDPOINT)"
 fi
-if [ -z "${FOUNDRY_MODEL_DEPLOYMENT_NAME:-}" ]; then
-  FOUNDRY_MODEL_DEPLOYMENT_NAME="$(read_azd_var FOUNDRY_MODEL_DEPLOYMENT_NAME)"
+if [ -z "${DECGENUI_MODEL_DEPLOYMENT_NAME:-}" ]; then
+  DECGENUI_MODEL_DEPLOYMENT_NAME="$(read_azd_var DECGENUI_MODEL_DEPLOYMENT_NAME)"
 fi
 
 for name in AZURE_SUBSCRIPTION_ID AZURE_RESOURCE_GROUP A2UI_AGENT_NAME; do
@@ -31,7 +31,7 @@ for name in AZURE_SUBSCRIPTION_ID AZURE_RESOURCE_GROUP A2UI_AGENT_NAME; do
 done
 
 export FOUNDRY_PROJECT_ENDPOINT="${FOUNDRY_PROJECT_ENDPOINT:?Set FOUNDRY_PROJECT_ENDPOINT or select an azd environment}"
-export AZURE_AI_MODEL_DEPLOYMENT_NAME="${FOUNDRY_MODEL_DEPLOYMENT_NAME:-gpt-54-mini}"
+export AZURE_AI_MODEL_DEPLOYMENT_NAME="${DECGENUI_MODEL_DEPLOYMENT_NAME:-gpt-54}"
 export FOUNDRY_DECGENUI_AGENT_NAME="${DECGENUI_AGENT_NAME:-decgenui-agent}"
 export A2uiBuilder__AllowAnyScope="${A2uiBuilder__AllowAnyScope:-true}"
 # Force workstation DefaultAzureCredential instead of any inherited managed identity client ID.

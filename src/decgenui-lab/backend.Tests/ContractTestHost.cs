@@ -30,14 +30,16 @@ internal sealed class ContractTestHost : WebApplicationFactory<Program>
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
-        if (chatClient is not null)
+        builder.ConfigureServices(services =>
         {
-            builder.ConfigureServices(services =>
+            services.RemoveAll<IAzureDeepAnalysisService>();
+            services.AddSingleton<IAzureDeepAnalysisService, FakeAzureDeepAnalysis>();
+            if (chatClient is not null)
             {
                 services.RemoveAll<IChatClient>();
                 services.AddSingleton(chatClient);
-            });
-        }
+            }
+        });
     }
 }
 
@@ -214,14 +216,33 @@ internal sealed class FakeAzureDiscovery : IAzureResourceDiscoveryService
         }
     }
 
-    public Task<IReadOnlyList<AzureResourceGroupRecord>> ListResourceGroupsAsync(CancellationToken cancellationToken) =>
+    public Task<IReadOnlyList<AzureResourceGroupRecord>> ListResourceGroupsAsync(CancellationToken cancellationToken, Azure.Core.TokenCredential? userCredential = null) =>
         Failure is null ? Task.FromResult(ResourceGroups()) : Task.FromException<IReadOnlyList<AzureResourceGroupRecord>>(Failure);
 
-    public Task<IReadOnlyList<AzureResourceRecord>> DiscoverAsync(string subscriptionId, string resourceGroup, CancellationToken cancellationToken)
+    public Task<IReadOnlyList<AzureResourceRecord>> DiscoverAsync(string subscriptionId, string resourceGroup, CancellationToken cancellationToken, Azure.Core.TokenCredential? userCredential = null)
     {
         lock (calls)
             calls.Add((subscriptionId, resourceGroup));
         return Failure is null ? Task.FromResult(Resources(subscriptionId, resourceGroup)) : Task.FromException<IReadOnlyList<AzureResourceRecord>>(Failure);
+    }
+}
+
+internal sealed class FakeAzureDeepAnalysis : IAzureDeepAnalysisService
+{
+    private int calls;
+
+    public int Calls => Volatile.Read(ref calls);
+    public Func<IReadOnlyList<AzureResourceRecord>, IReadOnlyList<AzureResourceRecord>> Analyze { get; set; } =
+        resources => [.. resources.Where(resource => !A2uiBuilderAgent.IsHealthModel(resource))];
+
+    public Task<IReadOnlyList<AzureResourceRecord>> AnalyzeAsync(
+        IReadOnlyList<AzureResourceRecord> resources,
+        CancellationToken cancellationToken,
+        Azure.Core.TokenCredential? userCredential = null)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        Interlocked.Increment(ref calls);
+        return Task.FromResult(Analyze(resources));
     }
 }
 
@@ -316,6 +337,7 @@ internal sealed class A2uiBuilderTestHost : WebApplicationFactory<Program>
     {
         Generator = generator ?? new ScriptedBuilderGenerator((_, _, _, _) => throw new InvalidOperationException("No script is set."));
         Discovery = discovery ?? new FakeAzureDiscovery();
+        DeepAnalysis = new FakeAzureDeepAnalysis();
         Store = new InMemoryA2uiBuilderSessionStore();
         Agent = new A2uiBuilderAgent(
             Store,
@@ -327,6 +349,7 @@ internal sealed class A2uiBuilderTestHost : WebApplicationFactory<Program>
 
     public ScriptedBuilderGenerator Generator { get; }
     public FakeAzureDiscovery Discovery { get; }
+    public FakeAzureDeepAnalysis DeepAnalysis { get; }
     public InMemoryA2uiBuilderSessionStore Store { get; }
     public A2uiBuilderAgent Agent { get; }
     public InProcessBuilderTransport Builder { get; }
@@ -353,6 +376,8 @@ internal sealed class A2uiBuilderTestHost : WebApplicationFactory<Program>
             services.AddKeyedSingleton<IAgentTransport>(DecGenUiLab.A2uiBuilderTransport.ServiceKey, Builder);
             services.RemoveAll<IAzureResourceDiscoveryService>();
             services.AddSingleton<IAzureResourceDiscoveryService>(Discovery);
+            services.RemoveAll<IAzureDeepAnalysisService>();
+            services.AddSingleton<IAzureDeepAnalysisService>(DeepAnalysis);
         });
     }
 }

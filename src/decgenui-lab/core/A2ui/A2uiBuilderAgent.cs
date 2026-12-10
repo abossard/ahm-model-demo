@@ -169,8 +169,14 @@ public sealed class A2uiBuilderAgent(
     }
 
     private (HealthBuilderState? State, string? Problem) FromStarter(string workloadId, DateTimeOffset now) =>
-        starters.Workloads.Any(workload => workload.Id == workloadId)
-            ? (HealthBuilderState.FromStarter(starters, workloadId, ModelName(workloadId), now), null)
+        starters.Workloads.FirstOrDefault(workload => workload.Id == workloadId) is { } workload
+            ? (HealthBuilderState.FromStarter(
+                starters,
+                workloadId,
+                ModelName(string.Equals(workload.WorkloadClass, "unclassified", StringComparison.OrdinalIgnoreCase)
+                    ? workload.ResourceGroup
+                    : workloadId),
+                now), null)
             : (null, $"Unknown workload '{workloadId}'. Use one of: {string.Join(", ", starters.Workloads.Select(workload => workload.Id))}.");
 
     /// <summary>A health model is never an input of the builder. Its resources are dropped here even when the caller sends them.</summary>
@@ -201,8 +207,11 @@ public sealed class A2uiBuilderAgent(
             ?? "global";
         var state = new HealthBuilderState(
             ModelName(group), group, location, "unclassified", "unknown", [], resources, [],
-            new Dictionary<string, ResourceOverride>(StringComparer.OrdinalIgnoreCase), [], [], [], "resources", [],
-            CompiledPreview.Empty("", now), DataModelOwnership.Frozen);
+            new Dictionary<string, ResourceOverride>(StringComparer.OrdinalIgnoreCase), [], [], [], "intent", [],
+            CompiledPreview.Empty("", now), DataModelOwnership.Frozen,
+            IntentHypotheses: [],
+            QuestionList: [],
+            WorkloadConfirmed: false);
         return (state with { CompiledPreview = CompiledPreview.Empty(ScopeHashCalculator.Compute(state), now) }, null);
     }
 
@@ -213,6 +222,22 @@ public sealed class A2uiBuilderAgent(
     public static bool IsHealthModel(AzureResourceRecord resource) =>
         IsHealthModel(resource.Type)
         || resource.Id.Contains(CloudHealthIdSegment, StringComparison.OrdinalIgnoreCase);
+
+    private static IReadOnlyList<AzureResourceRecord> MergeEnrichedResources(
+        IReadOnlyList<AzureResourceRecord> current,
+        IReadOnlyList<AzureResourceRecord> enriched)
+    {
+        var merged = current.Where(resource => !IsHealthModel(resource)).ToList();
+        foreach (var resource in enriched.Where(resource => !IsHealthModel(resource)))
+        {
+            var index = merged.FindIndex(existing => ArmResourceIds.Same(existing.Id, resource.Id));
+            if (index < 0)
+                merged.Add(resource);
+            else
+                merged[index] = resource;
+        }
+        return merged;
+    }
 
     /// <summary>An ARM name: letters, digits and hyphens, 3 to 64 characters, starting and ending with a letter or digit.</summary>
     private static string ModelName(string seed)
@@ -265,6 +290,19 @@ public sealed class A2uiBuilderAgent(
             await onProgress(new TurnProgressEvent("reading_state", "Reading committed builder session"));
 
         var now = clock.GetUtcNow();
+        if (request.BuilderPayload is { } builderPayload && builderPayload.ContainsKey("enrichedResources"))
+        {
+            var enriched = builderPayload["enrichedResources"]?
+                .Deserialize<List<AzureResourceRecord>>(A2uiJson.Options) ?? [];
+            document = document with
+            {
+                State = document.State with
+                {
+                    AvailableResources = MergeEnrichedResources(document.State.AvailableResources, enriched),
+                    DeepAnalysisCompleted = true
+                }
+            };
+        }
         var transaction = new A2uiBuilderTransaction(document, now, registry);
         A2uiBuilderTurnProposal proposal;
         PreparedTurn prepared;
@@ -275,7 +313,9 @@ public sealed class A2uiBuilderAgent(
                 await onProgress(new TurnProgressEvent("validating_a2ui", $"Verifying {proposal.Messages.Count} A2UI message(s) against the catalog",
                     TokensIn: proposal.Usage?.InputTokens, TokensOut: proposal.Usage?.OutputTokens, TokensTotal: proposal.Usage?.TotalTokens));
 
-            var (result, final) = A2uiBuilderCommit.Prepare(transaction.Staged, document.State.Surface, proposal.Messages, now, proposal.RepairAttempts, registry);
+            var (result, final) = A2uiBuilderCommit.Prepare(
+                transaction.Staged, document.State.Surface, proposal.Messages, now, proposal.RepairAttempts, registry,
+                transaction.BaselineModel);
             if (result is null)
                 return Failed(request.SessionId, document.Revision, "The final A2UI messages are not valid.", final);
             prepared = result;
@@ -295,7 +335,7 @@ public sealed class A2uiBuilderAgent(
         if (StateIssues(state) is { } stateProblem)
             return Failed(request.SessionId, document.Revision, stateProblem);
 
-        var messages = proposal.Messages.Select(message => (JsonObject)JsonNode.Parse(message.GetRawText())!).ToArray();
+        var messages = prepared.EffectiveMessages.Select(message => (JsonObject)JsonNode.Parse(message.GetRawText())!).ToArray();
         var nextDocument = document with
         {
             Revision = next,

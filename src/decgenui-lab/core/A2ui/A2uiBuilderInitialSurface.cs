@@ -19,7 +19,7 @@ public static class InitialSurface
           {"id":"readiness","component":"HealthReadinessBar","readiness":{"@path":"/readiness"}},
           {"id":"hero","component":"Card","child":"hero-body"},
           {"id":"hero-body","component":"Column","children":["hero-title","hero-text","hero-go"]},
-          {"id":"hero-title","component":"Text","text":"Build a health model for this workload","variant":"body"},
+          {"id":"hero-title","component":"Text","text":"Intent & questions","variant":"body"},
           {"id":"hero-text","component":"Text","text":"I read the Azure resources in scope. Select Analyze workload and I propose user flows, components and signals.","variant":"caption"},
           {"id":"hero-go","component":"Button","child":"hero-go-label","variant":"primary","action":{"event":{"name":"analyze_workload","userMessage":"Analyze this workload and propose a health model.","context":{}}}},
           {"id":"hero-go-label","component":"Text","text":"Analyze workload"},

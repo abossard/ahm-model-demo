@@ -56,7 +56,8 @@ internal static class SignalReadings
 public static class HealthModelCompiler
 {
     private const string AuthenticationSetting = "auth-system";
-    private static readonly string[] Stages = ["resources", "model", "review"];
+    private static readonly string[] LegacyStages = ["resources", "model", "review"];
+    private static readonly string[] IntentStages = ["intent", "analysis", "plan", "review"];
 
     /// <param name="modelResourcesSchema">A definition-only CloudHealth schema with $defs entity, relationship and signalDefinition, and armName for names. The vendored one by default.</param>
     /// <param name="compiledAtUtc">The compile time. The time of the last compile when omitted, so the result depends on the state only.</param>
@@ -68,9 +69,7 @@ public static class HealthModelCompiler
         PreviewModel? baseline = null)
     {
         var scope = ScopeHashCalculator.Compute(state);
-        var lookup = state.AvailableResources.ToDictionary(resource => resource.Id, StringComparer.OrdinalIgnoreCase);
-        var tree = new ModelTree(state, lookup);
-        tree.Build();
+        var tree = BuildTree(state);
 
         var model = new PreviewModel(tree.Entities, tree.Relationships, tree.Definitions);
         var domainErrors = tree.Errors.Concat(CheckShapes(model, modelResourcesSchema)).ToList();
@@ -82,30 +81,54 @@ public static class HealthModelCompiler
 
         var signals = state.Flows.SelectMany(flow => flow.Components).SelectMany(component => component.Signals).ToArray();
         var readiness = ReadinessOf(state, findings, domainErrors);
-        return new CompiledPreview(
+        var compiled = compiledAtUtc ?? state.CompiledPreview.CompiledAtUtc;
+        var preview = new CompiledPreview(
             CompiledPreview.CurrentSchemaVersion,
             scope,
-            compiledAtUtc ?? state.CompiledPreview.CompiledAtUtc,
+            compiled,
             model,
             diff,
             signals,
             readiness,
             MilestonesOf(state, scope, changes.Count),
-            domainErrors);
+            domainErrors,
+            Topology: tree.ToTopologyIndex());
+        return state.Stage is "plan" or "review"
+            ? preview with { PlanDocuments = HealthPlanMarkdownProjector.Project(state, preview, compiled) }
+            : preview;
+    }
+
+    public static ModelTopologyIndex BuildTopologyIndex(HealthBuilderState state) =>
+        BuildTree(state).ToTopologyIndex();
+
+    private static ModelTree BuildTree(HealthBuilderState state)
+    {
+        var lookup = state.AvailableResources.ToDictionary(resource => resource.Id, StringComparer.OrdinalIgnoreCase);
+        var tree = new ModelTree(state, lookup);
+        tree.Build();
+        return tree;
     }
 
     /// <summary>The server-owned roots of the surface data model, ready to merge over /draft and /ui.</summary>
-    public static JsonObject BuildServerDataRoots(HealthBuilderState state, CompiledPreview preview) => new()
+    public static JsonObject BuildServerDataRoots(HealthBuilderState state, CompiledPreview preview)
     {
-        ["model"] = A2uiJson.ToNode(preview.Model),
-        ["diff"] = A2uiJson.ToNode(preview.Diff),
-        ["signals"] = A2uiJson.ToNode(preview.Signals),
-        ["gaps"] = A2uiJson.ToNode(state.OpenGaps),
-        ["readiness"] = A2uiJson.ToNode(preview.Readiness),
-        ["milestones"] = A2uiJson.ToNode(preview.Milestones),
-        ["resources"] = A2uiJson.ToNode(state.AvailableResources),
-        ["stage"] = JsonValue.Create(state.Stage)
-    };
+        var roots = new JsonObject
+        {
+            ["model"] = A2uiJson.ToNode(preview.Model),
+            ["diff"] = A2uiJson.ToNode(preview.Diff),
+            ["signals"] = A2uiJson.ToNode(preview.Signals),
+            ["gaps"] = A2uiJson.ToNode(state.OpenGaps),
+            ["readiness"] = A2uiJson.ToNode(preview.Readiness),
+            ["milestones"] = A2uiJson.ToNode(preview.Milestones),
+            ["resources"] = A2uiJson.ToNode(state.AvailableResources),
+            ["stage"] = JsonValue.Create(state.Stage),
+            ["intentHypotheses"] = A2uiJson.ToNode(state.IntentHypotheses ?? []),
+            ["questionList"] = A2uiJson.ToNode(state.QuestionList ?? [])
+        };
+        if (preview.PlanDocuments is not null)
+            roots["planDocuments"] = A2uiJson.ToNode(preview.PlanDocuments);
+        return roots;
+    }
 
     /// <summary>Duplicate names, relationships to missing entities, and cycles. ARM compares names without case.</summary>
     public static IReadOnlyList<string> CheckGraph(PreviewModel model)
@@ -198,7 +221,7 @@ public static class HealthModelCompiler
                 var reason = reasons.GetValueOrDefault(kind + ":" + name, "Compiled from the builder state.");
                 if (!previous.TryGetValue(name, out var old))
                     changes.Add(new DiffChange($"{idPrefix}-{name}", "add", kind, name, reason, After: properties.DeepClone()));
-                else if (!JsonNode.DeepEquals(old, properties))
+                else if (!SemanticEqual(kind, old, properties))
                     changes.Add(new DiffChange($"{idPrefix}-{name}", "change", kind, name, reason, old.DeepClone(), properties.DeepClone()));
             }
 
@@ -210,6 +233,17 @@ public static class HealthModelCompiler
         Compare("relationship", "relationship", [.. before.Relationships.Select(item => (item.Name, item.Properties))], [.. after.Relationships.Select(item => (item.Name, item.Properties))]);
         Compare("signalDefinition", "signal-definition", [.. before.SignalDefinitions.Select(item => (item.Name, item.Properties))], [.. after.SignalDefinitions.Select(item => (item.Name, item.Properties))]);
         return changes;
+    }
+
+    private static bool SemanticEqual(string kind, JsonObject before, JsonObject after)
+    {
+        if (kind != "entity")
+            return JsonNode.DeepEquals(before, after);
+        var left = (JsonObject)before.DeepClone();
+        var right = (JsonObject)after.DeepClone();
+        left.Remove("canvasPosition");
+        right.Remove("canvasPosition");
+        return JsonNode.DeepEquals(left, right);
     }
 
     private static string Summarize(IReadOnlyList<DiffChange> changes) => changes.Count == 0
@@ -275,20 +309,33 @@ public static class HealthModelCompiler
     /// </summary>
     private static IReadOnlyList<Milestone> MilestonesOf(HealthBuilderState state, string scope, int changeCount)
     {
-        var stage = Math.Max(0, Array.IndexOf(Stages, state.Stage));
+        var stages = state.Stage is "intent" or "analysis" or "plan" or "review"
+            ? IntentStages
+            : LegacyStages;
+        var stage = Math.Max(0, Array.IndexOf(stages, state.Stage));
         var drifted = state.CompiledPreview.Model.Entities.Count > 1 && state.CompiledPreview.ScopeHash != scope;
         var bound = state.Flows.SelectMany(flow => flow.Components).SelectMany(component => component.ResourceBindings)
             .Select(binding => binding.ResourceId).ToHashSet(StringComparer.OrdinalIgnoreCase);
         const string staleNotice = "The resources or workload changed after the model was built. Review the flows and bindings.";
 
-        string[] labels = ["Resources", "Model", "Review"];
-        string[] details =
-        [
-            $"{state.SelectedResourceIds.Count} of {state.AvailableResources.Count} resources selected",
-            $"{state.Flows.Count} flows, {state.SelectedResourceIds.Count(bound.Contains)} of {state.SelectedResourceIds.Count} selected resources mapped",
-            $"{changeCount} model changes, {state.OpenGaps.Count} open gaps"
-        ];
-        return [.. Stages.Select((id, index) => new Milestone(
+        string[] labels = stages == LegacyStages
+            ? ["Resources", "Model", "Review"]
+            : ["Intent & questions", "Deep analysis", "Build plan", "Review"];
+        string[] details = stages == LegacyStages
+            ?
+            [
+                $"{state.SelectedResourceIds.Count} of {state.AvailableResources.Count} resources selected",
+                $"{state.Flows.Count} flows, {state.SelectedResourceIds.Count(bound.Contains)} of {state.SelectedResourceIds.Count} selected resources mapped",
+                $"{changeCount} model changes, {state.OpenGaps.Count} open gaps"
+            ]
+            :
+            [
+                $"{state.IntentHypotheses?.Count ?? 0} intent hypotheses, {(state.QuestionList ?? []).Count(question => question.Status == "open")} open questions",
+                state.DeepAnalysisCompleted ? "Live resource analysis completed" : $"{state.AvailableResources.Count} resources await deep analysis",
+                $"{state.Flows.Count} flows, {state.SelectedResourceIds.Count(bound.Contains)} of {state.SelectedResourceIds.Count} selected resources mapped",
+                $"{changeCount} model changes, {state.OpenGaps.Count} open gaps"
+            ];
+        return [.. stages.Select((id, index) => new Milestone(
             id,
             labels[index],
             drifted && index > 0 ? "stale" : index < stage ? "done" : index == stage ? "active" : "pending",
@@ -319,10 +366,16 @@ public static class HealthModelCompiler
         public List<DomainError> Errors { get; } = [];
         public Dictionary<string, string> Reasons { get; } = new(StringComparer.Ordinal);
         public List<(string ResourceId, string Entity)> ResourceEntities { get; } = [];
+        public string RootEntityName { get; private set; } = "";
+        public Dictionary<string, string> FlowEntities { get; } = new(StringComparer.Ordinal);
+        public Dictionary<(string FlowId, string ComponentId), string> ComponentEntities { get; } = [];
+        public Dictionary<(string FlowId, string ComponentId, string BindingId), string> BindingEntities { get; } = [];
+        public Dictionary<string, string> LinkNames { get; } = new(StringComparer.Ordinal);
 
         public void Build()
         {
             var root = state.ModelName;
+            RootEntityName = root;
             var total = Math.Max(1, state.Flows.Sum(Slots));
             AddEntity(root, new JsonObject
             {
@@ -336,6 +389,7 @@ public static class HealthModelCompiler
             {
                 var flow = state.Flows[f];
                 var flowName = $"{root}-flow-{f + 1}";
+                FlowEntities[flow.Id] = flowName;
                 var flowProperties = new JsonObject
                 {
                     ["displayName"] = flow.Name,
@@ -352,6 +406,7 @@ public static class HealthModelCompiler
                 {
                     var component = flow.Components[c];
                     var componentName = $"{root}-component-{f + 1}-{c + 1}";
+                    ComponentEntities[(flow.Id, component.Id)] = componentName;
                     var groups = new JsonObject { ["dependencies"] = Dependencies() };
                     AddQueryGroups(componentName, component, groups);
                     AddEntity(componentName, new JsonObject
@@ -369,7 +424,7 @@ public static class HealthModelCompiler
                     foreach (var binding in component.ResourceBindings)
                     {
                         pending.Remove(binding.ResourceId, out var signals);
-                        AddResource(componentName, binding, signals ?? [], slot);
+                        AddResource(flow.Id, component.Id, componentName, binding, signals ?? [], slot);
                         slot++;
                     }
 
@@ -387,9 +442,23 @@ public static class HealthModelCompiler
             }
         }
 
-        private void AddResource(string parent, ResourceBinding binding, IReadOnlyList<HealthSignalSpec> signals, int slot)
+        public ModelTopologyIndex ToTopologyIndex() => new(
+            RootEntityName,
+            FlowEntities,
+            ComponentEntities,
+            BindingEntities,
+            LinkNames);
+
+        private void AddResource(
+            string flowId,
+            string componentId,
+            string parent,
+            ResourceBinding binding,
+            IReadOnlyList<HealthSignalSpec> signals,
+            int slot)
         {
             var name = $"{state.ModelName}-resource-{++resourceCount}";
+            BindingEntities[(flowId, componentId, binding.Id)] = name;
             Lookup.TryGetValue(binding.ResourceId, out var resource);
             ResourceEntities.Add((binding.ResourceId, name));
 
@@ -538,6 +607,7 @@ public static class HealthModelCompiler
         private void Link(string parent, string child, string childLabel)
         {
             var name = $"link-{child}";
+            LinkNames[child] = name;
             Relationships.Add(new PreviewRelationship(name, new JsonObject { ["parentEntityName"] = parent, ["childEntityName"] = child }));
             Reasons["relationship:" + name] = $"{childLabel} is a dependency of {parent}.";
         }

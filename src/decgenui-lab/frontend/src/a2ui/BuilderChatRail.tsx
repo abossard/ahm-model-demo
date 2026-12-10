@@ -1,11 +1,12 @@
-import { memo, useEffect, useId, useMemo, useRef, useState } from "react";
-import type { KeyboardEvent, ReactNode } from "react";
+import { memo, useEffect, useId, useRef, useState } from "react";
+import type { KeyboardEvent } from "react";
+import { formattedJson, JsonBlock, jsonSegmentsOf } from "../debug/JsonBlock";
 import { formatLatency } from "../debug/trace";
-import type { BuilderProgress, BuilderTurnUsage } from "./contracts";
+import type { BuilderProgress } from "./contracts";
 import { shouldSendOnKey } from "./controls";
 import type { ChatItem, ChatItemKind } from "./store";
 
-/** The persistent chat rail. It stays mounted through every stage, so the timeline and the draft never reset. */
+/** The persistent chat pane hosted inside the shared dense conversation rail. */
 
 export const CHAT_SUGGESTIONS: readonly string[] = [
   "Add an availability signal to the web app",
@@ -19,18 +20,12 @@ const COMPACT_SUGGESTIONS: Readonly<Record<string, string>> = {
   "Move to review and show the diff": "review:diff",
 };
 
-const JSON_TOKEN_PATTERN = /"(?:\\.|[^"\\])*"|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|\b(?:true|false|null)\b|[{}\[\],:]/g;
-const RAINBOW_LEVELS = 6;
-
 export type BuilderChatRailProps = {
   readonly entries: readonly ChatItem[];
-  readonly revision: number;
-  readonly protocolVersion: string | null;
   readonly busy: boolean;
   readonly progress: BuilderProgress | null;
   readonly progressFrames: number;
   readonly a2uiMessageCount: number;
-  readonly usage: BuilderTurnUsage | null;
   readonly draft: string;
   /** False until a session exists. */
   readonly canSend: boolean;
@@ -38,101 +33,6 @@ export type BuilderChatRailProps = {
   onDraftChange(text: string): void;
   onSend(text: string): void;
 };
-
-type JsonSegment =
-  | { readonly kind: "text"; readonly value: string }
-  | { readonly kind: "json"; readonly value: string };
-
-function formattedJson(raw: string): string | null {
-  const trimmed = raw.trim();
-  if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) return null;
-  try {
-    return JSON.stringify(JSON.parse(trimmed), null, 2);
-  } catch {
-    return null;
-  }
-}
-
-function jsonSegmentsOf(text: string): JsonSegment[] | null {
-  const pattern = /```json[ \t]*\r?\n([\s\S]*?)```/gi;
-  const segments: JsonSegment[] = [];
-  let cursor = 0;
-  let found = false;
-
-  for (const match of text.matchAll(pattern)) {
-    const start = match.index ?? 0;
-    if (start > cursor) segments.push({ kind: "text", value: text.slice(cursor, start) });
-    const json = formattedJson(match[1]);
-    if (json) {
-      segments.push({ kind: "json", value: json });
-      found = true;
-    } else {
-      segments.push({ kind: "text", value: match[0] });
-    }
-    cursor = start + match[0].length;
-  }
-
-  if (!found) return null;
-  if (cursor < text.length) segments.push({ kind: "text", value: text.slice(cursor) });
-  return segments;
-}
-
-function jsonTokenOf(token: string, line: string, end: number): string {
-  if (token.startsWith("\"")) {
-    return /^\s*:/.test(line.slice(end)) ? "key" : "string";
-  }
-  if (token === "true" || token === "false") return "boolean";
-  if (token === "null") return "null";
-  if (/^-?\d/.test(token)) return "number";
-  return "punctuation";
-}
-
-function highlightedJsonLine(line: string): ReactNode[] {
-  const nodes: ReactNode[] = [];
-  let cursor = 0;
-
-  for (const match of line.matchAll(JSON_TOKEN_PATTERN)) {
-    const start = match.index ?? 0;
-    const token = match[0];
-    if (start > cursor) nodes.push(line.slice(cursor, start));
-    const end = start + token.length;
-    const tokenKind = jsonTokenOf(token, line, end);
-    nodes.push(
-      <span className={`a2b-json-token a2b-json-token--${tokenKind}`} key={`${start}-${tokenKind}`}>
-        {token}
-      </span>,
-    );
-    cursor = end;
-  }
-
-  if (cursor < line.length) nodes.push(line.slice(cursor));
-  return nodes;
-}
-
-function JsonBlock({ value }: { readonly value: string }) {
-  return (
-    <pre className="a2b-msg-json" aria-label="JSON content">
-      {value.split("\n").map((line, lineIndex) => {
-        const indentation = line.match(/^ */)?.[0].length ?? 0;
-        const depth = Math.floor(indentation / 2);
-        return (
-          <span className="a2b-json-line" key={`${lineIndex}-${line}`}>
-            <span className="a2b-json-line-number" aria-hidden="true">{lineIndex + 1}</span>
-            <span className="a2b-json-guides" aria-hidden="true">
-              {Array.from({ length: depth }, (_, guideIndex) => (
-                <span
-                  className={`a2b-json-guide a2b-json-guide--${guideIndex % RAINBOW_LEVELS}`}
-                  key={guideIndex}
-                />
-              ))}
-            </span>
-            <code className="a2b-json-line-code">{highlightedJsonLine(line.slice(indentation))}</code>
-          </span>
-        );
-      })}
-    </pre>
-  );
-}
 
 const ChatMessageBody = memo(function ChatMessageBody({ text }: { readonly text: string }) {
   const json = formattedJson(text);
@@ -184,26 +84,21 @@ function useElapsedMs(active: boolean): number {
 
 export function BuilderChatRail({
   entries,
-  revision,
-  protocolVersion,
   busy,
   progress,
   progressFrames,
   a2uiMessageCount,
-  usage,
   draft,
   canSend,
   suggestions = CHAT_SUGGESTIONS,
   onDraftChange,
   onSend,
 }: BuilderChatRailProps) {
-  const headingId = useId();
   const inputId = useId();
   const timeline = useRef<HTMLDivElement>(null);
   const disabled = busy || !canSend;
   const ready = !disabled && draft.trim().length > 0;
   const elapsedMs = useElapsedMs(busy);
-  const turnCount = useMemo(() => new Set(entries.map(entry => entry.turnId)).size, [entries]);
   const liveElapsedMs = progress?.elapsedMs ?? elapsedMs;
   const liveFrameCount = progressFrames + a2uiMessageCount;
 
@@ -223,33 +118,7 @@ export function BuilderChatRail({
   };
 
   return (
-    <aside className="a2b-chat" aria-labelledby={headingId}>
-      <header className="a2b-chat-head">
-        <h3 id={headingId} className="a2b-sr">Builder agent</h3>
-        <div className="a2b-chat-identity">
-          <span className={`a2b-chat-status ${busy ? "is-busy" : ""}`} aria-hidden="true" />
-          <code className="a2b-chat-agent">A2UIBuilderAgent</code>
-          <code className="a2b-chat-mode">A2UI {protocolVersion ?? "1.0"} · RO</code>
-        </div>
-        <div className="a2b-chat-counters">
-          <span>rev {revision}</span>
-          <span>turn {turnCount}</span>
-          {usage && (
-            <span className="a2b-chat-usage" data-testid="a2ui-last-usage">
-              {usage.totalTokens.toLocaleString()} tok
-              {" · "}
-              {usage.inputTokens.toLocaleString()} in
-              {" · "}
-              {usage.outputTokens.toLocaleString()} out
-              {" · "}
-              {(usage.cachedTokens ?? 0).toLocaleString()} cached
-              {" · "}
-              {formatLatency(usage.latencyMs)}
-            </span>
-          )}
-        </div>
-      </header>
-
+    <>
       <div className="a2b-chat-timeline" ref={timeline} role="log" aria-label="Model conversation" aria-live="polite">
         {entries.length === 0 && (
           <p className="a2b-muted a2b-chat-empty">
@@ -337,6 +206,6 @@ export function BuilderChatRail({
           <button type="submit" className="a2b-button a2b-button--primary" disabled={!ready}>Send</button>
         </div>
       </form>
-    </aside>
+    </>
   );
 }

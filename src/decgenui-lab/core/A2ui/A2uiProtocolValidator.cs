@@ -181,6 +181,26 @@ public static class A2uiProtocolValidator
 
         foreach (var issue in registry.ValidateComponent(name, component))
             error("A2UI_VALIDATION", at + issue.InstancePath, $"{name}: {issue.Message}");
+
+        if (name is "ChoicePicker" or "TextField" or "CheckBox" or "Slider")
+            CheckWritableInputValue(name, component, at, error);
+    }
+
+    private static void CheckWritableInputValue(string name, JsonElement component, string at, Action<string, string, string> error)
+    {
+        if (!component.TryGetProperty("value", out var value))
+            return;
+        if (value.ValueKind == JsonValueKind.Object
+            && value.TryGetProperty("@path", out var pathElement)
+            && pathElement.ValueKind == JsonValueKind.String)
+        {
+            var path = pathElement.GetString() ?? "";
+            if (path.StartsWith("/draft/", StringComparison.Ordinal) || path.StartsWith("/ui/", StringComparison.Ordinal))
+                return;
+        }
+
+        error("A2UI_VALIDATION", at + "/value",
+            $"{name}.value must be a writable {{\"@path\":\"/draft/...\"}} binding so the user can interact with it; put initial values in updateDataModel.");
     }
 
     private static string? VersionProblem(JsonElement message) =>

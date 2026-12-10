@@ -380,11 +380,46 @@ export type BuilderTurnUsage = z.infer<typeof turnUsageSchema>;
 
 // ---- canonical state (health-builder-state.schema.json) ----
 
-export const stageSchema = z.enum(["resources", "model", "review"]);
+export const stageSchema = z.enum(["intent", "analysis", "plan", "review", "resources", "model"]);
 export type Stage = z.infer<typeof stageSchema>;
 export const impactSchema = z.enum(["Limited", "Standard", "Suppressed"]);
 export type Impact = z.infer<typeof impactSchema>;
 export const provenanceSchema = z.enum(["inventory", "reader", "measurement", "assumption", "user"]);
+
+export const intentHypothesisSchema = z.strictObject({
+  id: z.string().min(1),
+  kind: z.enum(["workload_class", "outcome", "scope", "flow", "goal"]),
+  title: z.string().min(1),
+  rationale: z.string().optional(),
+  suggestedValue: z.string().optional(),
+  status: z.enum(["proposed", "accepted", "edited", "rejected"]),
+});
+
+export const planningQuestionItemSchema = z.strictObject({
+  id: z.string().min(1),
+  topic: z.string().min(1),
+  prompt: z.string().min(1),
+  rationale: z.string().optional(),
+  options: z.array(z.string()),
+  allowFreeform: z.boolean(),
+  defaultOption: z.string().optional(),
+  status: z.enum(["open", "answered", "skipped"]),
+  selectedOptions: z.array(z.string()).optional(),
+  freeformText: z.string().optional(),
+});
+
+export const planDocumentsSchema = z.strictObject({
+  planMarkdown: z.string(),
+  modelSpecMarkdown: z.string(),
+  generatedAtUtc: timestampSchema,
+});
+
+export const planningDataSchema = z.object({
+  intentHypotheses: z.array(intentHypothesisSchema).optional(),
+  questionList: z.array(planningQuestionItemSchema).optional(),
+  planDocuments: planDocumentsSchema.optional(),
+  workloadConfirmed: z.boolean().optional(),
+});
 
 export const outcomeSchema = z.strictObject({
   id: z.string(),
@@ -523,6 +558,7 @@ export const chatEntrySchema = z.strictObject({
 export type ChatEntry = z.infer<typeof chatEntrySchema>;
 
 export const compiledPreviewSchema = z.strictObject({
+  planDocuments: planningDataSchema.shape.planDocuments,
   schemaVersion: z.literal("1.0.0"),
   scopeHash: z.string().regex(/^[0-9a-f]{16}$/),
   compiledAtUtc: timestampSchema,
@@ -538,6 +574,7 @@ export const compiledPreviewSchema = z.strictObject({
 export type CompiledPreview = z.infer<typeof compiledPreviewSchema>;
 
 export const surfaceDataModelSchema = z.strictObject({
+  ...planningDataSchema.omit({ workloadConfirmed: true }).shape,
   model: previewModelSchema,
   diff: healthDiffSchema,
   signals: z.array(healthSignalSchema),
@@ -563,6 +600,8 @@ export const committedSurfaceSchema = z.strictObject({
 export type CommittedSurface = z.infer<typeof committedSurfaceSchema>;
 
 export const builderStateSchema = z.strictObject({
+  ...planningDataSchema.omit({ planDocuments: true }).shape,
+  deepAnalysisCompleted: z.boolean().optional(),
   modelName: z.string(),
   resourceGroup: z.string().min(1),
   location: z.string().min(1),

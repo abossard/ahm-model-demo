@@ -45,7 +45,7 @@ builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
         policy.WithOrigins(origins)
             .AllowCredentials()
             .WithMethods("GET", "POST")
-            .WithHeaders("Content-Type")
+            .WithHeaders("Content-Type", "Authorization")
             .WithExposedHeaders(
                 "X-Session-Id",
                 "X-Session-Base-Revision",
@@ -58,7 +58,8 @@ builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
                 "X-Turn-Tokens-Total",
                 "X-Turn-Tokens-Cached",
                 "X-Turn-Tokens-Reasoning",
-                "X-Turn-Latency-Ms");
+                "X-Turn-Latency-Ms",
+                "X-Entra-Claims");
     }
 }));
 
@@ -116,10 +117,19 @@ builder.Services.AddSingleton(sp => new A2uiBuilderTransport(
     ResolveBuilderAgentName(sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<AgentTransportOptions>().AgentName)));
 
 builder.Services.AddHttpClient("AzureArm", client => client.Timeout = TimeSpan.FromSeconds(30));
+builder.Services.AddHttpClient("EntraObo", client => client.Timeout = TimeSpan.FromSeconds(15));
+builder.Services.AddSingleton<IEntraOboService>(sp => new EntraOboService(
+    sp.GetRequiredService<IHttpClientFactory>().CreateClient("EntraObo"),
+    sp.GetRequiredService<IConfiguration>()));
 builder.Services.AddSingleton<IAzureResourceDiscoveryService>(sp =>
 {
     var config = sp.GetRequiredService<IConfiguration>();
     return new AzureResourceDiscoveryService(sp.GetRequiredService<IHttpClientFactory>().CreateClient("AzureArm"), CreateCredential(config), config);
+});
+builder.Services.AddSingleton<IAzureDeepAnalysisService>(sp =>
+{
+    var config = sp.GetRequiredService<IConfiguration>();
+    return new AzureDeepAnalysisService(sp.GetRequiredService<IHttpClientFactory>().CreateClient("AzureArm"), CreateCredential(config));
 });
 
 builder.Services.AddSingleton<IChatClient>(sp => builder.Configuration["Generator:Provider"] switch
@@ -162,6 +172,8 @@ app.MapGet("/healthz", (IAgentTransport transport, UiCatalog uiCatalog, A2uiBuil
         dedicated = !string.IsNullOrWhiteSpace(configuration["A2UI_AGENT_NAME"])
     }
 }));
+
+app.MapGet("/api/auth/config", (IEntraOboService obo) => Results.Ok(obo.Config));
 
 app.MapGet("/api/catalog", (UiCatalog uiCatalog) =>
     Results.Text(uiCatalog.Specification, "application/json; charset=utf-8"));

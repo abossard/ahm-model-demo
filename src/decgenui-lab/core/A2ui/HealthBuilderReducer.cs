@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace DecGenUiLab.Core.A2ui;
 
@@ -38,7 +39,11 @@ public static class HealthBuilderReducer
             if (fault is null)
                 working = next;
             else
-                errors.Add(new DomainError(fault.Code, fault.Message, $"/mutations/{index}{fault.Path}", true));
+                errors.Add(new DomainError(
+                    fault.Code,
+                    fault.Message,
+                    fault.Code == "INTENT_INCOMPLETE" ? fault.Path : $"/mutations/{index}{fault.Path}",
+                    true));
         }
 
         errors.AddRange(CheckInvariants(working));
@@ -71,7 +76,16 @@ public static class HealthBuilderReducer
                     ResourceGroup = m.ResourceGroup ?? state.ResourceGroup,
                     Location = m.Location ?? state.Location
                 }, null),
-            SetWorkloadMutation m => (state with { WorkloadClass = m.WorkloadClass, ArchitectureFlavor = m.ArchitectureFlavor }, null),
+            SetWorkloadMutation m => (state with
+            {
+                WorkloadClass = m.WorkloadClass,
+                ArchitectureFlavor = m.ArchitectureFlavor,
+                WorkloadConfirmed = m.Confirmed ?? state.WorkloadConfirmed
+            }, null),
+            ProposeIntentHypothesesMutation m => ProposeIntentHypotheses(state, m),
+            ResolveIntentHypothesisMutation m => ResolveIntentHypothesis(state, m),
+            SetQuestionListMutation m => SetQuestionList(state, m),
+            ResolveQuestionMutation m => ResolveQuestion(state, m, nowUtc),
             SetOutcomesMutation m => SetOutcomes(state, m),
             SetImpactMutation m => EditImpact(state, m.TargetKind, m.FlowId, m.ComponentId, m.BindingId, m.Impact),
             ClearImpactMutation m => EditImpact(state, m.TargetKind, m.FlowId, m.ComponentId, m.BindingId, null),
@@ -128,6 +142,18 @@ public static class HealthBuilderReducer
                     ? (component with { Signals = [.. component.Signals.Where(signal => signal.Id != m.SignalId)] }, null)
                     : (component, new Fault("NOT_FOUND", "/signalId", $"Signal '{m.SignalId}' does not exist in component '{m.ComponentId}'."))),
             RecordPlanningAnswerMutation m => RecordAnswer(state, m, nowUtc),
+            SetStageMutation m when m.Stage is "analysis" or "plan" or "review"
+                && (state.QuestionList ?? []).Any(question => question.Status == "open") =>
+                Reject(state, "INTENT_INCOMPLETE", "/stage", "Resolve or skip all open questions in the Question list before advancing past intent."),
+            SetStageMutation m when m.Stage is "plan" or "review"
+                && (state.Flows.Count == 0
+                    || state.Flows.Any(flow => flow.Components.Count == 0
+                        || flow.Components.All(component => component.Signals.Count == 0))) =>
+                Reject(state, "MODEL_INCOMPLETE", "/stage", "Add at least one flow with components, bound resources and signals before entering plan or review."),
+            SetStageMutation m when m.Stage == "review"
+                && UnboundSelectedResourceIds(state) is { Count: > 0 } unbound =>
+                Reject(state, "MODEL_INCOMPLETE", "/stage",
+                    $"Map every selected resource to a component or deselect it before entering review. Unbound selected resourceIds: {string.Join(", ", unbound)}."),
             SetStageMutation m => (state with { Stage = m.Stage }, null),
             _ => Reject(state, "INVALID_MUTATION", "", "The mutation type is not supported.")
         };
@@ -179,6 +205,111 @@ public static class HealthBuilderReducer
         return (state with { Outcomes = mutation.Outcomes }, null);
     }
 
+    private static (HealthBuilderState, Fault?) ProposeIntentHypotheses(
+        HealthBuilderState state,
+        ProposeIntentHypothesesMutation mutation)
+    {
+        var hypotheses = (state.IntentHypotheses ?? []).ToList();
+        foreach (var proposed in mutation.Hypotheses)
+        {
+            var index = hypotheses.FindIndex(existing => existing.Id == proposed.Id);
+            if (index < 0)
+                hypotheses.Add(proposed);
+            else
+                hypotheses[index] = proposed;
+        }
+
+        return (state with { IntentHypotheses = hypotheses }, null);
+    }
+
+    private static (HealthBuilderState, Fault?) ResolveIntentHypothesis(
+        HealthBuilderState state,
+        ResolveIntentHypothesisMutation mutation)
+    {
+        var hypotheses = (state.IntentHypotheses ?? []).ToList();
+        var index = hypotheses.FindIndex(hypothesis => hypothesis.Id == mutation.HypothesisId);
+        if (index < 0)
+            return Reject(state, "NOT_FOUND", "/hypothesisId", $"Intent hypothesis '{mutation.HypothesisId}' does not exist.");
+
+        var hypothesis = hypotheses[index];
+        var updated = hypothesis with
+        {
+            Status = mutation.Status,
+            SuggestedValue = mutation.EditedValue ?? hypothesis.SuggestedValue
+        };
+        hypotheses[index] = updated;
+
+        var confirmsWorkload = hypothesis.Kind == "workload_class" && mutation.Status is "accepted" or "edited";
+        var workloadClass = confirmsWorkload
+            ? FirstNonBlank(mutation.EditedValue, updated.SuggestedValue, updated.Title) ?? state.WorkloadClass
+            : state.WorkloadClass;
+        return (state with
+        {
+            IntentHypotheses = hypotheses,
+            WorkloadClass = workloadClass,
+            WorkloadConfirmed = confirmsWorkload || state.WorkloadConfirmed
+        }, null);
+    }
+
+    private static (HealthBuilderState, Fault?) SetQuestionList(
+        HealthBuilderState state,
+        SetQuestionListMutation mutation)
+    {
+        var previous = state.QuestionList ?? [];
+        var questions = mutation.Questions.Select(question =>
+        {
+            var resolved = previous.FirstOrDefault(existing =>
+                existing.Id == question.Id && existing.Status is "answered" or "skipped");
+            return resolved is null ? question : question with
+            {
+                Status = resolved.Status,
+                SelectedOptions = resolved.SelectedOptions,
+                FreeformText = resolved.FreeformText
+            };
+        }).ToArray();
+        return (state with { QuestionList = questions }, null);
+    }
+
+    private static (HealthBuilderState, Fault?) ResolveQuestion(
+        HealthBuilderState state,
+        ResolveQuestionMutation mutation,
+        DateTimeOffset nowUtc)
+    {
+        var questions = (state.QuestionList ?? []).ToList();
+        var index = questions.FindIndex(question => question.Id == mutation.QuestionId);
+        if (index < 0)
+            return Reject(state, "NOT_FOUND", "/questionId", $"Question '{mutation.QuestionId}' does not exist in the Question list.");
+
+        var selected = (mutation.SelectedOptions ?? [])
+            .Where(option => !string.IsNullOrWhiteSpace(option))
+            .ToArray();
+        var hasFreeform = !string.IsNullOrWhiteSpace(mutation.FreeformText);
+        if (mutation.Status == "answered" && selected.Length == 0 && !hasFreeform)
+            return Reject(state, "INVALID_VALUE", "/selectedOptions",
+                "An answered question needs at least one selected option or non-blank freeform text.");
+
+        questions[index] = questions[index] with
+        {
+            Status = mutation.Status,
+            SelectedOptions = mutation.SelectedOptions,
+            FreeformText = mutation.FreeformText
+        };
+        var ledgerState = mutation.Status == "answered" ? "known" : "unknown";
+        var entry = new AnswerLedgerEntry(
+            mutation.QuestionId,
+            ledgerState,
+            mutation.Provenance ?? (mutation.Status == "answered" ? "user" : "assumption"),
+            ScopeHashCalculator.Compute(state),
+            nowUtc,
+            state.AnswerLedger.Count == 0 ? 1 : state.AnswerLedger.Max(item => item.Sequence) + 1,
+            mutation.Status == "answered" ? CombinedAnswer(selected, mutation.FreeformText) : null);
+        return (state with
+        {
+            QuestionList = questions,
+            AnswerLedger = [.. state.AnswerLedger, entry]
+        }, null);
+    }
+
     /// <summary>A flow has no impact of its own. Its impact is the impact of its components.</summary>
     private static (HealthBuilderState, Fault?) EditImpact(
         HealthBuilderState state, string targetKind, string flowId, string? componentId, string? bindingId, string? impact)
@@ -190,19 +321,38 @@ public static class HealthBuilderReducer
         {
             "flow" => EditFlow(state, flowId, flow => (flow with
             {
-                Components = [.. flow.Components.Select(component => component with { Impact = impact })]
+                Components = [.. flow.Components.Select(component => component with
+                {
+                    Impact = impact,
+                    ResourceBindings = [.. component.ResourceBindings.Select(binding => binding with { Impact = impact ?? "Standard" })]
+                })]
             }, null)),
-            "component" when componentId is not null => EditComponent(state, flowId, componentId, component => (component with { Impact = impact }, null)),
+            "component" when componentId is not null => EditComponent(state, flowId, componentId, component => (component with
+            {
+                Impact = impact,
+                ResourceBindings = [.. component.ResourceBindings.Select(binding => binding with { Impact = impact ?? "Standard" })]
+            }, null)),
             "resourceBinding" when componentId is not null && bindingId is not null => EditComponent(state, flowId, componentId, component =>
-                component.ResourceBindings.Any(binding => binding.Id == bindingId)
-                    ? (component with
-                    {
-                        ResourceBindings = [.. component.ResourceBindings.Select(binding => binding.Id == bindingId ? binding with { Impact = impact ?? "Standard" } : binding)]
-                    }, null)
-                    : (component, new Fault("NOT_FOUND", "/bindingId", $"Binding '{bindingId}' does not exist in component '{componentId}'."))),
+            {
+                if (!component.ResourceBindings.Any(binding => binding.Id == bindingId))
+                    return (component, new Fault("NOT_FOUND", "/bindingId", $"Binding '{bindingId}' does not exist in component '{componentId}'."));
+                var updatedBindings = component.ResourceBindings
+                    .Select(binding => binding.Id == bindingId ? binding with { Impact = impact ?? "Standard" } : binding)
+                    .ToArray();
+                return (component with
+                {
+                    Impact = StrongestImpact(updatedBindings),
+                    ResourceBindings = updatedBindings
+                }, null);
+            }),
             _ => Reject(state, "INVALID_VALUE", "/targetKind", "The target needs the component and binding ids its kind names.")
         };
     }
+
+    private static string StrongestImpact(IReadOnlyList<ResourceBinding> bindings) =>
+        bindings.Any(binding => binding.Impact == "Standard") ? "Standard"
+        : bindings.Any(binding => binding.Impact == "Limited") ? "Limited"
+        : "Suppressed";
 
     private static (HealthBuilderState, Fault?) RecordAnswer(HealthBuilderState state, RecordPlanningAnswerMutation mutation, DateTimeOffset nowUtc)
     {
@@ -217,7 +367,21 @@ public static class HealthBuilderReducer
             nowUtc,
             state.AnswerLedger.Count == 0 ? 1 : state.AnswerLedger.Max(item => item.Sequence) + 1,
             mutation.State == "known" ? mutation.Value : null);
-        return (state with { AnswerLedger = [.. state.AnswerLedger, entry] }, null);
+        var questions = state.QuestionList ?? [];
+        var syncedStatus = mutation.State switch
+        {
+            "known" => "answered",
+            "unknown" or "declined" => "skipped",
+            _ => null
+        };
+        if (syncedStatus is not null)
+            questions = [.. questions.Select(question =>
+                question.Id == mutation.QuestionId ? question with { Status = syncedStatus } : question)];
+        return (state with
+        {
+            AnswerLedger = [.. state.AnswerLedger, entry],
+            QuestionList = questions
+        }, null);
     }
 
     private static (HealthBuilderState, Fault?) EditFlow(HealthBuilderState state, string flowId, Func<HealthFlow, (HealthFlow, Fault?)> edit)
@@ -255,6 +419,49 @@ public static class HealthBuilderReducer
     private static (HealthBuilderState, Fault?) Reject(HealthBuilderState state, string code, string path, string message) =>
         (state, new Fault(code, path, message));
 
+    private static string? FirstNonBlank(params string?[] values) =>
+        values.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
+
+    private static IReadOnlyList<string> UnboundSelectedResourceIds(HealthBuilderState state)
+    {
+        if (state.SelectedResourceIds.Count == 0)
+            return [];
+        var bound = state.Flows
+            .SelectMany(flow => flow.Components)
+            .SelectMany(component => component.ResourceBindings)
+            .Select(binding => binding.ResourceId)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return [.. state.SelectedResourceIds.Where(id => !bound.Contains(id))];
+    }
+
+    private static JsonNode? CombinedAnswer(IReadOnlyList<string> selectedOptions, string? freeformText)
+    {
+        var hasFreeform = !string.IsNullOrWhiteSpace(freeformText);
+        if (selectedOptions.Count == 1 && !hasFreeform)
+            return JsonValue.Create(selectedOptions[0]);
+        if (selectedOptions.Count == 0 && hasFreeform)
+            return JsonValue.Create(freeformText);
+        if (selectedOptions.Count > 1 && !hasFreeform)
+        {
+            var choices = new JsonArray();
+            foreach (var option in selectedOptions)
+                choices.Add(option);
+            return choices;
+        }
+
+        var answer = new JsonObject();
+        if (selectedOptions.Count > 0)
+        {
+            var choices = new JsonArray();
+            foreach (var option in selectedOptions)
+                choices.Add(option);
+            answer["selectedOptions"] = choices;
+        }
+        if (hasFreeform)
+            answer["freeformText"] = freeformText;
+        return answer;
+    }
+
     private static Dictionary<string, AzureResourceRecord> Lookup(HealthBuilderState state) =>
         state.AvailableResources.ToDictionary(resource => resource.Id, StringComparer.OrdinalIgnoreCase);
 
@@ -285,6 +492,7 @@ public static class HealthBuilderReducer
     {
         var lookup = Lookup(state);
         var flowIds = new HashSet<string>(StringComparer.Ordinal);
+        var flowNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var componentIds = new HashSet<string>(StringComparer.Ordinal);
         var bindingIds = new HashSet<string>(StringComparer.Ordinal);
         var signalIds = new HashSet<string>(StringComparer.Ordinal);
@@ -296,6 +504,8 @@ public static class HealthBuilderReducer
             var flow = state.Flows[f];
             if (!flowIds.Add(flow.Id))
                 yield return Error("DUPLICATE_ID", $"/flows/{f}/id", $"Flow id '{flow.Id}' is used more than once.");
+            if (!string.IsNullOrWhiteSpace(flow.Name) && !flowNames.Add(flow.Name.Trim()))
+                yield return Error("DUPLICATE_FLOW", $"/flows/{f}/name", $"Flow '{flow.Name}' already exists. Use update_flow or remove_flow instead of duplicating it.");
 
             for (var c = 0; c < flow.Components.Count; c++)
             {
@@ -306,11 +516,15 @@ public static class HealthBuilderReducer
                 if (component.Impact is not null && !Impacts.Contains(component.Impact))
                     yield return Error("INVALID_VALUE", $"{at}/impact", $"Impact '{component.Impact}' is not one of {string.Join(", ", Impacts)}.");
 
+                var componentResourceIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 for (var b = 0; b < component.ResourceBindings.Count; b++)
                 {
                     var binding = component.ResourceBindings[b];
                     if (!bindingIds.Add(binding.Id))
                         yield return Error("DUPLICATE_ID", $"{at}/resourceBindings/{b}/id", $"Binding id '{binding.Id}' is used more than once.");
+                    if (!componentResourceIds.Add(binding.ResourceId))
+                        yield return Error("DUPLICATE_BINDING", $"{at}/resourceBindings/{b}/resourceId",
+                            $"Resource '{binding.ResourceId}' is already bound in component '{component.Id}'.");
                     if (!lookup.ContainsKey(binding.ResourceId))
                         yield return Error("UNKNOWN_RESOURCE", $"{at}/resourceBindings/{b}/resourceId", $"'{binding.ResourceId}' is not in availableResources.");
                     if (!Impacts.Contains(binding.Impact))
@@ -361,6 +575,15 @@ public static class HealthBuilderReducer
             if (summary.Length > 0)
                 gaps.Add(new OpenGap($"gap-{entry.QuestionId}", summary, entry.Provenance, entry.QuestionId, Severity: severity));
         }
+
+        foreach (var question in (state.QuestionList ?? []).Where(question => question.Status == "open"))
+            if (!gaps.Any(gap => gap.QuestionId == question.Id))
+                gaps.Add(new OpenGap(
+                    $"gap-question-{ScopeHashCalculator.Fnv1a(question.Id)}",
+                    question.Prompt,
+                    "user",
+                    question.Id,
+                    Severity: "warning"));
 
         if (state.Flows.Count == 0)
             return gaps;

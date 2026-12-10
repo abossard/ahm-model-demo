@@ -138,6 +138,26 @@ public sealed record OpenGap(
     IReadOnlyList<string>? TargetResourceIds = null,
     string? Severity = null);
 
+public sealed record IntentHypothesis(
+    string Id,
+    string Kind,
+    string Title,
+    string? Rationale = null,
+    string? SuggestedValue = null,
+    string Status = "proposed");
+
+public sealed record PlanningQuestionItem(
+    string Id,
+    string Topic,
+    string Prompt,
+    string? Rationale = null,
+    IReadOnlyList<string>? Options = null,
+    bool AllowFreeform = true,
+    string? DefaultOption = null,
+    string Status = "open",
+    IReadOnlyList<string>? SelectedOptions = null,
+    string? FreeformText = null);
+
 public sealed record ChatEntry(string Id, string Role, string Text, string TurnId, int Revision, DateTimeOffset TimestampUtc);
 
 public sealed record DomainError(string Code, string Message, string? Path = null, bool? Repairable = null);
@@ -185,6 +205,15 @@ public sealed record Readiness(
 
 public sealed record Milestone(string Id, string Label, string Status, string? Detail = null);
 
+public sealed record PlanDocuments(string PlanMarkdown, string ModelSpecMarkdown, DateTimeOffset GeneratedAtUtc);
+
+public sealed record ModelTopologyIndex(
+    string RootEntityName,
+    IReadOnlyDictionary<string, string> FlowEntities,
+    IReadOnlyDictionary<(string FlowId, string ComponentId), string> ComponentEntities,
+    IReadOnlyDictionary<(string FlowId, string ComponentId, string BindingId), string> BindingEntities,
+    IReadOnlyDictionary<string, string> LinkNames);
+
 public sealed record CompiledPreview(
     string SchemaVersion,
     string ScopeHash,
@@ -194,7 +223,9 @@ public sealed record CompiledPreview(
     IReadOnlyList<HealthSignalSpec> Signals,
     Readiness Readiness,
     IReadOnlyList<Milestone> Milestones,
-    IReadOnlyList<DomainError> DomainErrors)
+    IReadOnlyList<DomainError> DomainErrors,
+    PlanDocuments? PlanDocuments = null,
+    [property: JsonIgnore] ModelTopologyIndex? Topology = null)
 {
     public const string CurrentSchemaVersion = "1.0.0";
 
@@ -207,8 +238,9 @@ public sealed record CompiledPreview(
         [],
         new Readiness(0, 100, "empty", 0, 0, 0, 0, false),
         [
-            new Milestone("resources", "Resources", "active"),
-            new Milestone("model", "Model", "pending"),
+            new Milestone("intent", "Intent & questions", "active"),
+            new Milestone("analysis", "Deep analysis", "pending"),
+            new Milestone("plan", "Build plan", "pending"),
             new Milestone("review", "Review", "pending")
         ],
         []);
@@ -255,30 +287,38 @@ public sealed record HealthBuilderState(
     IReadOnlyList<ChatEntry> ChatHistory,
     CompiledPreview CompiledPreview,
     DataModelOwnership DataModelOwnership,
-    CommittedSurface? Surface = null)
+    CommittedSurface? Surface = null,
+    bool WorkloadConfirmed = false,
+    IReadOnlyList<IntentHypothesis>? IntentHypotheses = null,
+    IReadOnlyList<PlanningQuestionItem>? QuestionList = null,
+    bool DeepAnalysisCompleted = false)
 {
     /// <summary>A new state for a starter workload. No resource is selected yet.</summary>
     public static HealthBuilderState FromStarter(StarterWorkloadCatalog catalog, string workloadId, string modelName, DateTimeOffset nowUtc)
     {
         var workload = catalog.Workloads.Single(item => item.Id == workloadId);
         var members = workload.ResourceIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var blind = string.Equals(workload.WorkloadClass, "unclassified", StringComparison.OrdinalIgnoreCase);
         var state = new HealthBuilderState(
             modelName,
             workload.ResourceGroup,
             workload.Location,
             workload.WorkloadClass,
-            workload.ArchitectureFlavor,
-            workload.Outcomes,
+            blind ? "unknown" : workload.ArchitectureFlavor,
+            blind ? [] : workload.Outcomes,
             [.. catalog.Resources.Where(resource => members.Contains(resource.Id))],
             [],
             new Dictionary<string, ResourceOverride>(StringComparer.OrdinalIgnoreCase),
             [],
             [],
             [],
-            "resources",
+            "intent",
             [],
             CompiledPreview.Empty("", nowUtc),
-            DataModelOwnership.Frozen);
+            DataModelOwnership.Frozen,
+            IntentHypotheses: [],
+            QuestionList: [],
+            WorkloadConfirmed: false);
         return state with { CompiledPreview = CompiledPreview.Empty(ScopeHashCalculator.Compute(state), nowUtc) };
     }
 }
@@ -376,6 +416,10 @@ public sealed record SubmitA2uiMessagesOutput(
 [JsonDerivedType(typeof(DeselectResourcesMutation), "deselect_resources")]
 [JsonDerivedType(typeof(SetModelIdentityMutation), "set_model_identity")]
 [JsonDerivedType(typeof(SetWorkloadMutation), "set_workload")]
+[JsonDerivedType(typeof(ProposeIntentHypothesesMutation), "propose_intent_hypotheses")]
+[JsonDerivedType(typeof(ResolveIntentHypothesisMutation), "resolve_intent_hypothesis")]
+[JsonDerivedType(typeof(SetQuestionListMutation), "set_question_list")]
+[JsonDerivedType(typeof(ResolveQuestionMutation), "resolve_question")]
 [JsonDerivedType(typeof(SetOutcomesMutation), "set_outcomes")]
 [JsonDerivedType(typeof(SetImpactMutation), "set_impact")]
 [JsonDerivedType(typeof(ClearImpactMutation), "clear_impact")]
@@ -407,7 +451,20 @@ public sealed record DeselectResourcesMutation(IReadOnlyList<string> ResourceIds
 
 public sealed record SetModelIdentityMutation(string ModelName, string? ResourceGroup = null, string? Location = null) : DomainMutation;
 
-public sealed record SetWorkloadMutation(string WorkloadClass, string ArchitectureFlavor) : DomainMutation;
+public sealed record SetWorkloadMutation(string WorkloadClass, string ArchitectureFlavor, bool? Confirmed = null) : DomainMutation;
+
+public sealed record ProposeIntentHypothesesMutation(IReadOnlyList<IntentHypothesis> Hypotheses) : DomainMutation;
+
+public sealed record ResolveIntentHypothesisMutation(string HypothesisId, string Status, string? EditedValue = null) : DomainMutation;
+
+public sealed record SetQuestionListMutation(IReadOnlyList<PlanningQuestionItem> Questions) : DomainMutation;
+
+public sealed record ResolveQuestionMutation(
+    string QuestionId,
+    string Status,
+    IReadOnlyList<string>? SelectedOptions = null,
+    string? FreeformText = null,
+    string? Provenance = null) : DomainMutation;
 
 public sealed record SetOutcomesMutation(IReadOnlyList<Outcome> Outcomes) : DomainMutation;
 

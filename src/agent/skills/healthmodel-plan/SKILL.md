@@ -78,6 +78,40 @@ These are the important health modelling terms that we want to introduce to the 
 - the user can also point to an existing modelspec or ask for a different way to keep track
 - treat the modelspec as "code", so don't add prose, but provable, reliable information in a clear structure
 
+### Use the four-stage interactive builder
+- Run the builder in this order: `intent`, `analysis`, `plan`, and `review`.
+- Keep the current stage and the next gate visible to the user.
+
+#### Stage 1: `intent`
+- Inspect the discovered inventory and compare it with the evidence that a complete model needs.
+- Record each gap in scope, user outcome, user flow, component, resource, or telemetry.
+- Propose candidate **Intent hypotheses** for the workload class, goals, outcomes, and scope.
+- Treat every Intent hypothesis as tentative until the user confirms, edits, or rejects it.
+- Build an ordered **Question list** from the user-owned gaps and unconfirmed Intent hypotheses.
+- Give each question an `open`, `answered`, or `skipped` status.
+- Give each question candidate multiple-choice options, freeform input, and a skip action.
+- Record a skipped answer as an explicit assumption.
+- Show the tentative inventory, flows, and gaps as a live skeleton preview on the nested graph.
+- Do not present the skeleton as confirmed intent or as a verified model.
+
+#### Stage 2: `analysis`
+- Enter this stage only after every item in the Question list is answered or skipped as an assumption.
+- Read live Azure Resource Health, ARM properties, and metric baselines in the confirmed scope.
+- Verify which resources, relationships, and signals have live evidence.
+- Refine the user flows and system components from that evidence.
+- Keep each inferred or denied observation distinct from verified evidence.
+
+#### Stage 3: `plan`
+- Compile the complete health model in the three layers that [Cover every user flow](#cover-every-user-flow) defines.
+- Update the live nested graph after each material plan change.
+- Generate `plan.md` and `modelspec.md` from the templates.
+- Keep every diagram, signal, assumption, gap, and failure scenario consistent with the two documents.
+
+#### Stage 4: `review`
+- Present the complete diff beside the affected graph objects.
+- Show open assumptions, failure scenarios, and verified signals for user review.
+- Keep unverified findings and open gaps visible without blocking review.
+
 ### Capture context and sources
 - at the top most of the modelspec are the user flows, which is what other people, stakeholders, see and expect from the health model subject
 - give stable identities to the collected data and sources and reference them in decisions. It should be transparent where information comes from and on what decisions are based on
@@ -93,25 +127,46 @@ These are the important health modelling terms that we want to introduce to the 
 - classify each gap as `research/lookup` for discoverable facts, `user input` for when a user input is required, or `assumption` for a default you chose that the user can change later
 
 ### Cover every user flow
-- keep the model small enough to read at a glance: group similar user flows into one larger flow (e.g. "search products" and "browse categories" become "find products"), and put signals that belong together on the same entity instead of one entity per signal
+- keep the model small enough to read at a glance: group similar user flows into one larger flow (e.g. "read records" and "search records" become "retrieve records"), and put signals that belong together on the same entity instead of one entity per signal
 - a separate entity has to earn its place: its own meaning for the user, its own owner, alert or health objective, or a different impact (e.g. an optional dependency)
 - never drop a flow because it has no telemetry of its own (e.g. a batch or ingestion job): model it with the platform metrics of the resources it uses, and record the missing flow-level signal as a gap
 - model what is deployed, or what is on by default when nothing is deployed (check the IaC parameters, deployment settings and, if you can read it, the deployed resources); list optional features that are off as "not modelled" in plan.md, so the user can ask to add them
 - build three layers, each rolling up into the one above:
-  1. **user flows**: what users do (e.g. "Browse products", "Complete a purchase"); virtual entities, usually without signals
-  2. **system components** (also called system flows): one level of functional parts that make the user flows work, named by what they do, not by the Azure service (e.g. "Storefront API", "Product catalog", "Search service", "Payment gateway"); virtual entities under the user flow they serve
-  3. **Azure resources**: directly under each component, entities bound to the concrete resource (e.g. "Search service" over the Azure AI Search instance), with its platform metrics. Give them a technical name that identifies the resource, and the sub-resource where it matters, and is unique in the whole model (e.g. `AI Search: products-index`, `Azure SQL: orders`, or a resource name with its location when two look alike); never repeat the component's name. If a name is only known after deployment, the build fills it in
-- build a tree, not a network: every entity has a single parent. When two flows use the same component or resource, give each flow its own entity for it, with the signals that matter for that flow (e.g. "Storefront API" under Browse with failed catalog requests, and under Checkout with failed checkout requests). Each flow's rollup stays readable, and each copy can have its own thresholds
+  1. **user flows**: what callers or operators rely on (e.g. "Read records", "Submit work"); virtual entities, usually without signals
+  2. **system components** (also called system flows): one level of functional parts that make the user flows work, named by what they do, not by the Azure service (e.g. "Primary API", "Record store", "Search index", "External gateway"); virtual entities under the user flow they serve
+  3. **Azure resources**: directly under each component, entities bound to the concrete resource (e.g. "Search index" over the Azure AI Search instance), with its platform metrics. Give them a technical name that identifies the resource, and the sub-resource where it matters, and is unique in the whole model (e.g. `AI Search: records-index`, `Azure SQL: primary-db`, or a resource name with its location when two look alike); never repeat the component's name. If a name is only known after deployment, the build fills it in
+- build a tree, not a network: every entity has a single parent. When two flows use the same component or resource, give each flow its own entity for it, with the signals that matter for that flow (e.g. "Primary API" under Read with failed read requests, and under Submit with failed write requests). Each flow's rollup stays readable, and each copy can have its own thresholds
 - when the model already exists, keep its entity names (their health history stays with them) and mark each relationship whose parent or child changes as a replacement: Azure can't change it in place, see [healthmodel-build](../healthmodel-build/SKILL.md)
 - a system component is not a renamed user flow: if every user flow has exactly one system component under it, you have restated the flows; a flow usually needs several components
-- avoid entities with a single child, they add a level without meaning: merge a virtual entity into its only virtual child (no "Knowledge index" over just "Search service"). The one exception is a component over its single Azure resource, because that boundary keeps the component's history when the resource is replaced
+- avoid entities with a single child, they add a level without meaning: merge a virtual entity into its only virtual child (no "Query index" over just "Search index"). The one exception is a component over its single Azure resource, because that boundary keeps the component's history when the resource is replaced
 - prefer abstraction: flows and components describe function and stay valid when the technology changes; only the resource entities carry concrete Azure resource names and types
 - flows and components live as long as the workload, while Azure resources come and go: a resource can be replaced underneath a stable component, and the flows and components keep their health history (deleting an entity deletes its history)
 - measure what users experience (failed requests, latency, throttling) on the system component that serves it, as a query on the Log Analytics or Azure Monitor workspace that holds the telemetry; platform metrics sit on the Azure resource entities
 - for each user flow, trace the system components and resources it depends on; every leaf entity needs at least one signal, otherwise it shows Unknown, and never copy a child's signal onto a parent
 - use the features that make the model useful: health objectives and alerts on user flows, limited impact for optional dependencies (required ones keep standard impact), signal definitions for repeated signals, nested models for separately owned platforms
-- walk through 2-4 failure scenarios ("if the database is down, Order processing turns Unhealthy, Complete a purchase turns Unhealthy, the purchase alert fires") to check the rollup gives the right state, and show them in plan.md; list every entity whose state changes, including other flows that use the same resource and the root
+- walk through 2-4 failure scenarios ("if the database is down, Write processing turns Unhealthy, Submit work turns Unhealthy, the workflow alert fires") to check the rollup gives the right state, and show them in plan.md; list every entity whose state changes, including other flows that use the same resource and the root
 - before finishing, check coverage: no user flow without signals underneath it, no leaf entity without signals, every resource in the diagram backs a component, components aren't one-to-one copies of the flows, no virtual entity has a single virtual child, and every entity has exactly one parent
+
+### Dynamic workload classes, outcomes, and adaptive questions
+- Do not assume a fixed list of workload classes or outcomes, and do not assume any business vertical or industry domain.
+- Derive `suggestedWorkloads` on the fly from the observed Azure resource inventory and available evidence:
+  - Emit each workload with `id`, `label`, `rationale`, `backed` (`true` when selected resources match it), `matchedResourceIds`, `expectedResourceTypes`, and `provenance`.
+- Derive `suggestedOutcomes` on the fly for those workloads:
+  - Emit each outcome with `id` (`O_...`), `label`, `summary`, `backed`, `requiredResourceTypes`, `missingResourceTypes`, `relatedWorkloadIds`, and `provenance`.
+- Emit structured adaptive `questions` for every user-owned decision:
+  - Include `id` (`Q_...`), `decisionKey`, short `title`, `gap_refs`, `question`, `rationale`, `scope` (`node` or `workload`), `targetNodeId`, `targetResourceIds`, `priorityFactors` (`decisionImpact`, `downstreamGain`, `uncertainty`, `answerBurden`), `dependsOn`, `provenance`, and a typed `widget` (`boolean`, `single_select`, `multi_select`, `number`, `select_resource`, or `text`) with a grounded `proposed` value when evidence supports one.
+- Tag explicit `provenance` (`azure_verified`, `inferred`, `user_provided`, `uncertain`, `needs_input`) on rows, flows, components, metrics, planned alerts, suggested workloads, suggested outcomes, and questions.
+- Emit 3 to 5 concise `executionSteps` milestones (`id`, `label`, `status`, `detail`) so operators see what the analysis inspected and derived.
+
+### Rule-based rich-UI questioning heuristics
+- Keep user input click-first: express scope, topology, impact, and objective decisions with enabled `single_select`, `multi_select`, `boolean`, or `number` controls rather than freeform text whenever finite options follow from the ARM inventory.
+- Disambiguate duplicate ARM resource types individually: when two or more discovered resources share one ARM type (for example multiple compute services, storage accounts, databases, AI accounts, or messaging brokers), ask one independent role and impact question (`Primary critical path / Standard`, `Secondary or background / Limited`, `Non-production or out of scope / Exclude`) per resource instance, showing its resource name and observed metric summary. Never collapse distinct instances into one coarse option.
+- Enumerate all observed ingress-to-compute path combinations: when the inventory contains an edge or gateway tier (Front Door, Application Gateway, API Management) and one or more compute tiers (AKS, Container Apps, App Service, Functions), offer every realistic gateway-to-compute combination (including multi-compute paths) as clickable options.
+- Separate distinct messaging and storage roles: when multiple messaging types or both transactional databases and object stores exist, ask an independent role and impact choice per resource, and use multi-select when one compute unit can consume multiple event sources.
+- Exclude observability sources and infrastructure noise by default: treat Log Analytics workspaces (`Microsoft.OperationalInsights/workspaces`), Application Insights (`Microsoft.Insights/components`), web tests (`Microsoft.Insights/webtests`), diagnostic settings, NICs, disks, VNets, and action groups as signal sources or out-of-scope noise, never as workload entities (not even `Limited` or `Suppressed`), unless the user explicitly asks to model them as entities.
+- Separate interactive user flows from asynchronous system flows: when the inventory contains both a synchronous ingress/API tier and an asynchronous broker, workflow, indexing, or batch processing tier (Service Bus, Event Hubs, Event Grid, Logic Apps, Data Factory, background Functions or Container Apps), model them as separate flows with their own components, availability objectives, and latency or freshness objectives instead of merging them into one flow.
+- Collect numeric health objectives and per-resource impact with clickable controls before review: in `analysis`, `plan`, and any `refine` action, render pre-filled per-resource `Standard / Limited / Exclude` choices for every non-noise resource alongside per-flow availability presets (`99.99%`, `99.95%`, `99.9%`, `99.5%`, `99.0%`) and latency or processing-time presets (`< 250 ms`, `< 500 ms`, `< 800 ms`, `< 2 s`, `< 3 s`, `< 5 s` for synchronous flows; `< 60 s`, `< 5 min`, `< 10 min`, `< 15 min`, `< 1 h` for asynchronous flows). Copy exact user-chosen numbers into flow health objectives, outcomes, and signal thresholds, never substituting a different number.
+- Synchronize topology, impact, stage, and documents on every edit: commit every user correction through typed domain mutations before replying, modify existing flows and components in place rather than appending duplicates, align component impact and resource-binding impact together, deselect any excluded resource before entering `review`, and advance `stage` in domain state whenever the user triggers a stage transition.
 
 ### Define signals
 - look up what exists instead of guessing: [supported metrics per resource type](https://learn.microsoft.com/azure/azure-monitor/reference/supported-metrics/metrics-index), [Application Insights telemetry and tables](https://learn.microsoft.com/azure/azure-monitor/app/data-model-complete), [signal types](https://learn.microsoft.com/azure/azure-monitor/health-models/signals)
@@ -120,7 +175,7 @@ These are the important health modelling terms that we want to introduce to the 
 - a metric filtered to a value that never occurs in a healthy app (a 5xx or 429 dimension) has no data and stays Unknown; count those failures in a query that returns 0, or use the unfiltered metric. The same goes for metrics that only report under traffic: pair them with a signal that has data when it's quiet
 - build signals on data that exists today, so the model works on day one: Azure Monitor platform metrics of the resources (e.g. request count and response time of a web app, availability of a managed service, database CPU) and the Application Insights tables the app already writes (e.g. AppRequests filtered by the flow's route, AppDependencies, AppExceptions); check the code and IaC for what is really sent and which table it lands in (e.g. logged exceptions go to AppExceptions, not AppTraces)
 - a signal that needs new instrumentation (custom events, synthetic tests) is a `user input` gap that names the code change; it can be added on top, but never be the only signal of an entity, it would show Unknown until the code changes
-- numbers the user gives (targets, latency limits, error rates) are sources: cite the user's message as an S-ID and use them as given, they are never an `assumption`. This includes numbers in a complaint: "checkout sometimes takes 10s+" means 10s is where the flow becomes unhealthy
+- numbers the user gives (targets, latency limits, error rates) are sources: cite the user's message as an S-ID and use them as given, they are never an `assumption`. This includes numbers in a complaint: "writes sometimes take 10s+" means 10s is where the flow becomes unhealthy
 - a query returns the measured value (failure rate, latency, count), never a state code; thresholds belong in the signal's degraded and unhealthy rules, so they can be tuned per entity
 - the build skill verifies every signal against live data before deploying, so make each one precise enough to run
 
@@ -129,9 +184,9 @@ These are the important health modelling terms that we want to introduce to the 
 - if there's no information about the workload at all (no code, no docs, nothing in the conversation), don't plan and write no files; reply with exactly this, nothing before or after it:
 
   > I need three things before I can plan a health model:
-  > 1. What does the app do? a) sells products or services online b) manages data or records c) something else
-  > 2. Who uses it? a) customers b) employees c) other systems
-  > 3. What do they do with it? a) buy or book something b) look up or change information c) something else
+  > 1. What does the workload do? a) serves interactive requests or APIs b) processes queued, scheduled, or streamed data c) something else
+  > 2. Who uses it? a) external users b) internal teams c) other systems
+  > 3. What is the main operational result? a) complete synchronous requests b) ingest or process data reliably c) something else
   >
   > Or point me to the code or architecture docs.
 - choose sensible defaults for everything else (thresholds, windows, impact, alert severity; e.g. the service's documented limits or common starting values) and record them as `assumption` with their reason

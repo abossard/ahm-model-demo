@@ -19,6 +19,7 @@ import {
 import type {
   ActionEnvelope,
   AgentMessageEnvelope,
+  AzureResource,
   AzureResourceGroup,
   BuilderCatalogDocument,
   BuilderProgress,
@@ -225,6 +226,7 @@ const initialHashSessionId = typeof window === "undefined" ? null : readHashSess
 
 export type BuilderStore = {
   workloads: StarterWorkload[];
+  starterResources: AzureResource[];
   defaultAzureScope: DefaultAzureScope | null;
   azureResourceGroups: AzureResourceGroup[];
   azureResourceGroupsLoaded: boolean;
@@ -253,6 +255,7 @@ export type BuilderStore = {
   selectedEntityId: string | null;
   conflictRevision: number | null;
   error: ErrorInfo | null;
+  lastFailedTurn: { readonly message: RendererTurnMessage; readonly options: TurnOptions } | null;
   chatDraft: string;
 
   boot(): Promise<void>;
@@ -261,6 +264,7 @@ export type BuilderStore = {
   reload(): Promise<void>;
   dispatchAction(message: ActionEnvelope): Promise<void>;
   sendChat(text: string): Promise<void>;
+  retryLastTurn(): Promise<void>;
   reportSurfaceError(): Promise<void>;
   editLocal(path: string, value: JsonValue, scopePrefix?: string): void;
   selectEntity(id: string | null): void;
@@ -283,6 +287,7 @@ const emptySession = {
   lastUsage: null,
   selectedEntityId: null,
   conflictRevision: null,
+  lastFailedTurn: null,
 } satisfies Partial<BuilderStore>;
 
 let turnCounter = 0;
@@ -367,6 +372,7 @@ export const useBuilder = create<BuilderStore>()((set, get) => {
     set({
       busy: true,
       error: null,
+      lastFailedTurn: null,
       conflictRevision: null,
       liveMessages: [],
       streamProgressFrames: 0,
@@ -400,8 +406,9 @@ export const useBuilder = create<BuilderStore>()((set, get) => {
     } catch (error) {
       set({ surface: baseSurface, chatHistory, ...(options.restoreDraft ? { chatDraft: options.restoreDraft } : {}) });
       if (error instanceof RevisionConflictError) {
-        set({ conflictRevision: error.currentRevision ?? before.revision + 1, error: null });
+        set({ conflictRevision: error.currentRevision ?? before.revision + 1, error: null, lastFailedTurn: null });
       } else {
+        set({ lastFailedTurn: options.automatic ? null : { message, options } });
         failWith(error, "The builder turn failed");
       }
     } finally {
@@ -423,6 +430,7 @@ export const useBuilder = create<BuilderStore>()((set, get) => {
 
   return {
     workloads: [],
+    starterResources: [],
     defaultAzureScope: null,
     azureResourceGroups: [],
     azureResourceGroupsLoaded: false,
@@ -470,6 +478,7 @@ export const useBuilder = create<BuilderStore>()((set, get) => {
           const [catalog, workloads] = await Promise.all([fetchBuilderCatalog(), fetchBuilderWorkloads()]);
           set({
             workloads: workloads.workloads,
+            starterResources: workloads.resources,
             defaultAzureScope: workloads.defaultAzureScope ?? null,
             catalog,
             catalogVersion: catalog.protocolVersion,
@@ -561,6 +570,12 @@ export const useBuilder = create<BuilderStore>()((set, get) => {
       );
     },
 
+    async retryLastTurn() {
+      const { lastFailedTurn, busy } = get();
+      if (!lastFailedTurn || busy) return;
+      await runTurn(lastFailedTurn.message, lastFailedTurn.options);
+    },
+
     async reportSurfaceError() {
       const { surfaceDiagnostics, state } = get();
       const surfaceId = get().surface?.surfaceId ?? state?.surface.surfaceId;
@@ -578,6 +593,6 @@ export const useBuilder = create<BuilderStore>()((set, get) => {
 
     selectEntity: selectedEntityId => set({ selectedEntityId }),
     setChatDraft: chatDraft => set({ chatDraft }),
-    clearError: () => set({ error: null }),
+    clearError: () => set({ error: null, lastFailedTurn: null }),
   };
 });

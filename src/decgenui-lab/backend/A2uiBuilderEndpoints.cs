@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Azure.Core;
 using DecGenUiLab.Core;
 using DecGenUiLab.Core.A2ui;
 using Microsoft.AspNetCore.Http.Features;
@@ -19,9 +20,18 @@ internal static class A2uiBuilderEndpoints
     private const string ProblemJson = "application/problem+json; charset=utf-8";
     private const int MaxScopeGroups = 5;
     private const string ResourceGroupRule = "resourceGroup has 1 to 90 letters, digits, '-', '_', '.' or parentheses, and does not end with '.'.";
+    private const string EmptySubscriptionId = "00000000-0000-0000-0000-000000000000";
 
     private static readonly Lazy<string> CatalogJson = new(() => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "a2ui", "health-builder-catalog.json")));
     private static readonly Lazy<string> WorkloadsJson = new(() => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "a2ui", "starter-workloads.json")));
+    private static readonly Lazy<HashSet<string>> StarterSubscriptionIds = new(() =>
+    {
+        var subscriptionIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { EmptySubscriptionId };
+        var catalog = StarterWorkloadCatalog.Parse(WorkloadsJson.Value);
+        if (Guid.TryParse(catalog.SubscriptionId, out _))
+            subscriptionIds.Add(catalog.SubscriptionId);
+        return subscriptionIds;
+    });
 
     public static void MapA2uiBuilderEndpoints(this WebApplication app)
     {
@@ -42,12 +52,17 @@ internal static class A2uiBuilderEndpoints
                 ? Reply(StatusCodes.Status200OK, scope)
                 : Problem(StatusCodes.Status404NotFound, "No default scope", "AZURE_SUBSCRIPTION_ID and AZURE_RESOURCE_GROUP are not both set."));
 
-        builder.MapGet("/azure/resource-groups", async (IAzureResourceDiscoveryService discovery, HttpContext context) =>
+        builder.MapGet("/azure/resource-groups", async (IAzureResourceDiscoveryService discovery, IEntraOboService obo, HttpContext context) =>
         {
             try
             {
-                var groups = await discovery.ListResourceGroupsAsync(context.RequestAborted);
-                return Reply(StatusCodes.Status200OK, new BuilderAzureResourceGroups(discovery.AllowAnyScope, discovery.DefaultScope, groups));
+                var userCredential = await obo.ResolveUserAzureCredentialAsync(context, context.RequestAborted);
+                var groups = await discovery.ListResourceGroupsAsync(context.RequestAborted, userCredential);
+                return Reply(StatusCodes.Status200OK, new BuilderAzureResourceGroups(userCredential is not null || discovery.AllowAnyScope, discovery.DefaultScope, groups));
+            }
+            catch (EntraAuthException exception)
+            {
+                return EntraAuthProblem(exception, context);
             }
             catch (AzureDiscoveryException exception)
             {
@@ -55,7 +70,7 @@ internal static class A2uiBuilderEndpoints
             }
         }).RequireRateLimiting(RateLimitPolicy);
 
-        builder.MapGet("/azure/resources", async (string? subscriptionId, string? resourceGroup, IAzureResourceDiscoveryService discovery, HttpContext context) =>
+        builder.MapGet("/azure/resources", async (string? subscriptionId, string? resourceGroup, IAzureResourceDiscoveryService discovery, IEntraOboService obo, HttpContext context) =>
         {
             var errors = new Dictionary<string, string[]>();
             if (!AzureResourceDiscoveryService.IsSubscriptionId(subscriptionId))
@@ -67,8 +82,13 @@ internal static class A2uiBuilderEndpoints
 
             try
             {
-                var resources = await discovery.DiscoverAsync(subscriptionId!, resourceGroup!, context.RequestAborted);
+                var userCredential = await obo.ResolveUserAzureCredentialAsync(context, context.RequestAborted);
+                var resources = await discovery.DiscoverAsync(subscriptionId!, resourceGroup!, context.RequestAborted, userCredential);
                 return Reply(StatusCodes.Status200OK, new BuilderAzureResources(subscriptionId!, resourceGroup!, Usable(resources)));
+            }
+            catch (EntraAuthException exception)
+            {
+                return EntraAuthProblem(exception, context);
             }
             catch (AzureDiscoveryException exception)
             {
@@ -89,7 +109,8 @@ internal static class A2uiBuilderEndpoints
         HttpContext context,
         OwnerIdentityService owners,
         A2uiBuilderTransport transport,
-        IAzureResourceDiscoveryService discovery)
+        IAzureResourceDiscoveryService discovery,
+        IEntraOboService obo)
     {
         var (body, bad) = await ReadBodyAsync(context);
         if (bad is not null)
@@ -110,10 +131,15 @@ internal static class A2uiBuilderEndpoints
         {
             try
             {
+                var userCredential = await obo.ResolveUserAzureCredentialAsync(context, context.RequestAborted);
                 var found = new List<AzureResourceRecord>();
                 foreach (var group in ScopeGroups(custom))
-                    found.AddRange(await discovery.DiscoverAsync(custom.SubscriptionId, group, context.RequestAborted));
+                    found.AddRange(await discovery.DiscoverAsync(custom.SubscriptionId, group, context.RequestAborted, userCredential));
                 builderPayload = new JsonObject { ["availableResources"] = JsonSerializer.SerializeToNode(Usable(found), A2uiJson.Options) };
+            }
+            catch (EntraAuthException exception)
+            {
+                return EntraAuthProblem(exception, context);
             }
             catch (AzureDiscoveryException exception)
             {
@@ -173,7 +199,14 @@ internal static class A2uiBuilderEndpoints
 
     // ---- turns ----
 
-    private sealed record TurnInput(string SessionId, string OwnerId, string TurnId, int ExpectedRevision, JsonElement Message, string? ConversationId)
+    private sealed record TurnInput(
+        string SessionId,
+        string OwnerId,
+        string TurnId,
+        int ExpectedRevision,
+        JsonElement Message,
+        string? ConversationId,
+        HealthBuilderState? State)
     {
         public AgentRequestEnvelope Envelope => new(
             Op: "turn",
@@ -202,16 +235,26 @@ internal static class A2uiBuilderEndpoints
         private static string? Truncate(string? text) => text is { Length: > 64 } ? text[..64] : text;
     }
 
-    private static async Task<IResult> TurnAsync(string sessionId, HttpContext context, OwnerIdentityService owners, A2uiBuilderTransport transport)
+    private static async Task<IResult> TurnAsync(
+        string sessionId,
+        HttpContext context,
+        OwnerIdentityService owners,
+        A2uiBuilderTransport transport,
+        IAzureDeepAnalysisService deepAnalysis,
+        IAzureResourceDiscoveryService discovery,
+        IEntraOboService obo)
     {
         var (turn, failure) = await PrepareTurnAsync(sessionId, context, owners, transport);
         if (failure is not null)
             return failure;
+        var (envelope, enrichmentFailure) = await EnrichDeepAnalysisAsync(turn!, context, deepAnalysis, discovery, obo);
+        if (enrichmentFailure is not null)
+            return enrichmentFailure;
 
         A2uiBuilderResponse reply;
         try
         {
-            reply = await transport.SendAsync(turn!.Envelope, turn.ConversationId, !string.IsNullOrWhiteSpace(turn.ConversationId), context.RequestAborted);
+            reply = await transport.SendAsync(envelope!, turn!.ConversationId, !string.IsNullOrWhiteSpace(turn.ConversationId), context.RequestAborted);
         }
         catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
         {
@@ -231,11 +274,21 @@ internal static class A2uiBuilderEndpoints
         return Reply(StatusCodes.Status200OK, BuilderWire.Turn(reply));
     }
 
-    private static async Task<IResult> StreamTurnAsync(string sessionId, HttpContext context, OwnerIdentityService owners, A2uiBuilderTransport transport)
+    private static async Task<IResult> StreamTurnAsync(
+        string sessionId,
+        HttpContext context,
+        OwnerIdentityService owners,
+        A2uiBuilderTransport transport,
+        IAzureDeepAnalysisService deepAnalysis,
+        IAzureResourceDiscoveryService discovery,
+        IEntraOboService obo)
     {
         var (turn, failure) = await PrepareTurnAsync(sessionId, context, owners, transport);
         if (failure is not null)
             return failure;
+        var (envelope, enrichmentFailure) = await EnrichDeepAnalysisAsync(turn!, context, deepAnalysis, discovery, obo);
+        if (enrichmentFailure is not null)
+            return enrichmentFailure;
 
         // The stream opens with the first progress event, which the agent sends only after it checked ownership,
         // idempotency and revision. A stale or foreign turn therefore still gets a true HTTP status.
@@ -244,8 +297,8 @@ internal static class A2uiBuilderEndpoints
         try
         {
             reply = await transport.SendStreamingAsync(
-                turn!.Envelope,
-                turn.ConversationId,
+                envelope!,
+                turn!.ConversationId,
                 !string.IsNullOrWhiteSpace(turn.ConversationId),
                 async progress => await stream.WriteAsync("progress", BuilderWire.Progress(progress)),
                 context.RequestAborted);
@@ -306,7 +359,81 @@ internal static class A2uiBuilderEndpoints
             body.GetProperty("turnId").GetString()!,
             expectedRevision,
             body.GetProperty("message"),
-            existing!.ConversationId), null);
+            existing!.ConversationId,
+            existing.Snapshot?.State), null);
+    }
+
+    private static async Task<(AgentRequestEnvelope? Envelope, IResult? Failure)> EnrichDeepAnalysisAsync(
+        TurnInput turn,
+        HttpContext context,
+        IAzureDeepAnalysisService deepAnalysis,
+        IAzureResourceDiscoveryService discovery,
+        IEntraOboService obo)
+    {
+        var envelope = turn.Envelope;
+        if (!ShouldRunDeepAnalysis(turn)
+            || turn.State is not { } state)
+            return (envelope, null);
+
+        var targetResources = state.AvailableResources
+            .Where(resource => !A2uiBuilderAgent.IsHealthModel(resource)
+                && ArmResourceIds.IsValid(resource.Id)
+                && !IsStarterResource(resource))
+            .ToArray();
+        if (targetResources.Length == 0)
+            return (envelope, null);
+
+        try
+        {
+            TokenCredential? userCredential = null;
+            if (obo.IsEntraEnabled)
+                userCredential = await obo.ResolveUserAzureCredentialAsync(context, context.RequestAborted);
+
+            if (userCredential is null && !HasConfiguredArmScope(discovery))
+                return (envelope, null);
+
+            var enriched = await deepAnalysis.AnalyzeAsync(targetResources, context.RequestAborted, userCredential);
+            var builderPayload = envelope.BuilderPayload is null ? new JsonObject() : (JsonObject)envelope.BuilderPayload.DeepClone();
+            builderPayload["enrichedResources"] = JsonSerializer.SerializeToNode(enriched, A2uiJson.Options);
+            return (envelope with { BuilderPayload = builderPayload }, null);
+        }
+        catch (EntraAuthException exception)
+        {
+            return (null, EntraAuthProblem(exception, context));
+        }
+    }
+
+    private static bool ShouldRunDeepAnalysis(TurnInput turn)
+    {
+        if (turn.State is not { } state || state.DeepAnalysisCompleted)
+            return false;
+
+        if (turn.ExpectedRevision >= 1
+            || !string.Equals(state.Stage, "intent", StringComparison.Ordinal))
+            return true;
+
+        return string.Equals(turn.Envelope.ActionId, "select_stage", StringComparison.Ordinal)
+            && turn.Message.TryGetProperty("action", out var action)
+            && action.TryGetProperty("context", out var turnContext)
+            && turnContext.TryGetProperty("id", out var id)
+            && id.ValueKind == JsonValueKind.String
+            && id.GetString() is { } stage
+            && (string.Equals(stage, "analysis", StringComparison.Ordinal)
+                || string.Equals(stage, "plan", StringComparison.Ordinal));
+    }
+
+    private static bool HasConfiguredArmScope(IAzureResourceDiscoveryService discovery) =>
+        discovery.AllowAnyScope
+        || discovery.DefaultScope is { } scope
+        && AzureResourceDiscoveryService.IsSubscriptionId(scope.SubscriptionId)
+        && !StarterSubscriptionIds.Value.Contains(scope.SubscriptionId);
+
+    private static bool IsStarterResource(AzureResourceRecord resource)
+    {
+        var parts = resource.Id.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length > 1
+            && string.Equals(parts[0], "subscriptions", StringComparison.OrdinalIgnoreCase)
+            && StarterSubscriptionIds.Value.Contains(parts[1]);
     }
 
     /// <summary>A detached read of the owner's session. Detached means no conversation id, so the Foundry conversation history stays clean.</summary>
@@ -443,6 +570,17 @@ internal static class A2uiBuilderEndpoints
         System.Net.HttpStatusCode.NotFound => Problem(StatusCodes.Status404NotFound, "Azure scope not found", exception.Message),
         _ => Problem(StatusCodes.Status502BadGateway, "Azure discovery failed", exception.Message)
     };
+
+    private static IResult EntraAuthProblem(EntraAuthException exception, HttpContext context)
+    {
+        if (!string.IsNullOrEmpty(exception.Claims))
+            context.Response.Headers["X-Entra-Claims"] = exception.Claims;
+        return ProblemResult(BuilderWire.Problem(
+            (int)exception.Status,
+            exception.Title,
+            exception.Message,
+            new Dictionary<string, string[]> { ["auth"] = [exception.ErrorCode] }));
+    }
 
     private static IResult Problem(int status, string title, string detail) => ProblemResult(BuilderWire.Problem(status, title, detail));
 

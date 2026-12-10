@@ -2,6 +2,7 @@ FROM node:22-slim AS ui-build
 WORKDIR /src/frontend
 COPY shared/component-catalog.json /src/shared/component-catalog.json
 COPY shared/a2ui/ /src/shared/a2ui/
+COPY shared/skills/ /src/shared/skills/
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
 COPY frontend/ ./
@@ -15,6 +16,7 @@ COPY core/DecGenUiLab.Core.csproj ./core/
 COPY backend/DecGenUiLab.Api.csproj ./backend/
 RUN dotnet restore backend/DecGenUiLab.Api.csproj
 COPY shared/a2ui/ ./shared/a2ui/
+COPY shared/skills/ ./shared/skills/
 COPY core/ ./core/
 COPY backend/ ./backend/
 RUN dotnet publish backend/DecGenUiLab.Api.csproj -c Release -o /app/publish --no-restore

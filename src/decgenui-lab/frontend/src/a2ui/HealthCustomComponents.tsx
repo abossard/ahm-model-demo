@@ -1,9 +1,10 @@
-import { Fragment, lazy, Suspense, useMemo, useState } from "react";
+import { Fragment, lazy, Suspense, useId, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import type { z } from "zod";
 import { planGraphAction, planSelectAction } from "./actions";
-import type { DataBinding, DiffChange, HealthComponentName, HealthDiff, Milestone, PreviewModel, Readiness } from "./contracts";
+import type { DataBinding, DiffChange, HealthComponentName, HealthDiff, intentHypothesisSchema, JsonValue, Milestone, planningQuestionItemSchema, PreviewModel, Readiness } from "./contracts";
 import { healthDiffSchema, milestoneSchema, previewModelSchema, readinessSchema } from "./contracts";
+import { nextTabIndex } from "./controls";
 import { countDiff, entityNameOfChange } from "./healthGraph";
 import type { DiffOp, LayoutMode } from "./healthGraph";
 import { useRuntime } from "./renderContext";
@@ -30,6 +31,111 @@ function useBound<T>(binding: DataBinding | undefined, schema: z.ZodType<T>, sco
 
 function Unbound({ path, what }: { path: string; what: string }) {
   return <div className="a2b-unbound" role="note">No {what} at <code>{path || "(unbound)"}</code> yet.</div>;
+}
+
+export function IntentSummary({ hypotheses, questions = [], stage }: {
+  hypotheses?: readonly z.infer<typeof intentHypothesisSchema>[];
+  questions?: readonly z.infer<typeof planningQuestionItemSchema>[];
+  stage?: JsonValue;
+}) {
+  if (!hypotheses?.length && !questions.length) return null;
+
+  const sections = (
+    <>
+      {hypotheses?.length ? (
+        <section className="a2b-planning" aria-label="Candidate hypotheses" data-testid="a2ui-intent-hypotheses">
+          <h3>Candidate hypotheses</h3>
+          <ul className="a2b-hypotheses" role="list">
+            {hypotheses.map(({ id, title, status }) => (
+              <li key={id}>
+                <span>{title}</span>
+                <span className="a2b-planning-status" data-status={status}>{status}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {questions.length ? (
+        <section className="a2b-planning" aria-label="Question list" data-testid="a2ui-question-list">
+          <h3>Question list</h3>
+          <ol className="a2b-questions">
+            {questions.map(({ id, prompt, status }) => (
+              <li key={id}>
+                <div>
+                  <span>{prompt}</span>
+                  <span className="a2b-planning-status" data-status={status}>{status}</span>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </section>
+      ) : null}
+    </>
+  );
+
+  if ((stage === "analysis" || stage === "plan" || stage === "review")
+    && !questions.some(({ status }) => status === "open")) {
+    return (
+      <details className="a2b-planning a2b-planning--collapsed">
+        <summary>Intent &amp; questions · {questions.length} resolved</summary>
+        {sections}
+      </details>
+    );
+  }
+  return sections;
+}
+
+export function PlanDocuments({ plan, spec }: { plan?: string; spec?: string }) {
+  const baseId = useId();
+  const [selected, setSelected] = useState("plan");
+  const documents = [
+    { id: "plan", name: "Plan (plan.md)", text: plan },
+    { id: "modelspec", name: "Spec (modelspec.md)", text: spec },
+  ].filter(document => document.text);
+  if (!documents.length) return null;
+  const current = Math.max(0, documents.findIndex(document => document.id === selected));
+
+  return (
+    <section className="a2b-planning a2b-plan-documents" aria-label="Plan documents">
+      <div className="a2b-tablist" role="tablist" aria-label="Plan documents">
+        {documents.map(({ id, name }, index) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            id={`${baseId}-${id}-tab`}
+            aria-selected={index === current}
+            aria-controls={`${baseId}-${id}`}
+            tabIndex={index === current ? 0 : -1}
+            className="a2b-tab"
+            onClick={() => setSelected(id)}
+            onKeyDown={event => {
+              const next = nextTabIndex(index, event.key, documents.length);
+              if (next === null) return;
+              event.preventDefault();
+              setSelected(documents[next].id);
+              (event.currentTarget.parentElement?.children[next] as HTMLButtonElement | undefined)?.focus();
+            }}
+          >
+            {name}
+          </button>
+        ))}
+      </div>
+      {documents.map(({ id, text }, index) => (
+        <div
+          key={id}
+          role="tabpanel"
+          id={`${baseId}-${id}`}
+          aria-labelledby={`${baseId}-${id}-tab`}
+          data-testid={`a2ui-${id}-md`}
+          tabIndex={index === current ? 0 : -1}
+          hidden={index !== current}
+        >
+          <pre className="a2b-plan-text">{text}</pre>
+        </div>
+      ))}
+    </section>
+  );
 }
 
 // ---- milestone strip ----

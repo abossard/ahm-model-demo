@@ -30,9 +30,9 @@ public interface IAzureResourceDiscoveryService
     /// <summary>True when discovery is allowed beyond DefaultScope using the BFF credential.</summary>
     bool AllowAnyScope => false;
 
-    Task<IReadOnlyList<AzureResourceGroupRecord>> ListResourceGroupsAsync(CancellationToken cancellationToken);
+    Task<IReadOnlyList<AzureResourceGroupRecord>> ListResourceGroupsAsync(CancellationToken cancellationToken, TokenCredential? userCredential = null);
 
-    Task<IReadOnlyList<AzureResourceRecord>> DiscoverAsync(string subscriptionId, string resourceGroup, CancellationToken cancellationToken);
+    Task<IReadOnlyList<AzureResourceRecord>> DiscoverAsync(string subscriptionId, string resourceGroup, CancellationToken cancellationToken, TokenCredential? userCredential = null);
 }
 
 /// <summary>
@@ -82,28 +82,28 @@ public sealed partial class AzureResourceDiscoveryService : IAzureResourceDiscov
         && !value.EndsWith('.')
         && value.All(character => char.IsLetterOrDigit(character) || character is '-' or '_' or '.' or '(' or ')');
 
-    public async Task<IReadOnlyList<AzureResourceGroupRecord>> ListResourceGroupsAsync(CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<AzureResourceGroupRecord>> ListResourceGroupsAsync(CancellationToken cancellationToken, TokenCredential? userCredential = null)
     {
-        if (!allowAnyScope)
+        if (userCredential is null && !allowAnyScope)
         {
             if (DefaultScope is null)
                 throw new AzureDiscoveryException(HttpStatusCode.Forbidden, "Azure discovery is not configured. Set AZURE_SUBSCRIPTION_ID and AZURE_RESOURCE_GROUP.");
             return [new AzureResourceGroupRecord(DefaultScope.SubscriptionId, DefaultScope.ResourceGroup, "")];
         }
 
-        return await RunArmAsync(ListAllResourceGroupsAsync, cancellationToken);
+        return await RunArmAsync(ct => ListAllResourceGroupsAsync(userCredential ?? credential, userCredential is null, ct), cancellationToken);
     }
 
-    public async Task<IReadOnlyList<AzureResourceRecord>> DiscoverAsync(string subscriptionId, string resourceGroup, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<AzureResourceRecord>> DiscoverAsync(string subscriptionId, string resourceGroup, CancellationToken cancellationToken, TokenCredential? userCredential = null)
     {
         if (!IsSubscriptionId(subscriptionId) || !IsResourceGroup(resourceGroup))
             throw new AzureDiscoveryException(HttpStatusCode.BadRequest, "The subscription ID or the resource group name is not valid.");
-        if (!Allowed(subscriptionId, resourceGroup))
+        if (userCredential is null && !Allowed(subscriptionId, resourceGroup))
             throw new AzureDiscoveryException(HttpStatusCode.Forbidden, DefaultScope is null
                 ? "Azure discovery is not configured. Set AZURE_SUBSCRIPTION_ID and AZURE_RESOURCE_GROUP."
                 : "Azure discovery is limited to the configured subscription and resource group.");
 
-        return await RunArmAsync(ct => ListAsync(subscriptionId, resourceGroup, ct), cancellationToken);
+        return await RunArmAsync(ct => ListAsync(userCredential ?? credential, subscriptionId, resourceGroup, ct), cancellationToken);
     }
 
     // Every failure of the identity, the network or the reply is a bad gateway. The text never repeats the exception.
@@ -112,6 +112,10 @@ public sealed partial class AzureResourceDiscoveryService : IAzureResourceDiscov
         try
         {
             return await action(cancellationToken);
+        }
+        catch (EntraAuthException)
+        {
+            throw;
         }
         catch (AuthenticationFailedException)
         {
@@ -131,11 +135,11 @@ public sealed partial class AzureResourceDiscoveryService : IAzureResourceDiscov
         }
     }
 
-    private async Task<IReadOnlyList<AzureResourceGroupRecord>> ListAllResourceGroupsAsync(CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<AzureResourceGroupRecord>> ListAllResourceGroupsAsync(TokenCredential activeCredential, bool allowDefaultFallback, CancellationToken cancellationToken)
     {
-        var token = (await credential.GetTokenAsync(new TokenRequestContext(ArmScopes), cancellationToken)).Token;
+        var token = (await activeCredential.GetTokenAsync(new TokenRequestContext(ArmScopes), cancellationToken)).Token;
         var subscriptions = await ListSubscriptionsAsync(token, cancellationToken);
-        if (subscriptions.Count == 0 && DefaultScope is { } fallback)
+        if (subscriptions.Count == 0 && allowDefaultFallback && DefaultScope is { } fallback)
             subscriptions.Add((fallback.SubscriptionId, null));
 
         using var gate = new SemaphoreSlim(MaxConcurrentSubscriptionReads);
@@ -160,7 +164,7 @@ public sealed partial class AzureResourceDiscoveryService : IAzureResourceDiscov
                 deduped.TryAdd($"{group.SubscriptionId}/{group.ResourceGroup}", group);
         }
 
-        if (deduped.Count == 0 && DefaultScope is { } defaultScope)
+        if (deduped.Count == 0 && allowDefaultFallback && DefaultScope is { } defaultScope)
             deduped[$"{defaultScope.SubscriptionId}/{defaultScope.ResourceGroup}"] =
                 new AzureResourceGroupRecord(defaultScope.SubscriptionId, defaultScope.ResourceGroup, "");
 
@@ -243,9 +247,9 @@ public sealed partial class AzureResourceDiscoveryService : IAzureResourceDiscov
         return groups;
     }
 
-    private async Task<IReadOnlyList<AzureResourceRecord>> ListAsync(string subscriptionId, string resourceGroup, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<AzureResourceRecord>> ListAsync(TokenCredential activeCredential, string subscriptionId, string resourceGroup, CancellationToken cancellationToken)
     {
-        var token = (await credential.GetTokenAsync(new TokenRequestContext(ArmScopes), cancellationToken)).Token;
+        var token = (await activeCredential.GetTokenAsync(new TokenRequestContext(ArmScopes), cancellationToken)).Token;
         var resources = new List<AzureResourceRecord>();
         var next = new Uri($"https://{ArmHost}/subscriptions/{Uri.EscapeDataString(subscriptionId)}/resourceGroups/{Uri.EscapeDataString(resourceGroup)}/resources?api-version={ApiVersion}");
 

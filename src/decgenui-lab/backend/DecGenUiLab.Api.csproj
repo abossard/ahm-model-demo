@@ -19,6 +19,8 @@
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../shared/a2ui/**/*.json" Link="a2ui/%(RecursiveDir)%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../shared/skills/**/*.md" Link="skills/%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Update="Fixtures/reviewed-plan.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

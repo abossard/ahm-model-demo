@@ -21,7 +21,7 @@
       "value": "${FOUNDRY_PROJECT_NAME}"
     },
     "modelDeploymentName": {
-      "value": "${FOUNDRY_MODEL_DEPLOYMENT_NAME=gpt-54-mini}"
+      "value": "${DECGENUI_MODEL_DEPLOYMENT_NAME=gpt-54}"
     },
     "decgenuiAgentName": {
       "value": "${DECGENUI_AGENT_NAME=decgenui-agent}"

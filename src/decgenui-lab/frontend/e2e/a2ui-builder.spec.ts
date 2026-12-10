@@ -29,7 +29,7 @@ async function mockBuilder(page: Page) {
   await page.route("**/api/a2ui-builder/catalog", route => json(route, shared("health-builder-catalog.json")));
   await page.route("**/api/a2ui-builder/workloads", route => json(route, {
     ...shared("starter-workloads.json"),
-    defaultAzureScope: { subscriptionId: "11111111-1111-1111-1111-111111111111", resourceGroup: "rg-anboahmdemo" },
+    defaultAzureScope: { subscriptionId: "11111111-1111-1111-1111-111111111111", resourceGroup: "rg-demo-primary" },
   }));
   await page.route("**/api/a2ui-builder/sessions", async route => {
     seen.create.push(route.request().postDataJSON());
@@ -85,7 +85,16 @@ test("the builder tab runs a session: start, analyze, answer, select, chat, relo
 
   // The workload choice includes the live resource group from the server default.
   const source = builder.getByLabel("Workload");
-  await expect(source.locator("option")).toContainText(["Azure resource group · rg-anboahmdemo"]);
+  await expect(source.locator("option")).toContainText(["Azure resource group · rg-demo-primary"]);
+
+  // Scenario JSON viewer shows the selected scenario payload before starting a session.
+  await builder.getByTestId("a2ui-scenario-toggle").click();
+  const viewer = builder.getByTestId("a2ui-scenario-viewer");
+  await expect(viewer).toBeVisible();
+  await expect(viewer).toContainText("contoso-commerce");
+  await expect(viewer).toContainText("Microsoft.Web/sites");
+  await builder.getByTestId("a2ui-scenario-toggle").click();
+  await expect(viewer).toBeHidden();
 
   // Start runs the analysis turn at once.
   await builder.getByRole("button", { name: "Start" }).click();
@@ -206,15 +215,15 @@ test("a builder link keeps its session in the address while it loads, and the pa
   expect(labSessionPosts).toEqual([]);
 });
 
-test("selecting Azure resource group loads a dropdown of readable resource groups and starts a customScope session", async ({ page }) => {
+test("selecting Azure resource group loads a dropdown of readable resource groups and starts a customScope session", async ({ page }, info) => {
   const { seen } = await mockBuilder(page);
   const sub = "11111111-1111-1111-1111-111111111111";
   await page.route("**/api/a2ui-builder/azure/resource-groups", route => json(route, {
     allowAnyScope: true,
-    defaultScope: { subscriptionId: sub, resourceGroup: "rg-anboahmdemo" },
+    defaultScope: { subscriptionId: sub, resourceGroup: "rg-demo-primary" },
     resourceGroups: [
-      { subscriptionId: sub, resourceGroup: "anbo-mixed", location: "swedencentral", subscriptionName: "Demo Sub" },
-      { subscriptionId: sub, resourceGroup: "rg-anboahmdemo", location: "swedencentral", subscriptionName: "Demo Sub" },
+      { subscriptionId: sub, resourceGroup: "rg-demo-mixed", location: "swedencentral", subscriptionName: "Demo Sub" },
+      { subscriptionId: sub, resourceGroup: "rg-demo-primary", location: "swedencentral", subscriptionName: "Demo Sub" },
       { subscriptionId: sub, resourceGroup: "rg-custom-app", location: "westeurope", subscriptionName: "Demo Sub" },
     ],
   }));
@@ -226,8 +235,9 @@ test("selecting Azure resource group loads a dropdown of readable resource group
 
   const rgPicker = builder.getByLabel("Azure resource group");
   await expect(rgPicker).toBeVisible();
-  await expect(rgPicker.locator("option")).toContainText(["anbo-mixed (swedencentral)", "rg-anboahmdemo (swedencentral)", "rg-custom-app (westeurope)"]);
-  await expect(rgPicker).toHaveValue(`${sub}::rg-anboahmdemo`);
+  await expect(rgPicker.locator("option")).toContainText(["rg-demo-mixed (swedencentral)", "rg-demo-primary (swedencentral)", "rg-custom-app (westeurope)"]);
+  await expect(rgPicker).toHaveValue(`${sub}::rg-demo-primary`);
+  await screenshot(page, info, "15-builder-rg-dropdown");
 
   await rgPicker.selectOption(`${sub}::rg-custom-app`);
   await builder.getByRole("button", { name: "Manual" }).click();

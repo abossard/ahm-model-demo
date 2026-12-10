@@ -1,12 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { describeError } from "../api";
 import type { ErrorInfo } from "../api";
+import { useEntraAuth } from "../auth/entraObo";
 import type { CatalogDocument } from "../catalog";
 import { DebugPanel } from "../debug/DebugPanel";
+import type { DebugTab } from "../debug/DebugPanel";
+import { JsonBlock } from "../debug/JsonBlock";
 import { useLab } from "../store";
 import "./a2uiBuilder.css";
+import { fetchAzureResources } from "./api";
 import { A2uiDiagnostics, A2uiSurfaceBody, A2uiSurfaceProvider, A2uiSurfaceStrip } from "./A2uiSurface";
 import { BuilderChatRail } from "./BuilderChatRail";
+import { IntentSummary, PlanDocuments } from "./HealthCustomComponents";
 import { catalogViewOf } from "./catalogView";
+import { planningDataSchema } from "./contracts";
+import type { AzureResource } from "./contracts";
 import { AZURE_CHOICE, toolbarScopeOf, useBuilder, writeBuilderHash } from "./store";
 import type { BuilderSource } from "./store";
 
@@ -17,7 +25,17 @@ import type { BuilderSource } from "./store";
 
 const NO_CATALOG: CatalogDocument = { components: {} };
 
-function ErrorBanner({ error, onDismiss }: { error: ErrorInfo; onDismiss(): void }) {
+function ErrorBanner({
+  error,
+  onDismiss,
+  onRetry,
+  busy,
+}: {
+  error: ErrorInfo;
+  onDismiss(): void;
+  onRetry?: (() => void) | null;
+  busy?: boolean;
+}) {
   return (
     <div className="lab-error" role="alert">
       <strong>{error.title}</strong>
@@ -26,6 +44,11 @@ function ErrorBanner({ error, onDismiss }: { error: ErrorInfo; onDismiss(): void
           <summary>Error details</summary>
           <pre>{error.detail}</pre>
         </details>
+      )}
+      {onRetry && (
+        <button type="button" className="button button-secondary" disabled={busy} onClick={onRetry}>
+          Retry last action
+        </button>
       )}
       <button type="button" className="button button-quiet" onClick={onDismiss}>Dismiss</button>
     </div>
@@ -59,6 +82,7 @@ export function A2uiBuilderWorkspace() {
     booted,
     sessionId,
     workloads,
+    starterResources,
     defaultAzureScope,
     azureResourceGroups,
     azureResourceGroupsLoaded,
@@ -71,7 +95,20 @@ export function A2uiBuilderWorkspace() {
   const [choice, setChoice] = useState<string | null>(null);
   const [azure, setAzure] = useState<{ subscriptionId?: string; resourceGroup?: string; location?: string }>({});
   const [manualAzure, setManualAzure] = useState(false);
+  const [showScenario, setShowScenario] = useState(false);
+  const [azurePreview, setAzurePreview] = useState<{ key: string; loading: boolean; error: string | null; resources: AzureResource[] | null }>({
+    key: "",
+    loading: false,
+    error: null,
+    resources: null,
+  });
   const [inspect, setInspect] = useState(false);
+  const [requestedTab, setRequestedTab] = useState<{ readonly tab: DebugTab; readonly nonce: number } | null>(null);
+  const entraAuthMode = useEntraAuth(state => state.authMode);
+  const entraAccount = useEntraAuth(state => state.account);
+  const entraBusy = useEntraAuth(state => state.busy);
+  const signInEntra = useEntraAuth(state => state.signIn);
+  const turnCount = useMemo(() => new Set(builder.chatHistory.map(entry => entry.turnId)).size, [builder.chatHistory]);
 
   useEffect(() => { void boot(); }, [boot]);
   // The toolbar is local state. A session that boot or a tab switch restores must show its own scope, once.
@@ -90,11 +127,12 @@ export function A2uiBuilderWorkspace() {
   }, [booted, sessionId]);
 
   const selected = choice ?? workloads[0]?.id ?? AZURE_CHOICE;
+  const needsEntraSignIn = selected === AZURE_CHOICE && entraAuthMode === "entra" && !entraAccount;
   useEffect(() => {
-    if (booted && selected === AZURE_CHOICE && !azureResourceGroupsLoaded && !azureResourceGroupsLoading && !azureResourceGroupsError) {
+    if (booted && selected === AZURE_CHOICE && !needsEntraSignIn && !azureResourceGroupsLoaded && !azureResourceGroupsLoading && !azureResourceGroupsError) {
       void loadAzureResourceGroups();
     }
-  }, [booted, selected, azureResourceGroupsLoaded, azureResourceGroupsLoading, azureResourceGroupsError, loadAzureResourceGroups]);
+  }, [booted, selected, needsEntraSignIn, azureResourceGroupsLoaded, azureResourceGroupsLoading, azureResourceGroupsError, loadAzureResourceGroups]);
 
   const defaultMatchedGroup = useMemo(() => {
     if (azureResourceGroups.length === 0) return null;
@@ -140,6 +178,63 @@ export function A2uiBuilderWorkspace() {
       : null
     : { kind: "workload", workloadId: selected };
 
+  const selectedWorkload = useMemo(
+    () => (selected === AZURE_CHOICE ? null : workloads.find(item => item.id === selected) ?? null),
+    [selected, workloads],
+  );
+  const selectedWorkloadResources = useMemo(() => {
+    if (!selectedWorkload) return [];
+    const wanted = new Set(selectedWorkload.resourceIds.map(id => id.toLowerCase()));
+    return starterResources.filter(resource => wanted.has(resource.id.toLowerCase()));
+  }, [selectedWorkload, starterResources]);
+
+  useEffect(() => {
+    if (!showScenario || selected !== AZURE_CHOICE || needsEntraSignIn) return;
+    const sub = subscriptionId.trim();
+    const rg = resourceGroup.trim();
+    if (!sub || !rg) return;
+    const key = groupKeyOf(sub, rg);
+    if (azurePreview.key === key && (azurePreview.loading || azurePreview.resources !== null)) return;
+    const abort = new AbortController();
+    setAzurePreview({ key, loading: true, error: null, resources: null });
+    fetchAzureResources(sub, rg, abort.signal)
+      .then(result => {
+        if (!abort.signal.aborted) {
+          setAzurePreview({ key, loading: false, error: null, resources: result.resources });
+        }
+      })
+      .catch(error => {
+        if (!abort.signal.aborted) {
+          setAzurePreview({ key, loading: false, error: describeError(error, "Could not load Azure resources").title, resources: null });
+        }
+      });
+    return () => abort.abort();
+  }, [showScenario, selected, needsEntraSignIn, subscriptionId, resourceGroup, azurePreview.key, azurePreview.loading, azurePreview.resources]);
+
+  const scenarioPayload = useMemo(() => {
+    if (!showScenario) return null;
+    if (selectedWorkload) {
+      return {
+        title: `${selectedWorkload.name}`,
+        meta: `${selectedWorkload.resourceGroup} · ${selectedWorkloadResources.length} resources · ${selectedWorkloadResources.reduce((sum, item) => sum + item.metrics.length, 0)} metrics`,
+        json: JSON.stringify({ workload: selectedWorkload, resources: selectedWorkloadResources }, null, 2),
+      };
+    }
+    const sub = subscriptionId.trim();
+    const rg = resourceGroup.trim();
+    const key = sub && rg ? groupKeyOf(sub, rg) : "";
+    const live = azurePreview.key === key ? azurePreview.resources : null;
+    return {
+      title: rg ? `Azure resource group · ${rg}` : "Azure resource group",
+      meta: live
+        ? `${live.length} usable resources (health models excluded)`
+        : azurePreview.loading
+          ? "Loading Azure resources…"
+          : azurePreview.error ?? "Select a subscription and resource group",
+      json: live ? JSON.stringify({ subscriptionId: sub, resourceGroup: rg, resources: live }, null, 2) : null,
+    };
+  }, [showScenario, selectedWorkload, selectedWorkloadResources, subscriptionId, resourceGroup, azurePreview]);
+
   const traceSnapshot = useMemo(() => ({
     sessionId: builder.sessionId,
     revision: builder.revision,
@@ -157,6 +252,15 @@ export function A2uiBuilderWorkspace() {
 
   const catalogView = useMemo(() => (builder.catalog ? catalogViewOf(builder.catalog) : NO_CATALOG), [builder.catalog]);
 
+  const surfaceData = builder.surface?.dataModel;
+  const surfacePlanning = useMemo(() => planningDataSchema.safeParse(surfaceData).data, [surfaceData]);
+  const planningSources = [surfacePlanning, builder.state];
+  const hypotheses = planningSources.find(source => source?.intentHypotheses?.length)?.intentHypotheses;
+  const questions = planningSources.find(source => source?.questionList?.length)?.questionList;
+  const documents = surfacePlanning?.planDocuments ?? builder.compiledPreview?.planDocuments;
+  const plan = documents?.planMarkdown;
+  const spec = documents?.modelSpecMarkdown;
+
   const busy = builder.busy;
 
   return (
@@ -171,7 +275,20 @@ export function A2uiBuilderWorkspace() {
             </option>
           </select>
           {selected === AZURE_CHOICE && (
-            showGroupDropdown ? (
+            needsEntraSignIn ? (
+              <button
+                type="button"
+                className="button button-secondary"
+                disabled={busy || entraBusy}
+                onClick={() => {
+                  void signInEntra().then(signedIn => {
+                    if (signedIn) void loadAzureResourceGroups(true);
+                  });
+                }}
+              >
+                {entraBusy ? "Signing in…" : "Sign in with Microsoft"}
+              </button>
+            ) : showGroupDropdown ? (
               <>
                 <select
                   className="a2b-select a2b-select--rg"
@@ -280,8 +397,18 @@ export function A2uiBuilderWorkspace() {
               </>
             )
           )}
-          <button type="button" className="button" disabled={busy || !source} onClick={() => { if (source) void builder.startSession(source); }}>
+          <button type="button" className="button" disabled={busy || needsEntraSignIn || !source} onClick={() => { if (source) void builder.startSession(source); }}>
             {sessionId ? "Reset" : "Start"}
+          </button>
+          <button
+            type="button"
+            className="button button-quiet"
+            aria-pressed={showScenario}
+            data-testid="a2ui-scenario-toggle"
+            disabled={!source}
+            onClick={() => setShowScenario(open => !open)}
+          >
+            {showScenario ? "Hide scenario" : "Scenario JSON"}
           </button>
         </div>
         <div className="a2b-toolbar-group a2b-toolbar-status">
@@ -289,11 +416,37 @@ export function A2uiBuilderWorkspace() {
           <span className="lab-chip chip-live" data-testid="a2ui-revision">rev {builder.revision}</span>
           <span className="lab-chip" data-testid="a2ui-sync" role="status">{busy ? "streaming" : "synced"}</span>
           {builder.catalogVersion && <span className="lab-chip" title={builder.catalogSummary ?? undefined}>A2UI {builder.catalogVersion}</span>}
-          <button type="button" className="button button-quiet" aria-pressed={inspect} onClick={() => setInspect(open => !open)}>
+          <button
+            type="button"
+            className="button button-quiet"
+            aria-pressed={inspect}
+            onClick={() => {
+              const next = !inspect;
+              setInspect(next);
+              setRequestedTab(prev => ({ tab: next ? "trace" : "chat", nonce: (prev?.nonce ?? 0) + 1 }));
+            }}
+          >
             Inspect A2UI
           </button>
         </div>
       </header>
+
+      {showScenario && scenarioPayload && (
+        <section className="a2b-scenario-viewer" aria-label="Scenario JSON viewer" data-testid="a2ui-scenario-viewer">
+          <header className="a2b-scenario-head">
+            <div>
+              <strong>{scenarioPayload.title}</strong>
+              <span className="a2b-scenario-meta">{scenarioPayload.meta}</span>
+            </div>
+            <button type="button" className="button button-quiet" onClick={() => setShowScenario(false)}>
+              Close
+            </button>
+          </header>
+          {scenarioPayload.json
+            ? <JsonBlock value={scenarioPayload.json} label="Selected scenario JSON" className="a2b-scenario-json" />
+            : <p className="a2b-muted" role="status">{scenarioPayload.meta}</p>}
+        </section>
+      )}
 
       {builder.conflictRevision !== null && (
         <div className="a2b-banner a2b-banner--warn" role="alert" data-testid="a2ui-conflict-banner">
@@ -301,7 +454,14 @@ export function A2uiBuilderWorkspace() {
           <button type="button" className="button button-secondary" disabled={busy} onClick={() => { void builder.reload(); }}>Reload latest</button>
         </div>
       )}
-      {builder.error && <ErrorBanner error={builder.error} onDismiss={builder.clearError} />}
+      {builder.error && (
+        <ErrorBanner
+          error={builder.error}
+          onDismiss={builder.clearError}
+          onRetry={builder.lastFailedTurn ? () => { void builder.retryLastTurn(); } : null}
+          busy={busy}
+        />
+      )}
       {!builder.booted && !builder.error && <p className="a2b-muted" role="status">Loading the builder.</p>}
       {!builder.booted && builder.error && <button type="button" className="button button-secondary" onClick={() => { void boot(); }}>Try again</button>}
 
@@ -324,27 +484,14 @@ export function A2uiBuilderWorkspace() {
               </div>
             )}
             <A2uiDiagnostics diagnostics={builder.surfaceDiagnostics} onReport={() => { void builder.reportSurfaceError(); }} disabled={busy} />
+            <IntentSummary
+              hypotheses={hypotheses}
+              questions={questions}
+              stage={builder.surface?.dataModel.stage ?? builder.state?.stage}
+            />
             <A2uiSurfaceBody fallback={<StartPanel booted={builder.booted} hasSession={Boolean(sessionId)} />} />
+            {plan || spec ? <PlanDocuments key={sessionId} plan={plan} spec={spec} /> : null}
           </section>
-          <BuilderChatRail
-            entries={builder.chatHistory}
-            revision={builder.revision}
-            protocolVersion={builder.catalogVersion}
-            busy={busy}
-            progress={builder.streamProgress}
-            progressFrames={builder.streamProgressFrames}
-            a2uiMessageCount={builder.liveMessages.length}
-            usage={builder.lastUsage}
-            draft={builder.chatDraft}
-            canSend={Boolean(builder.surface)}
-            onDraftChange={builder.setChatDraft}
-            onSend={text => { void builder.sendChat(text); }}
-          />
-        </div>
-      </A2uiSurfaceProvider>
-
-      {inspect && (
-        <aside className="a2b-trace" aria-label="Protocol trace" data-testid="a2ui-trace">
           <DebugPanel
             entries={entries}
             snapshot={traceSnapshot}
@@ -353,9 +500,45 @@ export function A2uiBuilderWorkspace() {
             catalog={catalogView}
             catalogVersion={builder.catalogVersion}
             liveCatalogStatus={builder.catalog?.catalogId}
+            agentName="A2UIBuilderAgent"
+            modeTag={`A2UI ${builder.catalogVersion ?? "1.0"} · RO`}
+            revision={builder.revision}
+            turnCount={turnCount}
+            busy={busy}
+            liveActivity={busy ? {
+              round: builder.streamProgress?.round,
+              stage: builder.streamProgress?.stage ?? "starting",
+              message: builder.streamProgress?.message ?? "Connecting to the builder agent",
+              elapsedMs: builder.streamProgress?.elapsedMs,
+              frameCount: builder.streamProgressFrames + builder.liveMessages.length,
+              extraMetric: `A2UI ${builder.liveMessages.length}`,
+            } : null}
+            lastUsage={builder.lastUsage}
+            usageTestId="a2ui-last-usage"
+            panelLabel="Builder agent"
+            testId="a2ui-trace"
+            requestedTab={requestedTab}
+            onTabChange={tab => setInspect(tab !== "chat")}
+            chatTab={{
+              label: "Chat",
+              count: builder.chatHistory.length,
+              content: (
+                <BuilderChatRail
+                  entries={builder.chatHistory}
+                  busy={busy}
+                  progress={builder.streamProgress}
+                  progressFrames={builder.streamProgressFrames}
+                  a2uiMessageCount={builder.liveMessages.length}
+                  draft={builder.chatDraft}
+                  canSend={Boolean(builder.surface)}
+                  onDraftChange={builder.setChatDraft}
+                  onSend={text => { void builder.sendChat(text); }}
+                />
+              ),
+            }}
           />
-        </aside>
-      )}
+        </div>
+      </A2uiSurfaceProvider>
     </section>
   );
 }

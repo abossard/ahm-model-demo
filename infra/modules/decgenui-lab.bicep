@@ -45,6 +45,21 @@ param ownerCookieKey string = ''
 @description('Shared URL access key (?key=...) required when deployed publicly without Entra login.')
 param accessKey string = ''
 
+@description('Allow listing and discovering any Azure resource group that the Container App managed identity can read via ARM RBAC.')
+param allowAnyAzureScope bool = true
+
+@description('Optional Entra directory ID for user OBO sign-in (matches ENTRA_TENANT_ID of src/web).')
+param entraTenantId string = ''
+
+@description('Optional Entra app registration client ID for user OBO sign-in (matches ENTRA_CLIENT_ID of src/web).')
+param entraClientId string = ''
+
+@description('Optional Entra delegated API scope for user OBO sign-in (matches ENTRA_API_SCOPE of src/web).')
+param entraApiScope string = ''
+
+@description('Optional comma-separated allowed Entra tenant IDs for user OBO sign-in.')
+param entraAllowedTenants string = ''
+
 var appName = 'ca-${namePrefix}-decgenui'
 var identityName = 'id-${namePrefix}-decgenui'
 var labTags = union(tags, { workload: 'decgenui-lab' })
@@ -52,7 +67,7 @@ var effectiveOwnerKey = empty(ownerCookieKey)
   ? '${uniqueString(resourceGroup().id, namePrefix, 'owner')}${uniqueString(subscription().id, namePrefix, 'cookie')}${uniqueString(resourceGroup().id, appName)}'
   : ownerCookieKey
 
-// Strict egress allow-list: only the Foundry account hosts that hold the model deployment and durable state store.
+// Internet egress stays enabled while the policy keeps every content filter blocking.
 var egressAllowedHosts = [
   '${foundryAccountName}.services.ai.azure.com'
   '${foundryAccountName}.openai.azure.com'
@@ -70,7 +85,7 @@ var contentFilters = [
   { name: 'Selfharm', source: 'Completion', severityThreshold: 'Medium', blocking: true, enabled: true }
   { name: 'Jailbreak', source: 'Prompt', blocking: true, enabled: true }
   { name: 'Protected Material Text', source: 'Completion', blocking: true, enabled: true }
-  { name: 'Protected Material Code', source: 'Completion', blocking: false, enabled: true }
+  { name: 'Protected Material Code', source: 'Completion', blocking: true, enabled: true }
 ]
 
 resource registry 'Microsoft.ContainerRegistry/registries@2025-11-01' existing = {
@@ -95,7 +110,7 @@ resource decgenuiAgentEgressPolicy 'Microsoft.CognitiveServices/accounts/raiPoli
     contentFilters: contentFilters
     egressPolicy: {
       mode: 'Enforced'
-      defaultAction: 'Deny'
+      defaultAction: 'Allow'
       rules: [
         for (host, index) in egressAllowedHosts: {
           name: 'allow-${index}'
@@ -215,6 +230,10 @@ var baseEnv = [
     name: 'AZURE_RESOURCE_GROUP'
     value: resourceGroup().name
   }
+  {
+    name: 'A2uiBuilder__AllowAnyScope'
+    value: string(allowAnyAzureScope)
+  }
 ]
 var accessEnv = empty(accessKey)
   ? []
@@ -222,6 +241,26 @@ var accessEnv = empty(accessKey)
       {
         name: 'DECGENUI_ACCESS_KEY'
         secretRef: 'decgenui-access-key'
+      }
+    ]
+var entraEnv = empty(entraClientId)
+  ? []
+  : [
+      {
+        name: 'ENTRA_TENANT_ID'
+        value: entraTenantId
+      }
+      {
+        name: 'ENTRA_CLIENT_ID'
+        value: entraClientId
+      }
+      {
+        name: 'ENTRA_API_SCOPE'
+        value: entraApiScope
+      }
+      {
+        name: 'ENTRA_ALLOWED_TENANTS'
+        value: entraAllowedTenants
       }
     ]
 
@@ -262,7 +301,7 @@ resource labApp 'Microsoft.App/containerApps@2025-01-01' = {
             cpu: json('0.5')
             memory: '1Gi'
           }
-          env: concat(baseEnv, accessEnv)
+          env: concat(baseEnv, accessEnv, entraEnv)
         }
       ]
       scale: {

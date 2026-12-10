@@ -15,6 +15,12 @@
 .a2b-select, .a2b-input { min-width: 0; padding: 7px 10px; color: var(--ink); background: #0b0d0e; border: 1px solid var(--line-hover); border-radius: 6px; font-size: .85rem; }
 .a2b-select--rg { flex: 1 1 220px; min-width: 190px; max-width: 340px; }
 .a2b-rg-error { color: var(--amber); font-size: .75rem; }
+.a2b-scenario-viewer { display: grid; gap: 8px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
+.a2b-scenario-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.a2b-scenario-head > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; min-width: 0; }
+.a2b-scenario-head strong { font-size: .84rem; color: var(--ink); }
+.a2b-scenario-meta { font: .68rem var(--mono); color: var(--muted); }
+.a2b-scenario-json { max-height: 22rem; }
 .a2b-input--inline { flex: 1 1 160px; min-width: 150px; max-width: 100%; }
 .a2b-input--guid { flex: 1 1 260px; min-width: 245px; max-width: 310px; font-family: var(--mono); font-size: .78rem; }
 .a2b-input[readonly] { color: var(--muted); }
@@ -44,6 +50,28 @@ textarea.a2b-input { width: 100%; resize: vertical; line-height: 1.45; }
 .a2b-start h2 { margin: 0 0 6px; font-size: 1.1rem; letter-spacing: -.02em; }
 .a2b-start p { margin: 0; max-width: 62ch; }
 .a2b-trace { min-width: 0; }
+
+.a2b-planning { min-width: 0; padding: 12px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+.a2b-planning h3 { margin: 0 0 8px; font-size: .85rem; font-weight: 650; }
+.a2b-planning--collapsed { padding: 0; }
+.a2b-planning--collapsed > summary { padding: 12px 16px; color: var(--muted); font-size: .85rem; line-height: 20px; font-variant-numeric: tabular-nums; border-radius: 7px; }
+.a2b-planning--collapsed > summary:hover { color: var(--ink); }
+.a2b-planning--collapsed > summary:focus-visible { outline-offset: -2px; }
+.a2b-planning--collapsed > .a2b-planning { background: transparent; border: 0; border-top: 1px solid var(--line); border-radius: 0; }
+.a2b-hypotheses { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.a2b-hypotheses li, .a2b-questions li > div { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.a2b-hypotheses li { padding: 4px 8px; border: 1px solid var(--line); border-radius: 4px; font-size: .8rem; }
+.a2b-questions { margin: 0; padding-left: 20px; font-size: .85rem; }
+.a2b-questions li { padding: 8px 0; }
+.a2b-questions li + li { border-top: 1px solid var(--line); }
+.a2b-questions li::marker { color: var(--muted); font-family: var(--mono); }
+.a2b-planning-status { flex: none; padding: 2px 4px; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; font: .7rem var(--mono); }
+.a2b-planning-status[data-status="open"] { color: var(--amber); }
+.a2b-planning-status:is([data-status="answered"], [data-status="accepted"]) { color: var(--accent); }
+.a2b-plan-documents { padding: 0; }
+.a2b-plan-documents .a2b-tab { min-height: 44px; }
+.a2b-plan-documents .a2b-tab:active { transform: scale(.97); }
+.a2b-plan-text { max-width: 75ch; margin: 0; padding: 16px; font: .8rem/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* ─── chat rail ─── */
 .a2b-chat {

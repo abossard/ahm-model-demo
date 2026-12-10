@@ -88,12 +88,123 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 100
+        },
+        "confirmed": {
+          "type": "boolean"
         }
       },
       "required": [
         "type",
         "workloadClass",
         "architectureFlavor"
+      ],
+      "additionalProperties": false
+    },
+    "ProposeIntentHypothesesMutation": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "propose_intent_hypotheses"
+        },
+        "hypotheses": {
+          "type": "array",
+          "items": {
+            "$ref": "health-builder-state.schema.json#/$defs/IntentHypothesis"
+          }
+        }
+      },
+      "required": [
+        "type",
+        "hypotheses"
+      ],
+      "additionalProperties": false
+    },
+    "ResolveIntentHypothesisMutation": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "resolve_intent_hypothesis"
+        },
+        "hypothesisId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "accepted",
+            "edited",
+            "rejected"
+          ]
+        },
+        "editedValue": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "hypothesisId",
+        "status"
+      ],
+      "additionalProperties": false
+    },
+    "SetQuestionListMutation": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "set_question_list"
+        },
+        "questions": {
+          "type": "array",
+          "items": {
+            "$ref": "health-builder-state.schema.json#/$defs/PlanningQuestionItem"
+          }
+        }
+      },
+      "required": [
+        "type",
+        "questions"
+      ],
+      "additionalProperties": false
+    },
+    "ResolveQuestionMutation": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "resolve_question"
+        },
+        "questionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "answered",
+            "skipped"
+          ]
+        },
+        "selectedOptions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "freeformText": {
+          "type": "string"
+        },
+        "provenance": {
+          "type": "string",
+          "enum": [
+            "user",
+            "assumption"
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "questionId",
+        "status"
       ],
       "additionalProperties": false
     },
@@ -660,6 +771,18 @@
           "$ref": "#/$defs/SetWorkloadMutation"
         },
         {
+          "$ref": "#/$defs/ProposeIntentHypothesesMutation"
+        },
+        {
+          "$ref": "#/$defs/ResolveIntentHypothesisMutation"
+        },
+        {
+          "$ref": "#/$defs/SetQuestionListMutation"
+        },
+        {
+          "$ref": "#/$defs/ResolveQuestionMutation"
+        },
+        {
           "$ref": "#/$defs/SetOutcomesMutation"
         },
         {
@@ -718,6 +841,10 @@
           "deselect_resources": "#/$defs/DeselectResourcesMutation",
           "set_model_identity": "#/$defs/SetModelIdentityMutation",
           "set_workload": "#/$defs/SetWorkloadMutation",
+          "propose_intent_hypotheses": "#/$defs/ProposeIntentHypothesesMutation",
+          "resolve_intent_hypothesis": "#/$defs/ResolveIntentHypothesisMutation",
+          "set_question_list": "#/$defs/SetQuestionListMutation",
+          "resolve_question": "#/$defs/ResolveQuestionMutation",
           "set_outcomes": "#/$defs/SetOutcomesMutation",
           "add_flow": "#/$defs/AddFlowMutation",
           "update_flow": "#/$defs/UpdateFlowMutation",

@@ -3,19 +3,23 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "engines": { "node": "^20.19.0 || >=22.12.0" },
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  },
   "scripts": {
     "dev": "vite",
-    "build": "npm run catalog:check && npm run typecheck && vite build",
+    "build": "npm run catalog:check && npm run skill:check && npm run typecheck && vite build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "e2e": "playwright test",
     "harness:health-graph": "vite build --outDir dist/health-graph && vite preview --outDir dist/health-graph --host localhost --port 5183 --strictPort",
     "e2e:health-graph": "playwright test --config playwright.health-graph.config.ts",
     "catalog:export": "tsx scripts/export-catalog.ts",
-    "catalog:check": "tsx scripts/export-catalog.ts --check"
+    "catalog:check": "tsx scripts/export-catalog.ts --check",
+    "skill:check": "tsx scripts/check-skill-sync.ts"
   },
   "dependencies": {
+    "@azure/msal-browser": "^5.31.1",
     "@dagrejs/dagre": "3.0.0",
     "@json-render/core": "0.23.2",
     "@json-render/react": "0.23.2",

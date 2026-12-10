@@ -15,7 +15,19 @@ public static class DataModelRootPolicy
     public const string InvalidPointerCode = "A2UI_VALIDATION";
 
     public static readonly IReadOnlyList<string> ServerOwnedRoots =
-        ["model", "diff", "signals", "gaps", "readiness", "milestones", "resources", "stage"];
+        [
+            "model",
+            "diff",
+            "signals",
+            "gaps",
+            "readiness",
+            "milestones",
+            "resources",
+            "stage",
+            "intentHypotheses",
+            "questionList",
+            "planDocuments"
+        ];
 
     public static readonly IReadOnlyList<string> AgentOwnedRoots = ["draft", "ui"];
 

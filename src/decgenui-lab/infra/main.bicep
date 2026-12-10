@@ -25,8 +25,21 @@ param foundryAccountName string
 @description('Existing Foundry project name.')
 param foundryProjectName string = 'proj-${environmentName}'
 
-@description('Model deployment name inside the Foundry account.')
-param modelDeploymentName string = 'gpt-54-mini'
+@description('Model deployment name inside the Foundry account for decgenui-lab hosted agents.')
+param modelDeploymentName string = 'gpt-54'
+
+@description('Foundry model name deployed for decgenui-lab hosted agents.')
+param modelName string = 'gpt-5.4'
+
+@description('Foundry model version deployed for decgenui-lab hosted agents.')
+param modelVersion string = '2026-03-05'
+
+@description('SKU name for the decgenui-lab model deployment.')
+param modelDeploymentSkuName string = 'GlobalStandard'
+
+@minValue(1)
+@description('Capacity in thousands of tokens per minute for the decgenui-lab model deployment.')
+param modelDeploymentCapacity int = 1000
 
 @description('Hosted agent name for decgenui-lab.')
 param decgenuiAgentName string = 'decgenui-agent'
@@ -49,6 +62,18 @@ param accessKey string = ''
 @description('Allow listing and discovering any Azure resource group that the Container App managed identity can read via ARM RBAC.')
 param allowAnyAzureScope bool = true
 
+@description('Optional Entra directory ID for user OBO sign-in (matches ENTRA_TENANT_ID of src/web).')
+param entraTenantId string = ''
+
+@description('Optional Entra app registration client ID for user OBO sign-in (matches ENTRA_CLIENT_ID of src/web).')
+param entraClientId string = ''
+
+@description('Optional Entra delegated API scope for user OBO sign-in (matches ENTRA_API_SCOPE of src/web).')
+param entraApiScope string = ''
+
+@description('Optional comma-separated allowed Entra tenant IDs for user OBO sign-in.')
+param entraAllowedTenants string = ''
+
 var placeholderImage = 'mcr.microsoft.com/azuredocs/containerapps-helloworld:latest'
 var appName = 'ca-${environmentName}-decgenui'
 var identityName = 'id-${environmentName}-decgenui'
@@ -57,7 +82,7 @@ var tags = {
   workload: 'decgenui-lab'
 }
 
-// Strict egress allow-list: only the Foundry account hosts that hold the model deployment and durable state store.
+// Internet egress stays enabled while the policy keeps every content filter blocking.
 var egressAllowedHosts = [
   '${foundryAccountName}.services.ai.azure.com'
   '${foundryAccountName}.openai.azure.com'
@@ -75,7 +100,7 @@ var contentFilters = [
   { name: 'Selfharm', source: 'Completion', severityThreshold: 'Medium', blocking: true, enabled: true }
   { name: 'Jailbreak', source: 'Prompt', blocking: true, enabled: true }
   { name: 'Protected Material Text', source: 'Completion', blocking: true, enabled: true }
-  { name: 'Protected Material Code', source: 'Completion', blocking: false, enabled: true }
+  { name: 'Protected Material Code', source: 'Completion', blocking: true, enabled: true }
 ]
 
 resource registry 'Microsoft.ContainerRegistry/registries@2025-11-01' existing = {
@@ -95,6 +120,22 @@ resource foundryProject 'Microsoft.CognitiveServices/accounts/projects@2026-03-0
   name: foundryProjectName
 }
 
+resource decgenuiModelDeployment 'Microsoft.CognitiveServices/accounts/deployments@2025-06-01' = {
+  parent: foundryAccount
+  name: modelDeploymentName
+  sku: {
+    name: modelDeploymentSkuName
+    capacity: modelDeploymentCapacity
+  }
+  properties: {
+    model: {
+      format: 'OpenAI'
+      name: modelName
+      version: modelVersion
+    }
+  }
+}
+
 resource decgenuiAgentEgressPolicy 'Microsoft.CognitiveServices/accounts/raiPolicies@2026-05-15-preview' = {
   parent: foundryAccount
   name: 'decgenui-agent-egress'
@@ -104,7 +145,7 @@ resource decgenuiAgentEgressPolicy 'Microsoft.CognitiveServices/accounts/raiPoli
     contentFilters: contentFilters
     egressPolicy: {
       mode: 'Enforced'
-      defaultAction: 'Deny'
+      defaultAction: 'Allow'
       rules: [
         for (host, index) in egressAllowedHosts: {
           name: 'allow-${index}'
@@ -234,6 +275,26 @@ var accessEnv = empty(accessKey)
         secretRef: 'decgenui-access-key'
       }
     ]
+var entraEnv = empty(entraClientId)
+  ? []
+  : [
+      {
+        name: 'ENTRA_TENANT_ID'
+        value: entraTenantId
+      }
+      {
+        name: 'ENTRA_CLIENT_ID'
+        value: entraClientId
+      }
+      {
+        name: 'ENTRA_API_SCOPE'
+        value: entraApiScope
+      }
+      {
+        name: 'ENTRA_ALLOWED_TENANTS'
+        value: entraAllowedTenants
+      }
+    ]
 
 resource labApp 'Microsoft.App/containerApps@2025-01-01' = {
   name: appName
@@ -272,7 +333,7 @@ resource labApp 'Microsoft.App/containerApps@2025-01-01' = {
             cpu: json('0.5')
             memory: '1Gi'
           }
-          env: concat(baseEnv, accessEnv)
+          env: concat(baseEnv, accessEnv, entraEnv)
         }
       ]
       scale: {

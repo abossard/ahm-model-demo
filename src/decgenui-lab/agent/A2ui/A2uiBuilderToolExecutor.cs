@@ -59,16 +59,33 @@ public sealed partial class A2uiBuilderToolExecutor(A2uiBuilderTransaction trans
         }
     }
 
-    /// <summary>The state the model reads. Replayed surface messages repeat the components, and long chats grow, so both are cut here and kept whole in the session.</summary>
+    /// <summary>The model reads agent-owned surface state and recent chat. The session keeps the full durable truth.</summary>
     private ReadBuilderStateOutput ReadState()
     {
         var read = transaction.Read();
         var state = read.State with
         {
             ChatHistory = [.. read.State.ChatHistory.TakeLast(ChatEntriesShown)],
-            Surface = read.State.Surface is { } surface ? surface with { Messages = [] } : null
+            Surface = read.State.Surface is { } surface
+                ? surface with
+                {
+                    Components = [.. surface.Components.Where(component =>
+                        !(component["id"]?.GetValue<string>().StartsWith("hg-", StringComparison.Ordinal) ?? false))],
+                    DataModel = AgentDataModel(surface.DataModel),
+                    Messages = []
+                }
+                : null
         };
         return read with { State = state };
+    }
+
+    private static JsonObject AgentDataModel(JsonObject dataModel)
+    {
+        var agentOwned = new JsonObject();
+        foreach (var root in new[] { "draft", "ui" })
+            if (dataModel[root] is { } value)
+                agentOwned[root] = value.DeepClone();
+        return agentOwned;
     }
 
     private UpdateHealthModelDomainOutput UpdateDomain(JsonElement arguments) =>

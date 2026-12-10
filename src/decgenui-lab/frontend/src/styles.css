@@ -54,9 +54,9 @@ code, pre { font-family: var(--mono); }
 .lab-tiers button:hover { color: var(--ink); }
 .lab-tiers .tier-active { border-color: var(--accent); color: var(--ink); font-weight: 650; }
 
-.workbench { display: grid; grid-template-columns: minmax(0, 1fr) minmax(290px, 370px); align-items: start; gap: 20px; }
+.workbench { display: grid; grid-template-columns: minmax(0, 1fr) minmax(330px, 400px); align-items: start; gap: 18px; }
 .workspace, .experiment-stack { display: grid; gap: 16px; min-width: 0; }
-.inspector-shell { min-width: 0; position: sticky; top: 16px; }
+.inspector-shell { min-width: 0; align-self: stretch; }
 .lab-panel {
   background: var(--surface);
   border: 1px solid var(--line);
@@ -407,6 +407,7 @@ code, pre { font-family: var(--mono); }
 .replay-controls label span { color: var(--muted); font: .67rem var(--mono); }
 .replay-controls select { border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; background: #0b0d0e; color: var(--ink); }
 .replay-tape { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; margin-bottom: 12px; padding: 8px 10px; border: 1px solid var(--line); background: #0b0d0e; border-radius: 6px; color: var(--muted); font: .69rem var(--mono); }
+.graph-experiment-stage { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #0c0e0f; }
 .tape-leds { display: flex; flex: 1; gap: 3px; }
 .tape-leds i { width: 11px; height: 6px; border-radius: 2px; background: #2d3639; }
 .tape-leds .led-ok { background: var(--accent); }

@@ -201,7 +201,10 @@ export function findReservedKey(value: JsonValue, at = ""): string | null {
 
 // ---- data model ownership ----
 
-export const SERVER_OWNED_ROOTS = ["model", "diff", "signals", "gaps", "readiness", "milestones", "resources", "stage"] as const;
+export const SERVER_OWNED_ROOTS = [
+  "model", "diff", "signals", "gaps", "readiness", "milestones", "resources", "stage",
+  "intentHypotheses", "questionList", "planDocuments", "planMarkdown", "modelspecMarkdown", "modelSpecMarkdown", "workloadConfirmed",
+] as const;
 export const AGENT_OWNED_ROOTS = ["draft", "ui"] as const;
 export type RootOwnership = "ServerOwned" | "AgentOwned" | "Unknown";
 

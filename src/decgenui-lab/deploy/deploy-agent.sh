@@ -10,7 +10,7 @@ AGENT_NAME="${DECGENUI_AGENT_NAME:-decgenui-agent}"
 LEGACY_AGENT_NAME="$AGENT_NAME"
 A2UI_AGENT_NAME="${A2UI_AGENT_NAME:-}"
 EGRESS_POLICY_ID="${DECGENUI_AGENT_EGRESS_POLICY_ID:-}"
-MODEL_NAME="${FOUNDRY_MODEL_DEPLOYMENT_NAME:-gpt-54-mini}"
+MODEL_NAME="${DECGENUI_MODEL_DEPLOYMENT_NAME:-${FOUNDRY_MODEL_DEPLOYMENT_NAME:-gpt-54}}"
 ACTIVATION_TIMEOUT_SECONDS="${ACTIVATION_TIMEOUT_SECONDS:-600}"
 POLL_INTERVAL_SECONDS="${POLL_INTERVAL_SECONDS:-5}"
 FORBIDDEN_RETRY_SECONDS="${FORBIDDEN_RETRY_SECONDS:-180}"
@@ -60,7 +60,7 @@ image_tag() {
   (
     cd "$LAB_DIR"
     cat global.json shared/component-catalog.json agent/Dockerfile
-    find core agent shared/a2ui -type f \
+    find core agent shared/a2ui shared/skills -type f \
       -not -path '*/bin/*' -not -path '*/obj/*' \
       | LC_ALL=C sort | xargs cat
   ) | sha256 | cut -c1-12
@@ -152,15 +152,11 @@ IMAGE_REPO="$(printf '%s' "$LEGACY_AGENT_NAME" | tr '[:upper:]' '[:lower:]')"
 POLICY_JSON="$(az resource show --ids "$EGRESS_POLICY_ID" --api-version 2026-05-15-preview -o json)" \
   || { echo "Egress policy $EGRESS_POLICY_ID does not exist; aborting to avoid open egress." >&2; exit 1; }
 
-EXPECTED_HOSTS="$(jq -cn --arg acct "$FOUNDRY_ACCOUNT_NAME" \
-  '["\($acct).cognitiveservices.azure.com", "\($acct).openai.azure.com", "\($acct).services.ai.azure.com"]')"
-
-printf '%s' "$POLICY_JSON" | jq -e --argjson want "$EXPECTED_HOSTS" '
+printf '%s' "$POLICY_JSON" | jq -e '
   .properties.egressPolicy.mode == "Enforced"
-  and .properties.egressPolicy.defaultAction == "Deny"
-  and ([.properties.egressPolicy.rules[] | select(.action.actionType == "Allow") | .match.host] | sort) == $want
+  and .properties.egressPolicy.defaultAction == "Allow"
 ' >/dev/null || {
-  echo "Egress policy $EGRESS_POLICY_ID does not enforce deny-by-default with exact Foundry account hosts." >&2
+  echo "Egress policy $EGRESS_POLICY_ID does not allow outbound internet traffic." >&2
   exit 1
 }
 

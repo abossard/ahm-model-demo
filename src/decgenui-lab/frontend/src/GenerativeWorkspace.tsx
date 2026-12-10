@@ -15,6 +15,7 @@ import {
   streamSessionTurn,
 } from "./api";
 import type { ActionRequest, ErrorInfo, SessionSnapshot, TurnProgressEvent, TurnUsage } from "./api";
+import { useEntraAuth } from "./auth/entraObo";
 import { buildCatalogDocument } from "./catalog";
 import type { CatalogDocument } from "./catalog";
 import { DebugPanel } from "./debug/DebugPanel";
@@ -135,6 +136,7 @@ function createSessionOnce(): Promise<Awaited<ReturnType<typeof createSession>>>
 export function GenerativeWorkspace() {
   const lab = useLab();
   const { record } = lab;
+  const entraAuth = useEntraAuth();
   const [agentMode, setAgentMode] = useState<string>("Connecting");
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [revision, setRevision] = useState<number>(0);
@@ -468,6 +470,11 @@ export function GenerativeWorkspace() {
 
   const visibleDiff = lab.tier === "experiments" ? experiment.diff : null;
 
+  const initAuth = useEntraAuth(state => state.init);
+  useEffect(() => {
+    void initAuth();
+  }, [initAuth]);
+
   const fetchLiveCatalog = useCallback(async () => {
     try {
       const serverCatalog = await fetchCatalog();
@@ -486,7 +493,28 @@ export function GenerativeWorkspace() {
       <header className="lab-masthead">
         <div className="lab-shell masthead-inner">
           <div className="wordmark">decgenui-lab</div>
-          <div className="masthead-status">Agent mode: {agentMode}</div>
+          <div className="masthead-status">
+            <span>Agent mode: {agentMode}</span>
+            {entraAuth.authMode === "entra" && (
+              entraAuth.account ? (
+                <>
+                  {" · "}
+                  <span>{entraAuth.account.username}</span>
+                  {" "}
+                  <button type="button" className="button button-quiet" disabled={entraAuth.busy} onClick={() => { void entraAuth.signOut(); }}>
+                    Sign out
+                  </button>
+                </>
+              ) : (
+                <>
+                  {" · "}
+                  <button type="button" className="button button-quiet" disabled={entraAuth.busy} onClick={() => { void entraAuth.signIn(); }}>
+                    Sign in with Microsoft
+                  </button>
+                </>
+              )
+            )}
+          </div>
         </div>
       </header>
       <main className="lab-shell">
@@ -681,7 +709,7 @@ export function GenerativeWorkspace() {
               )
             )}
           </div>
-          <aside className="inspector-shell" aria-label="Protocol inspector" data-testid="debug-inspector">
+          <div className="inspector-shell" data-testid="debug-inspector">
             <DebugPanel
               entries={lab.entries}
               snapshot={snapshot}
@@ -691,8 +719,24 @@ export function GenerativeWorkspace() {
               catalogVersion={catalogVersion}
               liveCatalogStatus={liveCatalogStatus}
               onFetchLiveCatalog={fetchLiveCatalog}
+              agentName={lab.tier === "foundations" ? "Foundations" : lab.tier === "experiments" ? "Experiments" : "DecGenUiAgent"}
+              modeTag={lab.tier === "foundations" ? `Level ${foundationLevelIndex + 1}/4` : lab.tier === "experiments" ? "Replay · Patch/A2UI" : "RFC 6902 · SSE"}
+              revision={lab.tier === "workspace" ? revision : undefined}
+              turnCount={lab.tier === "workspace" ? history.length : undefined}
+              busy={lab.tier === "workspace" ? busy : false}
+              liveActivity={lab.tier === "workspace" && busy ? {
+                round: streamProgress?.round,
+                stage: streamProgress?.stage ?? "streaming",
+                message: patchProgress
+                  ? `Applying committed patch ${patchProgress.applied} of ${patchProgress.total}`
+                  : streamProgress?.message ?? "Streaming from hosted agent",
+                elapsedMs: streamProgress?.elapsedMs,
+                extraMetric: streamProgress?.tokensTotal ? `${streamProgress.tokensTotal.toLocaleString()} tok` : undefined,
+              } : null}
+              lastUsage={lab.tier === "workspace" ? (history[history.length - 1]?.usage ?? null) : null}
+              panelLabel="Protocol inspector"
             />
-          </aside>
+          </div>
         </div>
         )}
         <footer className="lab-footer">Stateful declarative UI workbench backed by a Foundry hosted agent.</footer>

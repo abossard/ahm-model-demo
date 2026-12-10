@@ -3,6 +3,7 @@ WORKDIR /src
 
 COPY global.json ./
 COPY shared/component-catalog.json ./shared/component-catalog.json
+COPY shared/skills/ ./shared/skills/
 COPY core/DecGenUiLab.Core.csproj ./core/
 COPY agent/DecGenUiLab.Agent.csproj ./agent/
 RUN dotnet restore agent/DecGenUiLab.Agent.csproj

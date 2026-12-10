@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import { getEntraAuthHeaders } from "../auth/entraObo";
 import {
   ApiFailure,
   apiBase,
@@ -103,21 +104,23 @@ export async function fetchBuilderWorkloads(signal?: AbortSignal): Promise<Start
 }
 
 export async function fetchAzureResourceGroups(signal?: AbortSignal): Promise<AzureResourceGroupList> {
-  const response = await expectSuccess(await tracedFetch(`${builderBase}/azure/resource-groups`, { signal, credentials: "include" }));
+  const headers = await getEntraAuthHeaders();
+  const response = await expectSuccess(await tracedFetch(`${builderBase}/azure/resource-groups`, { signal, credentials: "include", headers }));
   return readJson(response, azureResourceGroupListSchema, "Azure resource groups");
 }
 
 export async function fetchAzureResources(subscriptionId: string, resourceGroup: string, signal?: AbortSignal): Promise<AzureResourceList> {
   const query = new URLSearchParams({ subscriptionId, resourceGroup });
-  const response = await expectSuccess(await tracedFetch(`${builderBase}/azure/resources?${query}`, { signal, credentials: "include" }));
+  const headers = await getEntraAuthHeaders();
+  const response = await expectSuccess(await tracedFetch(`${builderBase}/azure/resources?${query}`, { signal, credentials: "include", headers }));
   return readJson(response, azureResourceListSchema, "Azure resources");
 }
 
-function postJson(url: string, body: unknown, signal?: AbortSignal): Promise<Response> {
+function postJson(url: string, body: unknown, signal?: AbortSignal, extraHeaders?: Record<string, string>): Promise<Response> {
   return tracedFetch(url, {
     method: "POST",
     credentials: "include",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...extraHeaders },
     body: JSON.stringify(body),
     signal,
   });
@@ -125,7 +128,8 @@ function postJson(url: string, body: unknown, signal?: AbortSignal): Promise<Res
 
 export function createBuilderSession(request: CreateSessionRequest, signal?: AbortSignal): Promise<CreateSessionResponse> {
   return serializeOwnerMint(async () => {
-    const response = await expectSuccess(await postJson(`${builderBase}/sessions`, request, signal));
+    const headers = "customScope" in request ? await getEntraAuthHeaders() : undefined;
+    const response = await expectSuccess(await postJson(`${builderBase}/sessions`, request, signal, headers));
     return readJson(response, createSessionResponseSchema, "Created session");
   });
 }

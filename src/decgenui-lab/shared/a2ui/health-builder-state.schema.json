@@ -95,6 +95,24 @@
         "$ref": "#/$defs/OpenGap"
       }
     },
+    "workloadConfirmed": {
+      "type": "boolean"
+    },
+    "intentHypotheses": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/IntentHypothesis"
+      }
+    },
+    "questionList": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/PlanningQuestionItem"
+      }
+    },
+    "deepAnalysisCompleted": {
+      "type": "boolean"
+    },
     "stage": {
       "$ref": "#/$defs/Stage"
     },
@@ -171,12 +189,139 @@
         "user"
       ]
     },
+    "IntentHypothesis": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "title",
+        "status"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "workload_class",
+            "outcome",
+            "scope",
+            "flow",
+            "goal"
+          ]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "rationale": {
+          "type": "string"
+        },
+        "suggestedValue": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "proposed",
+            "accepted",
+            "edited",
+            "rejected"
+          ]
+        }
+      }
+    },
+    "PlanningQuestionItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "topic",
+        "prompt",
+        "options",
+        "allowFreeform",
+        "status"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "topic": {
+          "type": "string",
+          "minLength": 1
+        },
+        "prompt": {
+          "type": "string",
+          "minLength": 1
+        },
+        "rationale": {
+          "type": "string"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "allowFreeform": {
+          "type": "boolean"
+        },
+        "defaultOption": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "open",
+            "answered",
+            "skipped"
+          ]
+        },
+        "selectedOptions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "freeformText": {
+          "type": "string"
+        }
+      }
+    },
+    "PlanDocuments": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "planMarkdown",
+        "modelSpecMarkdown",
+        "generatedAtUtc"
+      ],
+      "properties": {
+        "planMarkdown": {
+          "type": "string"
+        },
+        "modelSpecMarkdown": {
+          "type": "string"
+        },
+        "generatedAtUtc": {
+          "$ref": "#/$defs/Timestamp"
+        }
+      }
+    },
     "Stage": {
       "type": "string",
       "enum": [
+        "intent",
+        "analysis",
+        "plan",
+        "review",
         "resources",
-        "model",
-        "review"
+        "model"
       ]
     },
     "Outcome": {
@@ -1193,11 +1338,7 @@
       ],
       "properties": {
         "id": {
-          "enum": [
-            "resources",
-            "model",
-            "review"
-          ]
+          "$ref": "#/$defs/Stage"
         },
         "label": {
           "type": "string",
@@ -1296,6 +1437,9 @@
           "items": {
             "$ref": "#/$defs/DomainError"
           }
+        },
+        "planDocuments": {
+          "$ref": "#/$defs/PlanDocuments"
         }
       }
     },
@@ -1336,9 +1480,17 @@
               "const": "/stage"
             }
           ],
-          "items": false,
+          "items": {
+            "type": "string",
+            "enum": [
+              "/intentHypotheses",
+              "/questionList",
+              "/planDocuments"
+            ]
+          },
           "minItems": 8,
-          "maxItems": 8
+          "maxItems": 11,
+          "uniqueItems": true
         },
         "surfaceOwnedPaths": {
           "type": "array",
@@ -1411,6 +1563,21 @@
         },
         "stage": {
           "$ref": "#/$defs/Stage"
+        },
+        "intentHypotheses": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/IntentHypothesis"
+          }
+        },
+        "questionList": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PlanningQuestionItem"
+          }
+        },
+        "planDocuments": {
+          "$ref": "#/$defs/PlanDocuments"
         },
         "draft": {
           "type": "object",

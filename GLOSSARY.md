@@ -56,13 +56,24 @@ answer until the user accepts it.
 _In code_: `question`, when the namespace or type is planning-specific
 _In the UI_: "open question" or "decision needed" in a model-planning view
 
+**Intent hypothesis**:
+A tentative workload goal, class, or outcome that the assistant proposes from discovered evidence before deep analysis.
+It stays a candidate until the user accepts or edits it.
+_Avoid in code_: Inferred intent, guess
+_In the UI_: "Suggested goal" or "Proposed intent"
+
+**Question list**:
+The ordered set of open, answered, and skipped **Planning questions** for a **Session** that narrows user intent and goals before deep analysis starts.
+_Avoid in code_: Questionnaire, prompt list
+_In the UI_: "Intent questions"
+
 **Workload**:
 The resource group, and optionally a public Git repository, that a **Design task** derives a health model from.
 _In the UI_: "Resource group of your workload" and "GitHub repository (optional)".
 
 **Workload class**:
 The kind of work being modeled, such as an API, workflow, data pipeline, interactive website, or managed AI.
-It is chosen before an **Architecture flavor** and is not inferred from Azure resource types.
+It is chosen before an **Architecture flavor**; the assistant may propose one as an **Intent hypothesis** from Azure resources, but it is confirmed only when the user accepts or sets it.
 _In the UI_: "Workload class".
 
 **Architecture flavor**:
