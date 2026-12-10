@@ -1,0 +1,110 @@
+{
+  "fixture_id": "02-healthcare",
+  "slot": "02-healthcare",
+  "workload_id": "clinical-dicom-hub",
+  "include": {
+    "apim-h701-01": {
+      "impact": "Standard",
+      "group": "O_STUDY_ACCESS"
+    },
+    "app-p07-a1": {
+      "impact": "Standard",
+      "group": "O_STUDY_ACCESS"
+    },
+    "asp-p07-01": {
+      "impact": "Standard",
+      "group": "O_STUDY_ACCESS"
+    },
+    "func-p07-x2": {
+      "impact": "Standard",
+      "group": "O_STUDY_ACCESS"
+    },
+    "sbns-h701-01": {
+      "impact": "Limited",
+      "group": "O_RECORD_DELIVERY"
+    },
+    "egst-h701-02": {
+      "impact": "Limited",
+      "group": "O_RECORD_DELIVERY"
+    },
+    "ws-h701-01": {
+      "impact": "Standard",
+      "group": "O_STUDY_ACCESS"
+    },
+    "sth701b04": {
+      "impact": "Limited",
+      "group": "O_RECORD_DELIVERY"
+    },
+    "kv-h701-p": {
+      "impact": "Standard",
+      "group": "O_STUDY_ACCESS"
+    },
+    "psql-h701-01": {
+      "impact": "Standard",
+      "group": "O_STUDY_ACCESS"
+    },
+    "sth701b09": {
+      "impact": "Limited",
+      "group": "O_RECORD_DELIVERY"
+    }
+  },
+  "exclude": [
+    "func-p07-sbx9",
+    "appi-h701"
+  ],
+  "groups": [
+    {
+      "id": "O_STUDY_ACCESS",
+      "members": [
+        "apim-h701-01",
+        "app-p07-a1",
+        "asp-p07-01",
+        "func-p07-x2",
+        "ws-h701-01",
+        "kv-h701-p",
+        "psql-h701-01"
+      ],
+      "targets": [
+        {
+          "metric": "availability",
+          "op": "=",
+          "value": 99.9,
+          "unit": "percent"
+        }
+      ]
+    },
+    {
+      "id": "O_RECORD_DELIVERY",
+      "members": [
+        "sbns-h701-01",
+        "egst-h701-02",
+        "sth701b04",
+        "sth701b09"
+      ],
+      "targets": [
+        {
+          "metric": "availability",
+          "op": "=",
+          "value": 99.9,
+          "unit": "percent"
+        }
+      ]
+    }
+  ],
+  "required_signals": [
+    {
+      "group": "O_STUDY_ACCESS",
+      "measures": "availability"
+    },
+    {
+      "group": "O_RECORD_DELIVERY",
+      "measures": "availability"
+    }
+  ],
+  "invariants": [
+    "no_dropped_item",
+    "no_duplicate_binding",
+    "non_empty_diff",
+    "artifacts_agree"
+  ]
+}

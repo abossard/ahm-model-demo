@@ -1,0 +1,109 @@
+{
+  "fixture_id": "05-aviation",
+  "slot": "05-aviation",
+  "workload_id": "airside-turnaround-ops",
+  "include": {
+    "afd-u519-01": {
+      "impact": "Standard",
+      "group": "O_CURRENT_CONTROL"
+    },
+    "apim-u519-01": {
+      "impact": "Standard",
+      "group": "O_CURRENT_CONTROL"
+    },
+    "aks-u519-01": {
+      "impact": "Standard",
+      "group": "O_CURRENT_CONTROL"
+    },
+    "sigr-u519-02": {
+      "impact": "Standard",
+      "group": "O_CURRENT_CONTROL"
+    },
+    "evgt-u519-01": {
+      "impact": "Limited",
+      "group": "O_UPDATE_CONTINUITY"
+    },
+    "sbns-u519-01": {
+      "impact": "Limited",
+      "group": "O_UPDATE_CONTINUITY"
+    },
+    "cosmos-u519-01": {
+      "impact": "Standard",
+      "group": "O_CURRENT_CONTROL"
+    },
+    "redis-u519-01": {
+      "impact": "Standard",
+      "group": "O_CURRENT_CONTROL"
+    },
+    "logic-u519-03": {
+      "impact": "Limited",
+      "group": "O_UPDATE_CONTINUITY"
+    },
+    "stu519b01": {
+      "impact": "Limited",
+      "group": "O_UPDATE_CONTINUITY"
+    },
+    "kv-u519-01": {
+      "impact": "Standard",
+      "group": "O_CURRENT_CONTROL"
+    }
+  },
+  "exclude": [
+    "appi-u519-01"
+  ],
+  "groups": [
+    {
+      "id": "O_CURRENT_CONTROL",
+      "members": [
+        "afd-u519-01",
+        "apim-u519-01",
+        "aks-u519-01",
+        "sigr-u519-02",
+        "cosmos-u519-01",
+        "redis-u519-01",
+        "kv-u519-01"
+      ],
+      "targets": [
+        {
+          "metric": "availability",
+          "op": "=",
+          "value": 99.99,
+          "unit": "percent"
+        }
+      ]
+    },
+    {
+      "id": "O_UPDATE_CONTINUITY",
+      "members": [
+        "evgt-u519-01",
+        "sbns-u519-01",
+        "logic-u519-03",
+        "stu519b01"
+      ],
+      "targets": [
+        {
+          "metric": "availability",
+          "op": "=",
+          "value": 99.99,
+          "unit": "percent"
+        }
+      ]
+    }
+  ],
+  "required_signals": [
+    {
+      "group": "O_CURRENT_CONTROL",
+      "measures": "availability"
+    },
+    {
+      "group": "O_UPDATE_CONTINUITY",
+      "measures": "availability"
+    }
+  ],
+  "invariants": [
+    "no_dropped_item",
+    "no_duplicate_binding",
+    "non_empty_diff",
+    "artifacts_agree"
+  ]
+}

@@ -1,0 +1,109 @@
+{
+  "fixture_id": "10-public-sector",
+  "slot": "10-public-sector",
+  "workload_id": "civic-tax-portal",
+  "include": {
+    "ep-v118-01": {
+      "impact": "Standard",
+      "group": "O_VERIFY_IDENTITY"
+    },
+    "agw-v118-01": {
+      "impact": "Standard",
+      "group": "O_VERIFY_IDENTITY"
+    },
+    "app-v118-01": {
+      "impact": "Standard",
+      "group": "O_VERIFY_IDENTITY"
+    },
+    "app-v118-02": {
+      "impact": "Standard",
+      "group": "O_VERIFY_IDENTITY"
+    },
+    "db-v118-01": {
+      "impact": "Standard",
+      "group": "O_VERIFY_IDENTITY"
+    },
+    "sbns-v118-01": {
+      "impact": "Limited",
+      "group": "O_FILE_RETURN"
+    },
+    "logic-v118-01": {
+      "impact": "Limited",
+      "group": "O_FILE_RETURN"
+    },
+    "cog-v118-01": {
+      "impact": "Standard",
+      "group": "O_VERIFY_IDENTITY"
+    },
+    "stv118f01": {
+      "impact": "Limited",
+      "group": "O_FILE_RETURN"
+    },
+    "kv-v118-01": {
+      "impact": "Standard",
+      "group": "O_VERIFY_IDENTITY"
+    },
+    "appi-v118-01": {
+      "impact": "Standard",
+      "group": "O_VERIFY_IDENTITY"
+    }
+  },
+  "exclude": [
+    "wt-v118-01"
+  ],
+  "groups": [
+    {
+      "id": "O_VERIFY_IDENTITY",
+      "members": [
+        "ep-v118-01",
+        "agw-v118-01",
+        "app-v118-01",
+        "app-v118-02",
+        "db-v118-01",
+        "cog-v118-01",
+        "kv-v118-01",
+        "appi-v118-01"
+      ],
+      "targets": [
+        {
+          "metric": "availability",
+          "op": "=",
+          "value": 99.95,
+          "unit": "percent"
+        }
+      ]
+    },
+    {
+      "id": "O_FILE_RETURN",
+      "members": [
+        "sbns-v118-01",
+        "logic-v118-01",
+        "stv118f01"
+      ],
+      "targets": [
+        {
+          "metric": "availability",
+          "op": "=",
+          "value": 99.95,
+          "unit": "percent"
+        }
+      ]
+    }
+  ],
+  "required_signals": [
+    {
+      "group": "O_VERIFY_IDENTITY",
+      "measures": "availability"
+    },
+    {
+      "group": "O_FILE_RETURN",
+      "measures": "availability"
+    }
+  ],
+  "invariants": [
+    "no_dropped_item",
+    "no_duplicate_binding",
+    "non_empty_diff",
+    "artifacts_agree"
+  ]
+}

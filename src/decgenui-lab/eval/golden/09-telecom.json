@@ -1,0 +1,101 @@
+{
+  "fixture_id": "09-telecom",
+  "slot": "09-telecom",
+  "workload_id": "telco-5g-mediation",
+  "include": {
+    "apim-f835-01": {
+      "impact": "Standard",
+      "group": "O_EVENT_FLOW"
+    },
+    "evh-f835-01": {
+      "impact": "Limited",
+      "group": "O_RATED_DELIVERY"
+    },
+    "func-f835-01": {
+      "impact": "Standard",
+      "group": "O_EVENT_FLOW"
+    },
+    "func-f835-02": {
+      "impact": "Standard",
+      "group": "O_EVENT_FLOW"
+    },
+    "db-f835-01": {
+      "impact": "Standard",
+      "group": "O_EVENT_FLOW"
+    },
+    "sbns-f835-01": {
+      "impact": "Limited",
+      "group": "O_RATED_DELIVERY"
+    },
+    "redis-f835-01": {
+      "impact": "Standard",
+      "group": "O_EVENT_FLOW"
+    },
+    "stf835r01": {
+      "impact": "Limited",
+      "group": "O_RATED_DELIVERY"
+    },
+    "kv-f835-01": {
+      "impact": "Standard",
+      "group": "O_EVENT_FLOW"
+    }
+  },
+  "exclude": [
+    "func-f835-09",
+    "vnet-f835-01",
+    "nsg-f835-01"
+  ],
+  "groups": [
+    {
+      "id": "O_EVENT_FLOW",
+      "members": [
+        "apim-f835-01",
+        "func-f835-01",
+        "func-f835-02",
+        "db-f835-01",
+        "redis-f835-01",
+        "kv-f835-01"
+      ],
+      "targets": [
+        {
+          "metric": "availability",
+          "op": "=",
+          "value": 99.99,
+          "unit": "percent"
+        }
+      ]
+    },
+    {
+      "id": "O_RATED_DELIVERY",
+      "members": [
+        "evh-f835-01",
+        "sbns-f835-01",
+        "stf835r01"
+      ],
+      "targets": [
+        {
+          "metric": "availability",
+          "op": "=",
+          "value": 99.99,
+          "unit": "percent"
+        }
+      ]
+    }
+  ],
+  "required_signals": [
+    {
+      "group": "O_EVENT_FLOW",
+      "measures": "availability"
+    },
+    {
+      "group": "O_RATED_DELIVERY",
+      "measures": "availability"
+    }
+  ],
+  "invariants": [
+    "no_dropped_item",
+    "no_duplicate_binding",
+    "non_empty_diff",
+    "artifacts_agree"
+  ]
+}

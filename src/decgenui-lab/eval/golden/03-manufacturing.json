@@ -1,0 +1,104 @@
+{
+  "fixture_id": "03-manufacturing",
+  "slot": "03-manufacturing",
+  "workload_id": "plant-iiot-telemetry",
+  "include": {
+    "iothub-p88-01": {
+      "impact": "Standard",
+      "group": "O_STREAM_CURRENT"
+    },
+    "evh-p88-01": {
+      "impact": "Limited",
+      "group": "O_STOP_RISK_DETECTED"
+    },
+    "adxp88k01": {
+      "impact": "Limited",
+      "group": "O_STOP_RISK_DETECTED"
+    },
+    "func-p88-w4": {
+      "impact": "Standard",
+      "group": "O_STREAM_CURRENT"
+    },
+    "ca-p88-02": {
+      "impact": "Standard",
+      "group": "O_STREAM_CURRENT"
+    },
+    "cosmos-p88-t1": {
+      "impact": "Standard",
+      "group": "O_STREAM_CURRENT"
+    },
+    "stp88c02": {
+      "impact": "Limited",
+      "group": "O_STOP_RISK_DETECTED"
+    },
+    "kv-p88-01": {
+      "impact": "Standard",
+      "group": "O_STREAM_CURRENT"
+    },
+    "vm-p88-09": {
+      "impact": "Standard",
+      "group": "O_STREAM_CURRENT"
+    },
+    "nic-p88-09": {
+      "impact": "Standard",
+      "group": "O_STREAM_CURRENT"
+    }
+  },
+  "exclude": [
+    "appi-p88-01"
+  ],
+  "groups": [
+    {
+      "id": "O_STREAM_CURRENT",
+      "members": [
+        "iothub-p88-01",
+        "func-p88-w4",
+        "ca-p88-02",
+        "cosmos-p88-t1",
+        "kv-p88-01",
+        "vm-p88-09",
+        "nic-p88-09"
+      ],
+      "targets": [
+        {
+          "metric": "availability",
+          "op": "=",
+          "value": 99.9,
+          "unit": "percent"
+        }
+      ]
+    },
+    {
+      "id": "O_STOP_RISK_DETECTED",
+      "members": [
+        "evh-p88-01",
+        "adxp88k01",
+        "stp88c02"
+      ],
+      "targets": [
+        {
+          "metric": "availability",
+          "op": "=",
+          "value": 99.9,
+          "unit": "percent"
+        }
+      ]
+    }
+  ],
+  "required_signals": [
+    {
+      "group": "O_STREAM_CURRENT",
+      "measures": "availability"
+    },
+    {
+      "group": "O_STOP_RISK_DETECTED",
+      "measures": "availability"
+    }
+  ],
+  "invariants": [
+    "no_dropped_item",
+    "no_duplicate_binding",
+    "non_empty_diff",
+    "artifacts_agree"
+  ]
+}

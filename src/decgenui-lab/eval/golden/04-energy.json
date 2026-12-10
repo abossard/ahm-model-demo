@@ -1,0 +1,109 @@
+{
+  "fixture_id": "04-energy",
+  "slot": "04-energy",
+  "workload_id": "grid-ami-dispatch",
+  "include": {
+    "agw-g304-01": {
+      "impact": "Standard",
+      "group": "O_METER_READINGS"
+    },
+    "ca-g304-01": {
+      "impact": "Standard",
+      "group": "O_METER_READINGS"
+    },
+    "ca-g304-02": {
+      "impact": "Standard",
+      "group": "O_METER_READINGS"
+    },
+    "evh-g304-01": {
+      "impact": "Limited",
+      "group": "O_CREW_ASSIGNMENT"
+    },
+    "sbns-g304-01": {
+      "impact": "Limited",
+      "group": "O_CREW_ASSIGNMENT"
+    },
+    "psql-g304-01": {
+      "impact": "Standard",
+      "group": "O_METER_READINGS"
+    },
+    "redis-g304-01": {
+      "impact": "Standard",
+      "group": "O_METER_READINGS"
+    },
+    "sigr-g304-01": {
+      "impact": "Standard",
+      "group": "O_METER_READINGS"
+    },
+    "adf-g304-01": {
+      "impact": "Limited",
+      "group": "O_CREW_ASSIGNMENT"
+    },
+    "stg304d01": {
+      "impact": "Limited",
+      "group": "O_CREW_ASSIGNMENT"
+    },
+    "kv-g304-01": {
+      "impact": "Standard",
+      "group": "O_METER_READINGS"
+    }
+  },
+  "exclude": [
+    "law-g304-01"
+  ],
+  "groups": [
+    {
+      "id": "O_METER_READINGS",
+      "members": [
+        "agw-g304-01",
+        "ca-g304-01",
+        "ca-g304-02",
+        "psql-g304-01",
+        "redis-g304-01",
+        "sigr-g304-01",
+        "kv-g304-01"
+      ],
+      "targets": [
+        {
+          "metric": "availability",
+          "op": "=",
+          "value": 99.95,
+          "unit": "percent"
+        }
+      ]
+    },
+    {
+      "id": "O_CREW_ASSIGNMENT",
+      "members": [
+        "evh-g304-01",
+        "sbns-g304-01",
+        "adf-g304-01",
+        "stg304d01"
+      ],
+      "targets": [
+        {
+          "metric": "availability",
+          "op": "=",
+          "value": 99.95,
+          "unit": "percent"
+        }
+      ]
+    }
+  ],
+  "required_signals": [
+    {
+      "group": "O_METER_READINGS",
+      "measures": "availability"
+    },
+    {
+      "group": "O_CREW_ASSIGNMENT",
+      "measures": "availability"
+    }
+  ],
+  "invariants": [
+    "no_dropped_item",
+    "no_duplicate_binding",
+    "non_empty_diff",
+    "artifacts_agree"
+  ]
+}

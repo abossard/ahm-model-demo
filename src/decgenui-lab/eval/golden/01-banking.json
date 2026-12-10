@@ -1,0 +1,101 @@
+{
+  "fixture_id": "01-banking",
+  "slot": "01-banking",
+  "workload_id": "sepa-clearing-core",
+  "include": {
+    "apim-eu04-01": {
+      "impact": "Standard",
+      "group": "O_ACCEPTANCE_01"
+    },
+    "aks-weu-0412p": {
+      "impact": "Standard",
+      "group": "O_ACCEPTANCE_01"
+    },
+    "sbns-k91q-p": {
+      "impact": "Limited",
+      "group": "O_CONTINUITY_01"
+    },
+    "db-0412-01": {
+      "impact": "Standard",
+      "group": "O_ACCEPTANCE_01"
+    },
+    "redis-c04p": {
+      "impact": "Standard",
+      "group": "O_ACCEPTANCE_01"
+    },
+    "evh-m88a-p": {
+      "impact": "Limited",
+      "group": "O_CONTINUITY_01"
+    },
+    "st0412xkp01": {
+      "impact": "Limited",
+      "group": "O_CONTINUITY_01"
+    },
+    "kv-0412-sec": {
+      "impact": "Standard",
+      "group": "O_ACCEPTANCE_01"
+    },
+    "ca-0412-zk01": {
+      "impact": "Standard",
+      "group": "O_ACCEPTANCE_01"
+    }
+  },
+  "exclude": [
+    "ca-0412-tmp02",
+    "st0412xka02",
+    "law-weu-0412"
+  ],
+  "groups": [
+    {
+      "id": "O_ACCEPTANCE_01",
+      "members": [
+        "apim-eu04-01",
+        "aks-weu-0412p",
+        "db-0412-01",
+        "redis-c04p",
+        "kv-0412-sec",
+        "ca-0412-zk01"
+      ],
+      "targets": [
+        {
+          "metric": "availability",
+          "op": "=",
+          "value": 99.95,
+          "unit": "percent"
+        }
+      ]
+    },
+    {
+      "id": "O_CONTINUITY_01",
+      "members": [
+        "sbns-k91q-p",
+        "evh-m88a-p",
+        "st0412xkp01"
+      ],
+      "targets": [
+        {
+          "metric": "availability",
+          "op": "=",
+          "value": 99.95,
+          "unit": "percent"
+        }
+      ]
+    }
+  ],
+  "required_signals": [
+    {
+      "group": "O_ACCEPTANCE_01",
+      "measures": "availability"
+    },
+    {
+      "group": "O_CONTINUITY_01",
+      "measures": "availability"
+    }
+  ],
+  "invariants": [
+    "no_dropped_item",
+    "no_duplicate_binding",
+    "non_empty_diff",
+    "artifacts_agree"
+  ]
+}

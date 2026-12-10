@@ -1,0 +1,105 @@
+{
+  "fixture_id": "06-logistics",
+  "slot": "06-logistics",
+  "workload_id": "fleet-coldchain-track",
+  "include": {
+    "iothub-d620-01": {
+      "impact": "Standard",
+      "group": "O_TRACK_REFRIGERATED_CONTAINERS"
+    },
+    "evh-d620-01": {
+      "impact": "Limited",
+      "group": "O_PROCESS_CUSTOMS_DECLARATIONS"
+    },
+    "ca-d620-01": {
+      "impact": "Standard",
+      "group": "O_TRACK_REFRIGERATED_CONTAINERS"
+    },
+    "ca-d620-02": {
+      "impact": "Standard",
+      "group": "O_TRACK_REFRIGERATED_CONTAINERS"
+    },
+    "ca-d620-03": {
+      "impact": "Standard",
+      "group": "O_TRACK_REFRIGERATED_CONTAINERS"
+    },
+    "sbns-d620-01": {
+      "impact": "Limited",
+      "group": "O_PROCESS_CUSTOMS_DECLARATIONS"
+    },
+    "psql-d620-01": {
+      "impact": "Standard",
+      "group": "O_TRACK_REFRIGERATED_CONTAINERS"
+    },
+    "adf-d620-01": {
+      "impact": "Limited",
+      "group": "O_PROCESS_CUSTOMS_DECLARATIONS"
+    },
+    "std620a01": {
+      "impact": "Limited",
+      "group": "O_PROCESS_CUSTOMS_DECLARATIONS"
+    },
+    "kv-d620-01": {
+      "impact": "Standard",
+      "group": "O_TRACK_REFRIGERATED_CONTAINERS"
+    }
+  },
+  "exclude": [
+    "appi-d620-01",
+    "vnet-d620-01"
+  ],
+  "groups": [
+    {
+      "id": "O_TRACK_REFRIGERATED_CONTAINERS",
+      "members": [
+        "iothub-d620-01",
+        "ca-d620-01",
+        "ca-d620-02",
+        "ca-d620-03",
+        "psql-d620-01",
+        "kv-d620-01"
+      ],
+      "targets": [
+        {
+          "metric": "availability",
+          "op": "=",
+          "value": 99.9,
+          "unit": "percent"
+        }
+      ]
+    },
+    {
+      "id": "O_PROCESS_CUSTOMS_DECLARATIONS",
+      "members": [
+        "evh-d620-01",
+        "sbns-d620-01",
+        "adf-d620-01",
+        "std620a01"
+      ],
+      "targets": [
+        {
+          "metric": "availability",
+          "op": "=",
+          "value": 99.9,
+          "unit": "percent"
+        }
+      ]
+    }
+  ],
+  "required_signals": [
+    {
+      "group": "O_TRACK_REFRIGERATED_CONTAINERS",
+      "measures": "availability"
+    },
+    {
+      "group": "O_PROCESS_CUSTOMS_DECLARATIONS",
+      "measures": "availability"
+    }
+  ],
+  "invariants": [
+    "no_dropped_item",
+    "no_duplicate_binding",
+    "non_empty_diff",
+    "artifacts_agree"
+  ]
+}

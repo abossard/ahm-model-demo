@@ -1,0 +1,105 @@
+{
+  "fixture_id": "08-legal-ai",
+  "slot": "08-legal-ai",
+  "workload_id": "legal-rag-copilot",
+  "include": {
+    "agw-c742-01": {
+      "impact": "Standard",
+      "group": "O_CITED_ANSWER"
+    },
+    "ca-c742-01": {
+      "impact": "Standard",
+      "group": "O_CITED_ANSWER"
+    },
+    "ca-c742-02": {
+      "impact": "Standard",
+      "group": "O_CITED_ANSWER"
+    },
+    "cog-c742-01": {
+      "impact": "Standard",
+      "group": "O_CITED_ANSWER"
+    },
+    "cog-c742-02": {
+      "impact": "Standard",
+      "group": "O_CITED_ANSWER"
+    },
+    "srch-c742-01": {
+      "impact": "Standard",
+      "group": "O_CITED_ANSWER"
+    },
+    "cosmos-c742-01": {
+      "impact": "Standard",
+      "group": "O_CITED_ANSWER"
+    },
+    "sbns-c742-01": {
+      "impact": "Limited",
+      "group": "O_DOCUMENT_READY"
+    },
+    "stc742r01": {
+      "impact": "Limited",
+      "group": "O_DOCUMENT_READY"
+    },
+    "kv-c742-01": {
+      "impact": "Standard",
+      "group": "O_CITED_ANSWER"
+    }
+  },
+  "exclude": [
+    "ca-c742-03",
+    "law-c742-01"
+  ],
+  "groups": [
+    {
+      "id": "O_CITED_ANSWER",
+      "members": [
+        "agw-c742-01",
+        "ca-c742-01",
+        "ca-c742-02",
+        "cog-c742-01",
+        "cog-c742-02",
+        "srch-c742-01",
+        "cosmos-c742-01",
+        "kv-c742-01"
+      ],
+      "targets": [
+        {
+          "metric": "availability",
+          "op": "=",
+          "value": 99.5,
+          "unit": "percent"
+        }
+      ]
+    },
+    {
+      "id": "O_DOCUMENT_READY",
+      "members": [
+        "sbns-c742-01",
+        "stc742r01"
+      ],
+      "targets": [
+        {
+          "metric": "availability",
+          "op": "=",
+          "value": 99.5,
+          "unit": "percent"
+        }
+      ]
+    }
+  ],
+  "required_signals": [
+    {
+      "group": "O_CITED_ANSWER",
+      "measures": "availability"
+    },
+    {
+      "group": "O_DOCUMENT_READY",
+      "measures": "availability"
+    }
+  ],
+  "invariants": [
+    "no_dropped_item",
+    "no_duplicate_binding",
+    "non_empty_diff",
+    "artifacts_agree"
+  ]
+}

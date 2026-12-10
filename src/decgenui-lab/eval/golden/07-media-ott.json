@@ -1,0 +1,104 @@
+{
+  "fixture_id": "07-media-ott",
+  "slot": "07-media-ott",
+  "workload_id": "ott-live-broadcast",
+  "include": {
+    "afd-m910-01": {
+      "impact": "Standard",
+      "group": "O_PLAYBACK_CONTINUITY"
+    },
+    "aks-m910-01": {
+      "impact": "Standard",
+      "group": "O_PLAYBACK_CONTINUITY"
+    },
+    "redis-m910-01": {
+      "impact": "Standard",
+      "group": "O_PLAYBACK_CONTINUITY"
+    },
+    "cosmos-m910-01": {
+      "impact": "Standard",
+      "group": "O_PLAYBACK_CONTINUITY"
+    },
+    "srch-m910-01": {
+      "impact": "Standard",
+      "group": "O_PLAYBACK_CONTINUITY"
+    },
+    "evgt-m910-01": {
+      "impact": "Limited",
+      "group": "O_PERSONALIZED_EXPERIENCE"
+    },
+    "stm910o01": {
+      "impact": "Limited",
+      "group": "O_PERSONALIZED_EXPERIENCE"
+    },
+    "stm910a02": {
+      "impact": "Limited",
+      "group": "O_PERSONALIZED_EXPERIENCE"
+    },
+    "kv-m910-01": {
+      "impact": "Standard",
+      "group": "O_PLAYBACK_CONTINUITY"
+    },
+    "func-m910-04": {
+      "impact": "Standard",
+      "group": "O_PLAYBACK_CONTINUITY"
+    }
+  },
+  "exclude": [
+    "appi-m910-01"
+  ],
+  "groups": [
+    {
+      "id": "O_PLAYBACK_CONTINUITY",
+      "members": [
+        "afd-m910-01",
+        "aks-m910-01",
+        "redis-m910-01",
+        "cosmos-m910-01",
+        "srch-m910-01",
+        "kv-m910-01",
+        "func-m910-04"
+      ],
+      "targets": [
+        {
+          "metric": "availability",
+          "op": "=",
+          "value": 99.99,
+          "unit": "percent"
+        }
+      ]
+    },
+    {
+      "id": "O_PERSONALIZED_EXPERIENCE",
+      "members": [
+        "evgt-m910-01",
+        "stm910o01",
+        "stm910a02"
+      ],
+      "targets": [
+        {
+          "metric": "availability",
+          "op": "=",
+          "value": 99.99,
+          "unit": "percent"
+        }
+      ]
+    }
+  ],
+  "required_signals": [
+    {
+      "group": "O_PLAYBACK_CONTINUITY",
+      "measures": "availability"
+    },
+    {
+      "group": "O_PERSONALIZED_EXPERIENCE",
+      "measures": "availability"
+    }
+  ],
+  "invariants": [
+    "no_dropped_item",
+    "no_duplicate_binding",
+    "non_empty_diff",
+    "artifacts_agree"
+  ]
+}
