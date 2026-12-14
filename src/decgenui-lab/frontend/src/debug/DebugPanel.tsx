@@ -2,6 +2,14 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { buildCatalogDocument } from "../catalog";
 import type { CatalogDocument } from "../catalog";
+import {
+  clearHighlightTarget,
+  isEmptyTarget,
+  setHighlightTarget,
+  specFromSnapshot,
+  targetFromComponentType,
+  targetFromRawTrace,
+} from "../highlight";
 import "./DebugPanel.css";
 import { CollapsibleJson, JsonBlock } from "./JsonBlock";
 import { byteSizeOf, formatBytes, formatLatency, formatPayload, formatTokens, senderOf } from "./trace";
@@ -160,10 +168,12 @@ export function DebugPanel({
   const activeTab: DebugTab = rawTab === "chat" && !hasChatTab ? "trace" : rawTab;
 
   const selectTab = (tab: DebugTab) => {
+    clearHighlightTarget();
     if (controlledTab === undefined) setUncontrolledTab(tab);
     onTabChange?.(tab);
   };
 
+  const activeSpec = useMemo(() => specFromSnapshot(snapshot), [snapshot]);
   const catalogEntries = useMemo(() => Object.entries(catalog.components), [catalog]);
   const clientCount = entries.filter(entry => senderOf(entry) === "client").length;
   const accepted = entries.filter(entry => entry.status === "accepted").length;
@@ -255,6 +265,7 @@ export function DebugPanel({
               role="tab"
               aria-selected={activeTab === tab.id}
               aria-controls={`${instanceId}-panel-${tab.id}`}
+              data-highlight-catalog-tab={tab.id === "catalog" ? "true" : undefined}
               tabIndex={activeTab === tab.id ? 0 : -1}
               key={tab.id}
               onClick={() => selectTab(tab.id)}
@@ -334,13 +345,18 @@ export function DebugPanel({
               const sizeBytes = entry.meta?.sizeBytes ?? byteSizeOf(entry.raw);
               const payload = formatPayload(entry.raw);
               const tokenLabel = formatTokens(entry.meta);
+              const traceTarget = entry.protocol === "patch" ? targetFromRawTrace(entry.raw, activeSpec) : null;
+              const hasTraceTarget = traceTarget !== null && !isEmptyTarget(traceTarget);
 
               return (
                 <article
                   key={entry.id}
                   data-sender={sender}
                   data-status={entry.status}
+                  data-highlight-trace={hasTraceTarget ? "true" : undefined}
                   className={`debug-panel__row debug-panel__row--${sender} debug-panel__row--${entry.status}`}
+                  onPointerEnter={hasTraceTarget ? () => setHighlightTarget(traceTarget) : undefined}
+                  onPointerLeave={hasTraceTarget ? () => clearHighlightTarget(traceTarget) : undefined}
                 >
                   <div className="debug-panel__row-meta">
                     <span className="debug-panel__sender">
@@ -450,9 +466,16 @@ export function DebugPanel({
             <ul className="debug-panel__catalog-list" aria-label="Registered UI components">
               {catalogEntries.map(([name, spec]) => {
                 const props = summarizeProps(spec.props);
+                const catalogTarget = targetFromComponentType(name, activeSpec);
                 return (
                   <li
                     key={name}
+                    tabIndex={0}
+                    data-highlight-type={name}
+                    onPointerEnter={() => setHighlightTarget(catalogTarget)}
+                    onPointerLeave={() => clearHighlightTarget(catalogTarget)}
+                    onFocus={() => setHighlightTarget(catalogTarget)}
+                    onBlur={() => clearHighlightTarget(catalogTarget)}
                     className={`debug-panel__catalog-row debug-panel__catalog-row--${spec.hasChildren ? "container" : "leaf"}`}
                   >
                     <div className="debug-panel__catalog-card-head">

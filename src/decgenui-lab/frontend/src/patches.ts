@@ -48,9 +48,14 @@ function readElement(value: unknown): UIElement {
   return { type, props: validated.data, children };
 }
 
-function extractElementId(path: string): string {
+export function elementIdFromPath(path: string): string | null {
   const id = /^\/elements\/([A-Za-z0-9_-]{1,64})$/.exec(path)?.[1];
-  if (!id || reservedIds.has(id)) throw new Error("Unsupported UI patch path.");
+  return id && !reservedIds.has(id) ? id : null;
+}
+
+function extractElementId(path: string): string {
+  const id = elementIdFromPath(path);
+  if (!id) throw new Error("Unsupported UI patch path.");
   return id;
 }
 

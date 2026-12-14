@@ -211,3 +211,64 @@ test("1. Foundations starts simple and builds across four levels with chat trace
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   await screenshot(page, info, "03-foundations-mobile", true);
 });
+
+test("hovering wire input highlights the wire item, Rendered UI Subject, and catalog item generically", async ({ page }, info) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: /Next: 2\. Nest by ID/ }).click();
+  await expect(page.getByRole("heading", { name: "Level 2: Flat map, nested tree" })).toBeVisible();
+
+  const inspector = page.getByTestId("debug-inspector");
+  const stage = page.getByTestId("foundation-preview");
+  const patches = page.getByLabel("Foundation RFC 6902 patches");
+  const tree = page.getByLabel("Foundation element tree");
+  const catalogChips = page.locator(".lesson-components code");
+
+  await inspector.getByRole("tab", { name: /Catalog/ }).click();
+
+  // Hovering a leaf wire patch highlights only that element, its tree row, and its catalog item in both places.
+  const latencyPatch = patches.locator('li[data-highlight-element="m_latency"]');
+  await latencyPatch.hover();
+  await expect(latencyPatch).toHaveAttribute("data-highlighted", "true");
+  await expect(patches.locator('li[data-highlight-element="m_availability"]')).not.toHaveAttribute("data-highlighted", "true");
+  await expect(tree.locator('[data-highlight-element="m_latency"]')).toHaveAttribute("data-highlighted", "true");
+  await expect(stage.locator('[data-jr-key="m_latency"]')).toHaveAttribute("data-highlighted", "true");
+  await expect(stage.locator('[data-jr-key="m_availability"]')).not.toHaveAttribute("data-highlighted", "true");
+  await expect(catalogChips.filter({ hasText: "Metric" })).toHaveAttribute("data-highlighted", "true");
+  await expect(inspector.locator('.debug-panel__catalog-row[data-highlight-type="Metric"]')).toHaveAttribute("data-highlighted", "true");
+  await expect(inspector.locator('.debug-panel__catalog-row[data-highlight-type="Card"]')).not.toHaveAttribute("data-highlighted", "true");
+  await screenshot(page, info, "05-hover-wire-metric");
+
+  // Hovering the /root patch resolves root_card and highlights the root container, its declaration, and Card in the catalog.
+  const rootPatch = patches.locator("li").last();
+  await rootPatch.hover();
+  await expect(rootPatch).toHaveAttribute("data-highlighted", "true");
+  await expect(patches.locator('li[data-highlight-element="root_card"]')).toHaveCount(2);
+  await expect(patches.locator('li[data-highlight-element="root_card"][data-highlighted="true"]')).toHaveCount(2);
+  await expect(stage.locator('[data-jr-key="root_card"]')).toHaveAttribute("data-highlighted", "true");
+  await expect(stage.locator('[data-jr-key="m_latency"]')).not.toHaveAttribute("data-highlighted", "true");
+  await expect(inspector.locator('.debug-panel__catalog-row[data-highlight-type="Card"]')).toHaveAttribute("data-highlighted", "true");
+  await screenshot(page, info, "06-hover-wire-root");
+
+  // Reverse direction: hovering a catalog item highlights every rendered element and wire row of that component type.
+  await inspector.locator('.debug-panel__catalog-row[data-highlight-type="Metric"]').hover();
+  await expect(stage.locator('[data-jr-key="m_latency"]')).toHaveAttribute("data-highlighted", "true");
+  await expect(stage.locator('[data-jr-key="m_availability"]')).toHaveAttribute("data-highlighted", "true");
+  await expect(patches.locator('li[data-highlight-element="m_latency"]')).toHaveAttribute("data-highlighted", "true");
+  await expect(patches.locator('li[data-highlight-element="m_availability"]')).toHaveAttribute("data-highlighted", "true");
+
+  // Moving pointer to neutral space clears every highlight cleanly.
+  await page.getByRole("heading", { name: "Generative UI lab" }).hover();
+  await expect(page.locator("[data-highlighted]")).toHaveCount(0);
+
+  // Level 3 remove patch still resolves its catalog type via the pre-diff spec and cues the hidden Catalog tab when Conversation is active.
+  await page.getByRole("button", { name: /Next: 3\. Diff & remove/ }).click();
+  await page.getByRole("button", { name: "Apply live diff (replace + remove)" }).click();
+  await inspector.getByRole("tab", { name: /Conversation/ }).click();
+  const removePatch = patches.locator('li[data-highlight-element="m_temp"]');
+  await removePatch.hover();
+  await expect(removePatch).toHaveAttribute("data-highlighted", "true");
+  await expect(catalogChips.filter({ hasText: "Metric" })).toHaveAttribute("data-highlighted", "true");
+  await expect(inspector.getByRole("tab", { name: /Catalog/ })).toHaveAttribute("data-highlight-catalog", "true");
+  await expect(inspector.getByRole("tab", { name: /Conversation/ })).toHaveAttribute("aria-selected", "true");
+  await screenshot(page, info, "07-hover-remove-and-tab-cue");
+});

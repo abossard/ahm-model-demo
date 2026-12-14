@@ -1,3 +1,4 @@
+import { markDevtoolsActive } from "@json-render/core";
 import type { Spec } from "@json-render/core";
 import { defineRegistry, JSONUIProvider, Renderer } from "@json-render/react";
 import { createContext, useContext, useEffect, useState } from "react";
@@ -203,6 +204,9 @@ export function SpecCanvas({ spec, onAction, loading = false, confirmed = false 
   loading?: boolean;
   confirmed?: boolean;
 }) {
+  // Enable @json-render/react's data-jr-key wrappers so wire/catalog hover maps to rendered DOM nodes generically.
+  useEffect(() => markDevtoolsActive(), []);
+
   return (
     <DispatchContext.Provider value={{ onAction, confirmed }}>
       <JSONUIProvider registry={registry}>

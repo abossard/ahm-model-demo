@@ -1,7 +1,13 @@
 import type { Spec } from "@json-render/core";
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import type { ComponentName } from "./catalog";
 import type { TraceEntry } from "./debug/trace";
+import {
+  clearHighlightTarget,
+  setHighlightTarget,
+  targetFromComponentType,
+  targetFromPatch,
+} from "./highlight";
 import { applyPatch, checkComplete, emptySpec } from "./patches";
 import type { UiPatch } from "./patches";
 import { SpecCanvas } from "./registry";
@@ -264,11 +270,18 @@ export function buildFoundationSpec(levelIndex: number, diffApplied: boolean): S
 
 export const foundationSpec = buildFoundationSpec(0, false);
 
-function showTree(spec: Spec, id: string, prefix = ""): string[] {
+type TreeRow = {
+  readonly id: string;
+  readonly type: string;
+  readonly prefix: string;
+};
+
+function buildTreeRows(spec: Spec, id: string, prefix = ""): TreeRow[] {
   const element = spec.elements[id];
+  if (!element) return [];
   return [
-    `${prefix}${id}  ${element.type}`,
-    ...(element.children ?? []).flatMap(child => showTree(spec, child, `${prefix}  `)),
+    { id, type: element.type, prefix },
+    ...(element.children ?? []).flatMap(child => buildTreeRows(spec, child, `${prefix}  `)),
   ];
 }
 
@@ -292,10 +305,17 @@ export function Foundations({
   onOpenSession(): void;
 }) {
   const current = foundationLevels[levelIndex] ?? foundationLevels[0];
+  const baseSpec = useMemo(() => buildSpec(current.patches), [current]);
   const activeSpec = useMemo(
     () => buildFoundationSpec(levelIndex, diffApplied),
     [levelIndex, diffApplied],
   );
+  const treeRows = useMemo(
+    () => buildTreeRows(activeSpec, activeSpec.root),
+    [activeSpec],
+  );
+
+  useEffect(() => () => clearHighlightTarget(), [levelIndex, diffApplied]);
 
   function selectLevel(nextIndex: number) {
     onSelectLevel(nextIndex);
@@ -379,9 +399,22 @@ export function Foundations({
             <span className="lesson-rule"><strong>Rule:</strong> {current.rule}</span>
             <span className="lesson-components">
               Catalog used:{" "}
-              {current.usedComponents.map(name => (
-                <code key={name}>{name}</code>
-              ))}
+              {current.usedComponents.map(name => {
+                const target = targetFromComponentType(name, activeSpec);
+                return (
+                  <code
+                    key={name}
+                    tabIndex={0}
+                    data-highlight-type={name}
+                    onPointerEnter={() => setHighlightTarget(target)}
+                    onPointerLeave={() => clearHighlightTarget(target)}
+                    onFocus={() => setHighlightTarget(target)}
+                    onBlur={() => clearHighlightTarget(target)}
+                  >
+                    {name}
+                  </code>
+                );
+              })}
             </span>
           </p>
         </div>
@@ -396,17 +429,49 @@ export function Foundations({
           </header>
 
           <ol className="patch-list" aria-label="Foundation RFC 6902 patches">
-            {displayedPatches.map((patch, index) => (
-              <li key={index} className={`patch-row patch-row--${patch.op}`}>
-                <span className={`patch-op patch-op--${patch.op}`}>{patch.op}</span>
-                <code>{JSON.stringify(patch)}</code>
-              </li>
-            ))}
+            {displayedPatches.map((patch, index) => {
+              const target = targetFromPatch(patch, activeSpec, baseSpec);
+              return (
+                <li
+                  key={index}
+                  tabIndex={0}
+                  className={`patch-row patch-row--${patch.op}`}
+                  data-highlight-element={target.elementIds[0]}
+                  data-highlight-type={target.componentTypes[0]}
+                  onPointerEnter={() => setHighlightTarget(target)}
+                  onPointerLeave={() => clearHighlightTarget(target)}
+                  onFocus={() => setHighlightTarget(target)}
+                  onBlur={() => clearHighlightTarget(target)}
+                >
+                  <span className={`patch-op patch-op--${patch.op}`}>{patch.op}</span>
+                  <code>{JSON.stringify(patch)}</code>
+                </li>
+              );
+            })}
           </ol>
 
           <details className="wire-tree" open>
             <summary>Resulting element tree ({elementCount} {elementCount === 1 ? "element" : "elements"})</summary>
-            <pre aria-label="Foundation element tree">{showTree(activeSpec, activeSpec.root).join("\n")}</pre>
+            <pre aria-label="Foundation element tree">
+              {treeRows.map(row => {
+                const target = { elementIds: [row.id], componentTypes: [row.type] };
+                return (
+                  <span
+                    key={row.id}
+                    tabIndex={0}
+                    className="wire-tree__row"
+                    data-highlight-element={row.id}
+                    data-highlight-type={row.type}
+                    onPointerEnter={() => setHighlightTarget(target)}
+                    onPointerLeave={() => clearHighlightTarget(target)}
+                    onFocus={() => setHighlightTarget(target)}
+                    onBlur={() => clearHighlightTarget(target)}
+                  >
+                    {`${row.prefix}${row.id}  ${row.type}`}
+                  </span>
+                );
+              })}
+            </pre>
           </details>
         </section>
 

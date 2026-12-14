@@ -23,6 +23,7 @@ import { formatLatency, formatTokens } from "./debug/trace";
 import type { ModelDiff, ReviewedPlan } from "./domain";
 import { Experiments } from "./Experiments";
 import { buildFoundationSpec, Foundations } from "./foundations";
+import { clearHighlightTarget, useHighlightSync } from "./highlight";
 import { emptySpec } from "./patches";
 import { SpecCanvas } from "./registry";
 import type { ActionPayload } from "./registry";
@@ -171,6 +172,7 @@ export function GenerativeWorkspace() {
   const [fixtureAttempt, setFixtureAttempt] = useState(0);
   const [experiment, setExperiment] = useState<{ spec: Spec | null; diff: ModelDiff | null }>({ spec: null, diff: null });
 
+  const mainRef = useRef<HTMLElement | null>(null);
   const turnCounter = useRef(0);
   const bootstrapAbortRef = useRef<AbortController | null>(null);
   const sessionBootstrapped = useRef(false);
@@ -469,6 +471,7 @@ export function GenerativeWorkspace() {
         };
 
   const visibleDiff = lab.tier === "experiments" ? experiment.diff : null;
+  useHighlightSync(mainRef, `${lab.tier}:${foundationLevelIndex}:${foundationDiffApplied}:${revision}:${spec.root}`);
 
   const initAuth = useEntraAuth(state => state.init);
   useEffect(() => {
@@ -517,7 +520,7 @@ export function GenerativeWorkspace() {
           </div>
         </div>
       </header>
-      <main className="lab-shell">
+      <main ref={mainRef} className="lab-shell">
         <section className="lab-intro" aria-labelledby="page-title">
           <h1 id="page-title">Generative UI lab</h1>
           <p>Run interactive sessions across any domain with durable per-session state and validated RFC 6902 patches.</p>
@@ -527,6 +530,7 @@ export function GenerativeWorkspace() {
             <button key={tier.id} type="button" aria-current={lab.tier === tier.id ? "page" : undefined}
               className={lab.tier === tier.id ? "tier-active" : ""}
               onClick={() => {
+                clearHighlightTarget();
                 if (tier.id === "experiments" && lab.tier !== tier.id) setExperiment({ spec: null, diff: null });
                 if (lab.tier === "a2ui-builder" && tier.id !== lab.tier) clearBuilderHash();
                 lab.setTier(tier.id);
