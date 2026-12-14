@@ -170,13 +170,7 @@ public sealed class A2uiBuilderAgent(
 
     private (HealthBuilderState? State, string? Problem) FromStarter(string workloadId, DateTimeOffset now) =>
         starters.Workloads.FirstOrDefault(workload => workload.Id == workloadId) is { } workload
-            ? (HealthBuilderState.FromStarter(
-                starters,
-                workloadId,
-                ModelName(string.Equals(workload.WorkloadClass, "unclassified", StringComparison.OrdinalIgnoreCase)
-                    ? workload.ResourceGroup
-                    : workloadId),
-                now), null)
+            ? (HealthBuilderState.FromStarter(starters, workloadId, ModelName(workload.ResourceGroup), now), null)
             : (null, $"Unknown workload '{workloadId}'. Use one of: {string.Join(", ", starters.Workloads.Select(workload => workload.Id))}.");
 
     /// <summary>A health model is never an input of the builder. Its resources are dropped here even when the caller sends them.</summary>

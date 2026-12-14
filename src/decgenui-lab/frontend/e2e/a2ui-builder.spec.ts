@@ -254,6 +254,12 @@ test("selecting Azure resource group loads a dropdown of readable resource group
   await page.goto("/");
   await page.getByRole("button", { name: "4. A2UI Model Builder" }).click();
   const builder = page.getByTestId("a2ui-builder");
+  await builder.getByTestId("a2ui-scenario-toggle").click();
+  const starterViewer = builder.getByTestId("a2ui-scenario-viewer");
+  await expect(starterViewer).toContainText("rg-contoso-commerce-prod");
+  await expect(starterViewer).not.toContainText("Contoso commerce platform");
+  await expect(starterViewer).not.toContainText("synchronous storefront");
+  await builder.getByTestId("a2ui-scenario-toggle").click();
   await builder.getByLabel("Workload").selectOption("azure");
 
   const rgPicker = builder.getByLabel("Azure resource group");

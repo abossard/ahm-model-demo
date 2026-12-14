@@ -1,89 +1,80 @@
 ---
 name: healthmodel-analyze
-description: "Read-only analysis of an existing Azure Monitor health model: show its structure, current state and 30-day history, or explain why an entity is Healthy, Degraded, Unhealthy or Unknown, tracing signals, thresholds, rollup and impact back to evidence. Use whenever the user asks why a health model or entity shows a state, why it stayed healthy during an incident, why everything is Unknown, what changed, whether an alert should have fired, or wants an existing model explained or reviewed, even if they don't name this skill."
+description: "Read-only analysis of an existing Azure Monitor health model. Show its structure, current state, and health history. Explain why an entity is Healthy, Degraded, Unhealthy, or Unknown by tracing signals, evaluation rules, rollup, and impact to evidence. Use whenever the user asks why a model or entity shows a state, why it stayed healthy during an incident, why entities are Unknown, what changed, or whether an alert should have fired."
 ---
 
 # Analyze a health model
 
-Answer "what is the health, and why" from evidence, without changing anything in Azure.
+Answer what the health state is and why from evidence, without changing anything in Azure. Read [GLOSSARY.md](../GLOSSARY.md) for the approved terms in this skill.
+
+## What this skill owns
+
+- This skill owns read-only inspection, history review, and root-cause explanation of existing health models.
+- `healthmodel-build` owns fixes and Azure writes.
+- `healthmodel-plan` owns model design and redesign.
 
 ## Where to look things up
 
-Don't guess commands or fields; look them up:
+Do not guess commands or fields. Look them up when needed.
 
-- Domain: [concepts](https://learn.microsoft.com/azure/azure-monitor/health-models/concepts), [rollup](https://learn.microsoft.com/azure/azure-monitor/health-models/rollup), [signals](https://learn.microsoft.com/azure/azure-monitor/health-models/signals), [analyze health](https://learn.microsoft.com/azure/azure-monitor/health-models/analyze-health), [FAQ](https://learn.microsoft.com/azure/azure-monitor/health-models/health-models-faq)
-- Reading a model: [REST API](https://learn.microsoft.com/rest/api/health-models/operation-groups) (entities, relationships, signal definitions, authentication settings, discovery rules, entity and signal history), [CLI extension](https://learn.microsoft.com/cli/azure/monitor/health-models)
-- Field meanings and evaluation rules: [entity reference](https://learn.microsoft.com/azure/templates/microsoft.cloudhealth/2026-11-01/healthmodels/entities)
-- Tools without the extension: [az rest](https://learn.microsoft.com/cli/azure/reference-index#az-rest), [Invoke-AzRestMethod](https://learn.microsoft.com/powershell/module/az.accounts/invoke-azrestmethod)
+| What | Where |
+|------|-------|
+| Concepts, rollup, signals, analysis | [concepts](https://learn.microsoft.com/azure/azure-monitor/health-models/concepts), [rollup](https://learn.microsoft.com/azure/azure-monitor/health-models/rollup), [signals](https://learn.microsoft.com/azure/azure-monitor/health-models/signals), [analyze health](https://learn.microsoft.com/azure/azure-monitor/health-models/analyze-health) |
+| Model reads and history | [REST API](https://learn.microsoft.com/rest/api/health-models/operation-groups), [CLI extension](https://learn.microsoft.com/cli/azure/monitor/health-models) |
+| Entity and rule fields | [entity reference](https://learn.microsoft.com/azure/templates/microsoft.cloudhealth/2026-11-01/healthmodels/entities) |
 
-## Two kinds of answers
+## Two answer modes
 
-- **Observe**: the user wants facts (structure, configuration, current state, history). Return them with sources and gaps. Don't guess causes.
-- **Diagnose**: the user wants to know why. Walk the evidence, name the cause, say how sure you are and what to check next.
+- **Observe**: return verified facts (structure, configuration, current state, history) with sources and gaps. Do not guess causes.
+- **Diagnose**: trace the evidence chain, name the cause, state your confidence, and name the next check.
 
-Neither needs a plan, modelspec or another skill. Use supplied evidence (pasted JSON, screenshots, notes) first; read live only what changes the answer.
-
-## Stay read-only
-
-Analysis must never change what it is analyzing. Use existing tools and login only: no `az login`, no extension installs, no role grants, no health reports, no deployments, no fixes. A POST that only queries (for example a Log Analytics query) is fine. If a fix is needed, describe it and hand off to `healthmodel-build`.
+Use supplied evidence (JSON, screenshots, logs) first. Read live Azure only when live data can change the answer.
 
 ## Workflow
 
 ### 1. Pin the target
 
-Get the model (subscription, resource group, name), the entity if any, and the time window. Ask only for what you can't find. Don't scan subscriptions to guess a target.
+- Confirm the model (subscription, resource group, name), target entity if any, and time window.
+- Ask only for missing scope fields. Do not scan subscriptions to guess a target.
 
 ### 2. Read the model
 
-Read the model, its entities with their signal status, relationships, signal definitions, authentication settings and, for history, the entity and signal history. Use what's already available and install nothing: the `health-models` CLI extension if installed (it pins an older preview API, so newer fields may be missing), otherwise the REST API through `az rest` with `api-version=2026-11-01`, Azure PowerShell, an Azure MCP server or any HTTP client with an ARM token. The history calls are POSTs that only read. For configuration changes over time, read the model's Activity Log.
+- Read the model, entities with signal status, relationships, signal definitions, authentication settings, and entity or signal history when time matters.
+- Use existing tools and login only. Follow `nextLink` across all pages.
+- Report denied, throttled, partial, or empty reads explicitly. An empty read shows nothing in scope rather than proof of non-existence.
+- Use Activity Log to check past configuration changes because current configuration does not reflect past settings.
 
-Page through all results (`nextLink`). Report denied, throttled, partial and empty reads as such: an empty result means "nothing found in this scope", not "doesn't exist".
+### 3. Read the evidence without traps
 
-### 3. Read the evidence correctly
+- **Errors come first**: inspect `status` (`healthState`, `value`, `reportedAt`, `error`) before interpreting state. Authorization errors usually mean the model identity lacks a role or a new role is still propagating.
+- **Unknown means missing evidence**: no signals, failed queries, missing data, or stale reports. A leaf entity without signals is always `Unknown`.
+- **Freshness**: compare `reportedAt` age with `refreshInterval`. Multiple missed intervals indicate stalled evaluation.
+- **Three separate layers**: `provisioningState` proves saved configuration, bindings prove what is configured, and fresh `healthState` with empty `error` proves evaluation. Never substitute one layer for another.
+- **Evaluation rules**: Azure checks the unhealthy rule first, then the degraded rule, then `Healthy`. Check units carefully because `dataUnit` does not convert values.
+- **Zero versus no data**: zero failures is `Healthy`, including without traffic, but state whether traffic occurred. Missing or null data is `Unknown`.
+- **Rollup**: health propagates from child to parent through impact and the rollup rules of the parent. Worst-of rollup ignores `Unknown` children, so a parent can show `Healthy` while children stay `Unknown`.
+- **Nested models**: an entity bound to another health model contributes that model's root state. Report unreadable nested models as a boundary gap.
+- **Discovery**: discovered entities (`discoveredBy`) belong to discovery rules. Manual entities for the same resource create duplicates.
+- **History**: current-state views and history views can temporarily disagree; report both with timestamps. Expired health reports drop out and do not prove recovery. Only `Unhealthy` time counts against health objectives.
 
-These are the traps that most often lead to a wrong answer:
+### 4. Diagnose and answer
 
-- **Errors come first.** Every signal has `status: {healthState, value, reportedAt, error}`. If `error` is set, the state says nothing about the workload. The classic case is an authorization error: the model's managed identity lacks a role it needs (see [permissions](https://learn.microsoft.com/azure/azure-monitor/health-models/create#permissions-required)). Azure doesn't assign these automatically, and new assignments take a few minutes to apply. The user's own access proves nothing about the model's access.
-- **Unknown is missing evidence**, not healthy and not unhealthy: no signals, failed queries, no data, or stale reports. A leaf entity without signals is always Unknown.
-- **Freshness.** Age = now minus `reportedAt`. Compare it to the signal's `refreshInterval`. Several intervals old means the evaluation stopped.
-- **Saved, monitored, evaluated.** `provisioningState: Succeeded` says the configuration was saved. Signal bindings and authentication say what is monitored. `healthState` with fresh `reportedAt` and no `error` says how it is evaluated. Never use one layer to answer another.
-- **Thresholds.** Compare `value` with `evaluationRules`: the unhealthy rule is checked first, then the degraded rule, otherwise Healthy. Flag rules that can't express the intent, for example availability with `GreaterThan 0` turns 100% availability unhealthy. `dataUnit` is a label, it doesn't convert values.
-- **Zero vs no data.** A count of 0 failures is healthy, also without traffic, but say whether there was traffic. A null or missing value is no data, and the signal is Unknown.
-- **Rollup.** Health flows from child to parent along relationships. An entity takes the worst of its signals, signal groups and dependency rollup, shaped by the child's impact and the parent's rollup rule (see [rollup](https://learn.microsoft.com/azure/azure-monitor/health-models/rollup)). Two traps: the default worst-of rule doesn't count Unknown children, so a parent can be green while most children are Unknown; and `ignoreUnknown` can hide unresolved members of signal groups. Where the concepts page and the [API reference](https://learn.microsoft.com/rest/api/health-models/entities/get) describe a threshold boundary differently, trust the API and say so when it decides the answer.
-- **Nested models.** An entity bound to another health model's resource ID contributes that model's root state. Follow it only if you have its ID and access; otherwise report the boundary as a gap.
-- **Discovery.** Discovered entities (`discoveredBy`) are managed by discovery rules, refresh every few minutes and can't be deleted manually. Manual and discovered entities for the same resource are duplicates.
-- **History.** Health history is kept 30 days. Current configuration doesn't tell you past configuration; use the Activity Log for that. The current-state view and the history view update independently and can disagree for a while: report both with their times. Expired external reports drop out; that isn't recovery.
-- **Health objectives.** Degraded time doesn't count against the objective; only Unhealthy does.
+Start at the target entity and walk down dependencies and signals to the first concrete value, error, or evidence boundary. Do not claim causation from timing alone.
 
-### 4. Diagnose
+Keep the reply short and visual:
 
-Start at the entity the user cares about and walk down: which dependency or signal set its state, through which impact and rollup rule, back to the signal value or error. Stop at the first point the evidence runs out and say so. Don't claim causation from timing alone; a deployment near an incident is a lead, not a cause.
+1. **Answer** in one or two direct sentences.
+2. **Evidence table**: entity, signal, state, value, `reportedAt`, and error (errors first).
+3. **Chain diagram**: a small top-down Mermaid graph colored by state when rollup matters.
+4. **Gaps and confidence**: unreadable boundaries and how they limit the conclusion.
+5. **Next step**: one check that settles remaining uncertainty, or a handoff to `healthmodel-build` if a fix is needed.
 
-### 5. Answer
+### 5. Update a modelspec when supplied
 
-Keep it short and visual:
+Only when the user points to a `modelspec.md`, update affected status, gap, and source rows. Propose health-meaning changes for user approval instead of editing them silently. Write no files unless asked.
 
-1. **Answer** in one or two sentences.
-2. **Evidence table**: entity, signal, state, value, `reportedAt` (age), error. Errors first.
-3. **Chain diagram** when rollup matters: a small top-down mermaid graph colored by state, so the user sees where the problem enters.
-4. **Gaps and confidence**: what you couldn't read and how it limits the answer.
-5. **Next step**: the one check that would settle it, and the fix to hand to `healthmodel-build` if one is needed.
+## Rules that keep the user safe
 
-Mermaid state colors (readable in dark mode):
+- Analysis is strictly read-only. Never run `az login`, install extensions, grant roles, push health reports, deploy templates, or edit Azure resources.
+- You may run read-only query POST calls, such as Log Analytics or health history queries.
 
-```mermaid
-flowchart TB
-    ROOT["Primary workload<br/>Unhealthy"]:::unhealthy --> FLOW["Submit work<br/>Unhealthy"]:::unhealthy
-    FLOW --> SQL["Primary DB<br/>Unhealthy<br/>CPU 97% > 95%"]:::unhealthy
-    FLOW --> CACHE["Cache<br/>Unknown<br/>auth error"]:::unknown
-    classDef healthy fill:#dcfce7,stroke:#15803d,color:#14532d
-    classDef degraded fill:#fef3c7,stroke:#b45309,color:#78350f
-    classDef unhealthy fill:#fee2e2,stroke:#b91c1c,color:#7f1d1d
-    classDef unknown fill:#f1f5f9,stroke:#64748b,color:#0f172a,stroke-dasharray:5 3
-```
-
-Give resource IDs where the output format calls for them. Describe a current-state inspection as a snapshot. Give a time window only for history you actually read.
-
-## Modelspec
-
-If the user points to a modelspec from `healthmodel-plan`, update only the affected rows: set Status to `done` with the evidence or `problem: <reason>`, add new sources as the next free `S<n>`, and record gaps as `research/lookup` or `user input`. Findings never change the agreed health meaning by themselves; propose the change and let the user accept it. Without a modelspec, write no files unless asked.

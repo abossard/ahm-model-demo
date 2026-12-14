@@ -36,13 +36,46 @@ public sealed class IntentOverhaulE2eTests
 
     [Theory]
     [InlineData("# Health model plan")]
-    [InlineData("## Goal of this skill")]
+    [InlineData("## What this skill owns")]
     [InlineData("### Cover every user flow")]
-    [InlineData("### Dynamic workload classes, outcomes, and adaptive questions")]
+    [InlineData("### Account for every resource and impact")]
     [InlineData("### Define signals")]
+    [InlineData("Q_APPLICATION_IDENTITY")]
     public void BuilderPromptLoadsTheHealthModelPlanMethodology(string heading)
     {
         Assert.Contains(heading, AgentApp::DecGenUiLab.Agent.A2ui.A2uiBuilderPrompt.System, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("contoso-commerce")]
+    [InlineData("sepa-clearing-core")]
+    [InlineData("legal-rag-copilot")]
+    [InlineData("clinical-dicom-hub")]
+    public async Task ReadBuilderStateExcludesScenarioTitleAndHintsForEveryStarterWorkload(string workloadId)
+    {
+        var catalogPath = Path.Combine(RepositoryRoot(), "src", "decgenui-lab", "shared", "a2ui", "starter-workloads.json");
+        var catalog = StarterWorkloadCatalog.Parse(File.ReadAllText(catalogPath));
+        var workload = catalog.Workloads.Single(item => item.Id == workloadId);
+        using var host = new A2uiBuilderTestHost();
+        using var client = host.CreateCookieClient();
+        using var created = await PostAsync(client, "/api/a2ui-builder/sessions", new JsonObject { ["workloadId"] = workloadId });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var sessionId = (await ContractJson.ReadAsync(created, CancellationToken.None)).GetProperty("sessionId").GetString()!;
+        var createEnvelope = Assert.Single(host.Builder.Calls, call => call.Op == "create_session").Envelope!;
+        var persisted = await host.Store.GetAsync(createEnvelope.OwnerId, sessionId, CancellationToken.None);
+        Assert.NotNull(persisted);
+        var executor = new Executor(new A2uiBuilderTransaction(persisted.Document, Now));
+
+        var rawRead = executor.Execute("read_builder_state", "{}");
+        var state = JsonNode.Parse(rawRead)!["state"]!;
+
+        Assert.DoesNotContain(workload.Name, rawRead, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(workload.Description, rawRead, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("unclassified", state["workloadClass"]!.GetValue<string>());
+        Assert.Equal("unknown", state["architectureFlavor"]!.GetValue<string>());
+        Assert.Empty(state["outcomes"]!.AsArray());
+        Assert.Equal($"hm-{workload.ResourceGroup}", state["modelName"]!.GetValue<string>());
+        Assert.Equal(workload.ResourceIds.Count, state["availableResources"]!.AsArray().Count);
     }
 
     [Fact]

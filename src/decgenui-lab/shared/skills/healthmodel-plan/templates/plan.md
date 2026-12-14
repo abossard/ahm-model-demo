@@ -10,30 +10,30 @@ Say what things mean instead of naming them, for example:
 - action group → who gets notified
 - worst-of rollup → takes the worst health of what it depends on
 - subscription, resource group, environment name → which Azure environment
-Keep product feature names only if the app's users know them; otherwise describe the feature ("recommendations based on what others bought").
+Keep domain-specific terms only if the workload's users know them; otherwise describe the capability in plain words.
 Technical names belong only in the Azure resource boxes. Caveats, disclaimers, evidence limits and gap details belong in the modelspec. -->
 
 ## What does health mean for my workload?
-<!-- Ask the user or come up with a simple sentence on what health means. Instead of longer sentences, is also fine to use bullet points. 
-E.g. for a global AI chat application it could be
-- The service is responsive and available to users worldwide.
-- User messages are processed correctly and in a timely manner.
-- System dependencies, such as databases and APIs, are functioning as expected.
+<!-- Ask the user or write short bullet points that describe expected workload health.
+For example:
+- The service is responsive and available to callers.
+- Primary requests and background tasks complete reliably inside target limits.
+- Supporting data stores and APIs function as expected.
 -->
 
 ## User flows
 <!-- - every user flow the model covers, so the user can check nothing is missing
 - each flow lists the system components it depends on and the signals that cover them; a flow without signals underneath would show Unknown
-- describe signals in plain words, e.g. "failed checkout requests", "database too busy", "search turns requests away"
+- describe signals in plain words, e.g. "failed write requests", "database too busy", "search turns requests away"
 - mark values that are assumptions (defaults you chose) with "(assumed)"; numbers the user gave are not assumptions
 - list optional features that are off in this deployment under "Not modelled", so the user can ask to add them -->
 
-| User flow | What users do | Depends on | Signals | Health target | Alert |
-|-----------|---------------|------------|---------|---------------|-------|
-| Browse products | Find and view products | Storefront API, Product catalog, optional Product cache | Failed catalog requests, web errors, database CPU, cache server load | 99.9% (assumed) | None |
-| Complete a purchase | Pay and get an order confirmation | Storefront API, Order processing | Failed checkout requests, web errors, database CPU | 99.95% | When degraded or unhealthy |
+| User flow | What callers do | Depends on | Signals | Health target | Alert |
+|-----------|-----------------|------------|---------|---------------|-------|
+| Read records | Query and retrieve stored data | Primary API, Record store, optional Response cache | Failed read requests, web errors, database CPU, cache server load | 99.9% (assumed) | None |
+| Submit work | Send a state-changing request and confirm persistence | Primary API, Write processing | Failed write requests, web errors, database CPU | 99.95% | When degraded or unhealthy |
 
-**Not modelled:** product reviews (turned off in this deployment).
+**Not modelled:** optional secondary worker (turned off in this deployment).
 
 ## Diagram
 
@@ -49,43 +49,43 @@ You can provide multiple diagrams showcasing how the model will be helpful to th
 
 ```mermaid
 flowchart TB
-    subgraph M_STORE["Storefront health model (illustrative)"]
+    subgraph M_WORKLOAD["Primary workload health model (illustrative)"]
         direction TB
-        XX_ROOT["Storefront<br/>Health target: 99.9%"]:::model
+        XX_ROOT["Primary workload<br/>Health target: 99.9%"]:::model
 
-        XX_BROWSE["Browse products<br/>Health target: 99.9%"]:::journey
-        XX_CHECKOUT["Complete a purchase<br/>Health target: 99.95%<br/>Alert when degraded or unhealthy"]:::journey
+        XX_READ["Read records<br/>Health target: 99.9%"]:::journey
+        XX_SUBMIT["Submit work<br/>Health target: 99.95%<br/>Alert when degraded or unhealthy"]:::journey
 
-        XX_API_B["Storefront API"]:::system
-        XX_CATALOG["Product catalog"]:::system
-        XX_CACHE["Product cache (optional)<br/>Limited impact<br/>Falls back to the database"]:::optional
-        XX_API_C["Storefront API"]:::system
-        XX_ORDERS["Order processing"]:::system
+        XX_API_R["Primary API"]:::system
+        XX_STORE["Record store"]:::system
+        XX_CACHE["Response cache (optional)<br/>Limited impact<br/>Falls back to the database"]:::optional
+        XX_API_S["Primary API"]:::system
+        XX_WRITE["Write processing"]:::system
 
-        XX_APP_B["App Service: app-storefront"]:::resource
-        XX_SQL_B["Azure SQL: products"]:::resource
-        XX_REDIS["Azure Cache for Redis: redis-storefront"]:::resource
-        XX_APP_C["App Service: app-storefront"]:::resource
-        XX_SQL_C["Azure SQL: orders"]:::resource
+        XX_APP_R["App Service: app-primary"]:::resource
+        XX_SQL_R["Azure SQL: read-db"]:::resource
+        XX_REDIS["Azure Cache for Redis: redis-primary"]:::resource
+        XX_APP_S["App Service: app-primary"]:::resource
+        XX_SQL_S["Azure SQL: write-db"]:::resource
 
-        SIG_BROWSE["Failed catalog requests<br/>Log query, count over 5 minutes<br/>Degraded above 5<br/>Unhealthy above 20"]:::signal
-        SIG_CHECKOUT["Failed checkout requests<br/>Log query, count over 5 minutes<br/>Degraded above 2<br/>Unhealthy above 10"]:::signal
+        SIG_READ["Failed read requests<br/>Log query, count over 5 minutes<br/>Degraded above 5<br/>Unhealthy above 20"]:::signal
+        SIG_WRITE["Failed write requests<br/>Log query, count over 5 minutes<br/>Degraded above 2<br/>Unhealthy above 10"]:::signal
         SIG_HTTP["Web errors (HTTP 5xx)<br/>Total over 5 minutes<br/>Degraded above 5<br/>Unhealthy above 20"]:::signal
         SIG_CPU["Database CPU usage<br/>Average over 5 minutes<br/>Degraded above 80%<br/>Unhealthy above 95%"]:::signal
         SIG_CACHE["Cache server load<br/>Maximum over 5 minutes<br/>Degraded above 80%<br/>Unhealthy above 95%"]:::signal
 
-        XX_ROOT --> XX_BROWSE & XX_CHECKOUT
-        XX_BROWSE --> XX_API_B & XX_CATALOG & XX_CACHE
-        XX_CHECKOUT --> XX_API_C & XX_ORDERS
-        XX_API_B --> XX_APP_B
-        XX_CATALOG --> XX_SQL_B
+        XX_ROOT --> XX_READ & XX_SUBMIT
+        XX_READ --> XX_API_R & XX_STORE & XX_CACHE
+        XX_SUBMIT --> XX_API_S & XX_WRITE
+        XX_API_R --> XX_APP_R
+        XX_STORE --> XX_SQL_R
         XX_CACHE --> XX_REDIS
-        XX_API_C --> XX_APP_C
-        XX_ORDERS --> XX_SQL_C
-        XX_API_B -.-> SIG_BROWSE
-        XX_API_C -.-> SIG_CHECKOUT
-        XX_APP_B & XX_APP_C -.-> SIG_HTTP
-        XX_SQL_B & XX_SQL_C -.-> SIG_CPU
+        XX_API_S --> XX_APP_S
+        XX_WRITE --> XX_SQL_S
+        XX_API_R -.-> SIG_READ
+        XX_API_S -.-> SIG_WRITE
+        XX_APP_R & XX_APP_S -.-> SIG_HTTP
+        XX_SQL_R & XX_SQL_S -.-> SIG_CPU
         XX_REDIS -.-> SIG_CACHE
     end
 
@@ -96,26 +96,26 @@ flowchart TB
     classDef optional fill:#fff7ed,stroke:#c2410c,color:#7c2d12,stroke-dasharray:5 3
     classDef signal fill:#fef3c7,stroke:#b45309,color:#78350f
 
-    style M_STORE fill:transparent,stroke:#94a3b8
+    style M_WORKLOAD fill:transparent,stroke:#94a3b8
 ```
 
 **Colors:** green = user flows; blue = system components; orange with a dashed border = optional component; gray = Azure resources; amber = health signals.
 
-Read top to bottom: what users do, the parts of the system that make it work, then the Azure resources behind them. Each flow has its own copy of the parts it uses, so a problem only checkout sees doesn't turn browsing red. Solid arrows mean **depends on**; dotted arrows connect to **health signals**, and one signal can be reused by several entities. Each part takes the worst health of what it depends on. The optional product cache has **limited impact**: when it fails, browsing is at most degraded, never unhealthy. Targets and thresholds are illustrative.
+Read top to bottom: what callers do, the parts of the system that make it work, then the Azure resources behind them. Each flow has its own copy of the parts it uses, so a problem only writes see does not turn reads red. Solid arrows mean **depends on**; dotted arrows connect to **health signals**, and one signal can be reused by several entities. Each part takes the worst health of what it depends on. The optional response cache has **limited impact**: when it fails, reads are at most degraded, never unhealthy. Targets and thresholds are illustrative.
 
 ## What happens when something breaks
 <!-- 2-4 realistic failure scenarios for this workload, so the user sees what the model will show and who gets alerted. Use only names shown in the diagram above, and list every entity whose state changes, including other flows sharing the failed dependency and the root. -->
 
 | If this happens | The model shows | Alert |
 |-----------------|-----------------|-------|
-| The database is overloaded (CPU above 95%) | Azure SQL: products, Azure SQL: orders, Product catalog, Order processing, Browse products, Complete a purchase and Storefront turn **Unhealthy** | Purchase alert fires |
-| The cache is overloaded (server load above 95%) | Azure Cache for Redis: redis-storefront and Product cache turn **Unhealthy**; Browse products and Storefront only **Degraded** (limited impact) | None |
-| More than 2 checkout requests fail in 5 minutes | Storefront API under checkout, Complete a purchase and Storefront turn **Degraded**; Browse products stays **Healthy** | Purchase alert fires |
+| The database is overloaded (CPU above 95%) | Azure SQL: read-db, Azure SQL: write-db, Record store, Write processing, Read records, Submit work and Primary workload turn **Unhealthy** | Submit work alert fires |
+| The cache is overloaded (server load above 95%) | Azure Cache for Redis: redis-primary and Response cache turn **Unhealthy**; Read records and Primary workload only **Degraded** (limited impact) | None |
+| More than 2 write requests fail in 5 minutes | Primary API under submit, Submit work and Primary workload turn **Degraded**; Read records stays **Healthy** | Submit work alert fires |
 
 ## Assumptions
 <!-- defaults you chose where no source said anything, one short line each, so the user can correct them quickly -->
 
-- Browsing has the same 99.9% health target as the whole storefront.
+- Read records has the same 99.9% health target as the whole workload.
 - Thresholds for failed requests, web errors and database CPU are common starting values, to tune after a week of real data.
 
 ## What to do next?

@@ -256,9 +256,13 @@ export function A2uiBuilderWorkspace() {
     if (!showScenario) return null;
     if (selectedWorkload) {
       return {
-        title: `${selectedWorkload.name}`,
-        meta: `${selectedWorkload.resourceGroup} · ${selectedWorkloadResources.length} resources · ${selectedWorkloadResources.reduce((sum, item) => sum + item.metrics.length, 0)} metrics`,
-        json: JSON.stringify({ workload: selectedWorkload, resources: selectedWorkloadResources }, null, 2),
+        title: `Scenario JSON · ${selectedWorkload.resourceGroup}`,
+        meta: `${selectedWorkload.location} · ${selectedWorkloadResources.length} resources · ${selectedWorkloadResources.reduce((sum, item) => sum + item.metrics.length, 0)} metrics (scenario title excluded from AI)`,
+        json: JSON.stringify({
+          resourceGroup: selectedWorkload.resourceGroup,
+          location: selectedWorkload.location,
+          resources: selectedWorkloadResources,
+        }, null, 2),
       };
     }
     const sub = subscriptionId.trim();

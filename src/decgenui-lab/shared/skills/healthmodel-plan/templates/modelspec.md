@@ -18,11 +18,11 @@ Every item table, including added tables, has a Status column. Initialize identi
 - To better find and manage references, give every managed item (e.g. health model, entity, relationship, signals, ..) a unique prefix and stable identifier. E.g. M_MYWEBSITE for a model about a website.  -->
 
 ## What does health mean for my workload?
-<!-- Ask the user or come up with a simple sentence on what health means. Instead of longer sentences, is also fine to use bullet points. 
-E.g. for a global AI chat application it could be
-- The service is responsive and available to users worldwide.
-- User messages are processed correctly and in a timely manner.
-- System dependencies, such as databases and APIs, are functioning as expected.
+<!-- Ask the user or write short bullet points that describe expected workload health.
+For example:
+- The service is responsive and available to callers.
+- Primary requests and background tasks complete reliably inside target limits.
+- Supporting data stores and APIs function as expected.
 -->
 
 ## Health modelling strategy
@@ -46,47 +46,47 @@ Due to separated teams or ownership, we might start with modelling a subset of t
 - it's fine to use other visualization tools if there's an establish preference
 - add only the most important signals to the diagram, if the signal will be a crucial data point
 
-Fictional storefront example: all resources, thresholds, health objectives and alert placements below are illustrative, not accepted intent or deployed configuration. Replace them with source-backed model/entity IDs and settings; map retained entities to the entity plan and cite their sources. -->
+Neutral structural example: all resources, thresholds, health objectives and alert placements below are illustrative, not accepted intent or deployed configuration. Replace them with source-backed model/entity IDs and settings; map retained entities to the entity plan and cite their sources. -->
 
 ```mermaid
 flowchart TB
-    subgraph M_STORE["M_STORE: storefront health model (illustrative)"]
+    subgraph M_WORKLOAD["M_WORKLOAD: primary workload health model (illustrative)"]
         direction TB
-        XX_ROOT["XX_ROOT: storefront root<br/>Dependencies: WorstOf<br/>Health objective: 99.9%"]
+        XX_ROOT["XX_ROOT: primary workload root<br/>Dependencies: WorstOf<br/>Health objective: 99.9%"]
 
-        XX_BROWSE["XX_BROWSE: browse products<br/>User flow (virtual entity)<br/>Health objective: 99.9%"]
-        XX_CHECKOUT["XX_CHECKOUT: complete a purchase<br/>User flow (virtual entity)<br/>Health objective: 99.95%<br/>Alert: Degraded or Unhealthy"]
+        XX_READ["XX_READ: read records<br/>User flow (virtual entity)<br/>Health objective: 99.9%"]
+        XX_SUBMIT["XX_SUBMIT: submit work<br/>User flow (virtual entity)<br/>Health objective: 99.95%<br/>Alert: Degraded or Unhealthy"]
 
-        XX_API_B["XX_API_B: storefront API for browsing<br/>System component (virtual entity)"]
-        XX_CATALOG["XX_CATALOG: product catalog<br/>System component (virtual entity)"]
-        XX_CACHE["XX_CACHE: product cache<br/>System component (virtual entity)<br/>Impact: Limited<br/>Catalog falls back to database"]
-        XX_API_C["XX_API_C: storefront API for checkout<br/>System component (virtual entity)"]
-        XX_ORDERS["XX_ORDERS: order processing<br/>System component (virtual entity)"]
+        XX_API_R["XX_API_R: primary API for reads<br/>System component (virtual entity)"]
+        XX_STORE["XX_STORE: record store<br/>System component (virtual entity)"]
+        XX_CACHE["XX_CACHE: response cache<br/>System component (virtual entity)<br/>Impact: Limited<br/>Read path falls back to database"]
+        XX_API_S["XX_API_S: primary API for writes<br/>System component (virtual entity)"]
+        XX_WRITE["XX_WRITE: write processing<br/>System component (virtual entity)"]
 
-        XX_APP_B["XX_APP_B: App Service: app-storefront<br/>Azure resource entity"]
-        XX_SQL_B["XX_SQL_B: Azure SQL: products<br/>Azure resource entity, products database"]
-        XX_REDIS["XX_REDIS: Azure Cache for Redis: redis-storefront<br/>Azure resource entity"]
-        XX_APP_C["XX_APP_C: App Service: app-storefront<br/>Azure resource entity, same resource"]
-        XX_SQL_C["XX_SQL_C: Azure SQL: orders<br/>Azure resource entity, orders database"]
+        XX_APP_R["XX_APP_R: App Service: app-primary<br/>Azure resource entity"]
+        XX_SQL_R["XX_SQL_R: Azure SQL: read-db<br/>Azure resource entity, read database"]
+        XX_REDIS["XX_REDIS: Azure Cache for Redis: redis-primary<br/>Azure resource entity"]
+        XX_APP_S["XX_APP_S: App Service: app-primary<br/>Azure resource entity, same resource"]
+        XX_SQL_S["XX_SQL_S: Azure SQL: write-db<br/>Azure resource entity, write database"]
 
-        XX_ROOT --> XX_BROWSE & XX_CHECKOUT
-        XX_BROWSE --> XX_API_B & XX_CATALOG & XX_CACHE
-        XX_CHECKOUT --> XX_API_C & XX_ORDERS
-        XX_API_B --> XX_APP_B
-        XX_CATALOG --> XX_SQL_B
+        XX_ROOT --> XX_READ & XX_SUBMIT
+        XX_READ --> XX_API_R & XX_STORE & XX_CACHE
+        XX_SUBMIT --> XX_API_S & XX_WRITE
+        XX_API_R --> XX_APP_R
+        XX_STORE --> XX_SQL_R
         XX_CACHE --> XX_REDIS
-        XX_API_C --> XX_APP_C
-        XX_ORDERS --> XX_SQL_C
+        XX_API_S --> XX_APP_S
+        XX_WRITE --> XX_SQL_S
 
-        SIG_BROWSE["SIG_BROWSE: failed catalog requests<br/>Log Analytics query: count over 5 minutes<br/>Degraded > 5; Unhealthy > 20"]
-        SIG_CHECKOUT["SIG_CHECKOUT: failed checkout requests<br/>Log Analytics query: count over 5 minutes<br/>Degraded > 2; Unhealthy > 10"]
+        SIG_READ["SIG_READ: failed read requests<br/>Log Analytics query: count over 5 minutes<br/>Degraded > 5; Unhealthy > 20"]
+        SIG_WRITE["SIG_WRITE: failed write requests<br/>Log Analytics query: count over 5 minutes<br/>Degraded > 2; Unhealthy > 10"]
         SIG_HTTP["SIG_HTTP: HTTP 5xx, shared definition<br/>Metric: total over 5 minutes<br/>Degraded > 5; Unhealthy > 20"]
         SIG_CPU["SIG_CPU: SQL CPU percent, shared definition<br/>Metric: average over 5 minutes<br/>Degraded > 80; Unhealthy > 95"]
         SIG_CACHE["SIG_CACHE: cache server load<br/>Metric: maximum over 5 minutes<br/>Degraded > 80; Unhealthy > 95"]
-        XX_API_B -.->|"signal"| SIG_BROWSE
-        XX_API_C -.->|"signal"| SIG_CHECKOUT
-        XX_APP_B & XX_APP_C -.->|"signal"| SIG_HTTP
-        XX_SQL_B & XX_SQL_C -.->|"signal"| SIG_CPU
+        XX_API_R -.->|"signal"| SIG_READ
+        XX_API_S -.->|"signal"| SIG_WRITE
+        XX_APP_R & XX_APP_S -.->|"signal"| SIG_HTTP
+        XX_SQL_R & XX_SQL_S -.->|"signal"| SIG_CPU
         XX_REDIS -.->|"signal"| SIG_CACHE
     end
 ```
@@ -105,7 +105,7 @@ flowchart TB
 
 ## System flows
 
-<!-- system flows are the system components: the functional parts of the system that make the user flows work, named by what they do (e.g. storefront API, product catalog, order processing). Each sits under the one user flow it serves (a part used by two flows appears under each), and is never a renamed copy of a user flow. -->
+<!-- system flows are the system components: the functional parts of the system that make the user flows work, named by what they do (e.g. primary API, record store, write processing). Each sits under the one user flow it serves (a part used by two flows appears under each), and is never a renamed copy of a user flow. -->
 
 | Flow | System interactions | Health objective | Dependencies and resources | Sources or gap | Status |
 |------|---------------------|------------------|----------------------------|----------------|--------|

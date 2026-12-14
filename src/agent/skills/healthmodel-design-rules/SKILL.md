@@ -1,32 +1,34 @@
 ---
 name: healthmodel-design-rules
-description: "Rules for the entities and signals of a health model proposal: what a signal is verified against, the traps of resource entities, and how to update an existing model. Use for every Design and Review change."
+description: "Read-only proposal invariants for entities, signals, and updates in Design and Review tasks. Use when proposing diffs for a health model without running deployment."
 ---
 
 # Rules for the entities and signals you propose
 
+Read [GLOSSARY.md](../GLOSSARY.md) for the approved terms. Use these invariants when proposing read-only changes to a health model.
+
 ## Signals
 
-- A signal that returns nothing leaves its entity Unknown. Run every new or changed signal against its real data first. All of it is read-only.
-- Metric: the metric exists on that resource with that aggregation and time grain, and returns values for the last day.
-- KQL: run the exact query. It returns one row with a number, also when nothing happened: `summarize count()` without `by` returns 0. Only the first row counts.
-- PromQL cannot be run here: mark it `not_run`.
-- `dataUnit` is only a label. Compare values and thresholds in the same unit (percent 0-100 or ratio 0-1, ms or s).
-- If normal traffic already crosses a threshold, set it from the observed baseline and say so in the `reason`.
-- If the data does not exist (an empty table, a metric the resource does not have), use the closest signal on data that exists today and keep its meaning.
-- Never generate traffic or send health reports to make a signal pass.
+- Verify every new or changed metric or KQL signal read-only against real data before proposing it. Mark PromQL signals `not_run` when no PromQL reader is available.
+- Confirm that each metric exists on the target resource with the chosen aggregation and time grain and returns recent values.
+- Confirm that each KQL query returns one numeric row, including zero during quiet periods.
+- Compare observed values and thresholds in the same unit because `dataUnit` is only a display label.
+- Adjust assumed thresholds that fire on normal traffic to the observed baseline and explain the adjustment in `reason`.
+- Swap signals that lack live data to the closest available telemetry while keeping the original intent.
+- Bind every stated flow objective to a measuring signal or record an explicit `unmeasured` gap.
+- Never generate traffic or send health reports to verify a signal.
 
 ## Resource entities
 
-- The root entity exists already and is named like the model: relationships point to it by name, never add a second root.
-- Icons: `UserFlow` for user flows, `SystemComponent` for system components.
-- Bind `azureResourceId` to the resource as it is listed in its resource group, not to a child path such as `.../default`.
-- One data source per signal group type per entity: for a second workspace, add a child entity.
-- A signal definition is shared: editing it changes every entity that uses it. Use a separate definition for another threshold.
-- Alerts only with an action group the instruction names. Never guess one. Avoid `Dynamic` thresholds.
+- Point top-level relationships to the existing root entity by model name. Never create a second root.
+- Use `UserFlow` icons for user flows and `SystemComponent` icons for system components.
+- Bind `azureResourceId` to the parent resource listed in its resource group, not a child path such as `.../default`.
+- Use one data source per type of signal group on each entity, and create separate signal definitions when entities need different thresholds.
+- Attach alerts only to an action group named in the instruction, and avoid `Dynamic` thresholds unless documented for the pinned API version.
 
 ## Updating an existing model
 
-- Read the entity first and keep what you are not asked to change: a write replaces the whole resource.
-- Missing resources are not deleted. A deletion is an explicit `remove`, and removing an entity needs a `remove` for every relationship that names it.
-- Discovered entities (`discoveredBy`) belong to discovery: they cannot be changed or removed.
+- Read each entity before editing and retain every property you do not intend to change.
+- Account for every discovered resource; never drop a resource silently. Every deletion needs an explicit `remove`, plus a `remove` for every relationship that references the entity.
+- Do not modify or delete discovered entities (`discoveredBy`).
+

@@ -293,19 +293,18 @@ public sealed record HealthBuilderState(
     IReadOnlyList<PlanningQuestionItem>? QuestionList = null,
     bool DeepAnalysisCompleted = false)
 {
-    /// <summary>A new state for a starter workload. No resource is selected yet.</summary>
+    /// <summary>A new blind state for a starter workload. Only the resource group, location, and resource inventory reach the AI.</summary>
     public static HealthBuilderState FromStarter(StarterWorkloadCatalog catalog, string workloadId, string modelName, DateTimeOffset nowUtc)
     {
         var workload = catalog.Workloads.Single(item => item.Id == workloadId);
         var members = workload.ResourceIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var blind = string.Equals(workload.WorkloadClass, "unclassified", StringComparison.OrdinalIgnoreCase);
         var state = new HealthBuilderState(
             modelName,
             workload.ResourceGroup,
             workload.Location,
-            workload.WorkloadClass,
-            blind ? "unknown" : workload.ArchitectureFlavor,
-            blind ? [] : workload.Outcomes,
+            "unclassified",
+            "unknown",
+            [],
             [.. catalog.Resources.Where(resource => members.Contains(resource.Id))],
             [],
             new Dictionary<string, ResourceOverride>(StringComparer.OrdinalIgnoreCase),
