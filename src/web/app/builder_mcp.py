@@ -42,6 +42,7 @@ ARM_ID = string(2048)
 SESSION = {**string(64), "pattern": "^[A-Za-z0-9_-]+$"}
 SEQUENCE = {"type": "integer", "minimum": 1, "maximum": 999999999}
 PROPOSAL = {"sessionId": SESSION, "proposalSeq": SEQUENCE, "proposalId": string(128)}
+LEDGER_COUNT = {"type": "integer", "minimum": 0}
 ROW = obj({"resourceId": ARM_ID, "displayName": string(120), "purpose": string(800),
            "impact": {"enum": ["Standard", "Limited", "Suppressed"]}}, ("resourceId", "purpose", "impact"))
 REVIEWED = {"sessionId": SESSION, "analysisSeq": SEQUENCE,
@@ -70,24 +71,138 @@ def ids():
     return {"type": "array", "items": ARM_ID, "maxItems": MAX_BUILDER_RESOURCES, "uniqueItems": True}
 
 
+def names(limit=100):
+    return {"type": "array", "items": string(240), "maxItems": limit, "uniqueItems": True}
+
+
+V2_SELECTION = obj({
+    "workloadId": {"type": "string", "maxLength": 120}, "workloadIds": names(),
+    "architectureId": {"type": "string", "maxLength": 120},
+    "architectureFlavors": {"type": "object", "maxProperties": 100,
+                            "additionalProperties": {"type": "string", "maxLength": 120}},
+    "outcomeId": {"type": ["string", "null"], "maxLength": 120}, "outcomeIds": names(),
+    "focusId": {"type": ["string", "null"], "maxLength": 120}, "focusIds": names(),
+    "selectedResourceTypes": names(),
+}, ("workloadIds", "outcomeIds", "focusIds", "selectedResourceTypes"))
+V3_PARTIAL_SELECTION = obj({
+    "workloadId": {"type": "string", "maxLength": 120}, "workloadIds": names(),
+    "architectureId": {"type": "string", "maxLength": 120},
+    "architectureFlavors": {"type": "object", "maxProperties": 100,
+                            "additionalProperties": {"type": "string", "maxLength": 120}},
+    "outcomeId": {"type": ["string", "null"], "maxLength": 120}, "outcomeIds": names(),
+    "focusId": {"type": ["string", "null"], "maxLength": 120}, "focusIds": names(),
+    "selectedResourceTypes": names(),
+})
+V2_RESPONSE = {
+    "oneOf": [
+        obj({"state": {"const": "answered"}, "value": {
+            "anyOf": [{"type": "boolean"}, {"type": "number"}, string(800), names(12)]
+        }}, ("state", "value")),
+        obj({"state": {"enum": ["unknown", "declined", "cleared"]}}, ("state",)),
+    ]
+}
+V3_RESPONSE = {
+    "oneOf": [
+        obj({"state": {"const": "answered"}, "value": {
+            "anyOf": [{"type": "boolean"}, {"type": "number"}, string(800), names(12)]
+        }}, ("state", "value")),
+        obj({"state": {"enum": ["unknown", "declined", "cleared", "deferred"]}}, ("state",)),
+    ]
+}
+V2_EDITS = {"type": "array", "maxItems": 100, "items": obj({
+    "questionId": string(128), "response": V2_RESPONSE,
+}, ("questionId", "response"))}
+V3_EDITS = {"type": "array", "maxItems": 100, "items": obj({
+    "questionId": string(128), "response": V3_RESPONSE,
+}, ("questionId", "response"))}
+STEERING_INTENT = {"enum": ["availability", "latency", "alerts", "assumptions", "outcomes", "resilience", "custom"]}
+STEERING_OBJECT = obj({
+    "text": {"type": "string", "maxLength": INSTRUCTION_MAX_CHARS},
+    "intent": STEERING_INTENT,
+    "targetNodeIds": names(32),
+    "targetResourceIds": ids(),
+})
+
+
 TOOLS = {
-    "builder_open": ("state", "Open the health model builder or restore a saved workload.", obj({"sessionId": SESSION})),
+    "builder_open": ("state", "Open the health model builder or restore a saved workload.",
+                     obj({"sessionId": SESSION, "version": {"enum": ["v1", "v2", "v3"]}})),
+    "builder_switch_version": ("switch_version", "Switch between independent builder drafts.",
+                               obj({"sessionId": SESSION, "version": {"enum": ["v1", "v2", "v3"]}}, ("version",))),
     "builder_inventory": ("inventory", "List Azure resource groups or the resources in a group.", obj({"groupId": ARM_ID})),
     "builder_analyze": ("analyze", "Analyze selected Azure resources in a Session.",
                         obj({**TURN, "sessionId": SESSION, "groupIds": ids(), "resourceIds": ids(), "destinationGroupId": ARM_ID,
                              "modelName": string(27)}, ("groupIds", "resourceIds", "destinationGroupId", "modelName"))),
-    "builder_revise": ("revise", "Revise the reviewed workload plan using the requested change and selected resources.",
-                       obj({**TURN, **REVIEWED, "prompt": string(INSTRUCTION_MAX_CHARS)}, (*REVIEWED, "prompt"))),
+    "builder_revise": ("revise", "Revise the reviewed workload plan. A recorded planning answer can supply the revision without a prompt.",
+                       obj({**TURN, **REVIEWED, "prompt": string(INSTRUCTION_MAX_CHARS)}, REVIEWED)),
     "builder_propose": ("propose", "Compare designs for the confirmed workload.", obj({**TURN, **REVIEWED}, REVIEWED)),
-    "builder_preview": ("preview", "Inspect one compiled model, layout, plan and modelspec.", obj(PROPOSAL, PROPOSAL)),
+    "builder_preview": ("preview", "Inspect one compiled model, layout, plan and modelspec.",
+                        obj({**PROPOSAL, "ledgerCount": LEDGER_COUNT}, PROPOSAL)),
     "builder_create": ("create", "Create the confirmed design in the destination shown to the user.",
-                       obj({**PROPOSAL, "confirmed": {"const": True}}, (*PROPOSAL, "confirmed"))),
+                       obj({**PROPOSAL, "ledgerCount": LEDGER_COUNT, "confirmed": {"const": True}}, (*PROPOSAL, "confirmed"))),
     "builder_open_model": ("open_model", "Open the model created by this Session, optionally with a tour of its signals.",
                            obj({"sessionId": SESSION, "proposalSeq": SEQUENCE, "tour": {"const": "created"}},
                                ("sessionId", "proposalSeq"))),
     "builder_grant_monitoring": ("grant_monitoring", "Grant Monitoring Reader as the signed-in user on the approved signal sources.",
                                  obj({"sessionId": SESSION, "proposalSeq": SEQUENCE, "confirmed": {"const": True}},
                                      ("sessionId", "proposalSeq", "confirmed"))),
+    "builder_planning_open": ("planning", "Read the Session's canonical planning graph and answer ledger.",
+                              obj({"sessionId": SESSION}, ("sessionId",))),
+    "builder_planning_scope": ("planning_scope", "Update the active workload scope for a Session planning graph.",
+                               obj({"sessionId": SESSION, "selection": {"type": "object"}},
+                                   ("sessionId", "selection"))),
+    "builder_planning_answer": ("planning_answer", "Record one typed planning-question response in the Session answer ledger.",
+                                obj({
+                                    "sessionId": SESSION,
+                                    "questionId": string(128),
+                                    "response": {"type": "object"},
+                                }, ("sessionId", "questionId", "response"))),
+    "builder_planning_clear": ("planning_clear_answer", "Clear one recorded planning-question response.",
+                               obj({"sessionId": SESSION, "questionId": string(128)},
+                                   ("sessionId", "questionId"))),
+    "builder_planning_import": ("planning_import", "Validate and merge a request_for_answers.json document into the Session planning graph.",
+                                obj({"sessionId": SESSION, "document": {"type": "object"}},
+                                    ("sessionId", "document"))),
+    "builder_open_question_graph": ("open_question_graph", "Open the Session's full-screen question graph.",
+                                    obj({"sessionId": SESSION}, ("sessionId",))),
+    "builder_v2_start": ("v2_start", "Compile a resource-only model from selected Azure resources.",
+                         obj({"sessionId": SESSION, "groupIds": ids(), "resourceIds": ids(),
+                              "destinationGroupId": ARM_ID, "modelName": string(27),
+                              "version": {"enum": ["v2", "v3"]}, "autoAnalyze": {"type": "boolean"}},
+                             ("groupIds", "resourceIds", "destinationGroupId", "modelName"))),
+    "builder_v3_start": ("v3_start", "Start a unified V3 builder Session with instant baseline and dynamic workloads.",
+                         obj({"sessionId": SESSION, "groupIds": ids(), "resourceIds": ids(),
+                              "destinationGroupId": ARM_ID, "modelName": string(27),
+                              "autoAnalyze": {"type": "boolean"}},
+                             ("groupIds", "resourceIds", "destinationGroupId", "modelName"))),
+    "builder_v2_update": ("v2_update", "Save a batch of planning decisions and update the model with the agent.",
+                          obj({"sessionId": SESSION, "selection": V2_SELECTION, "answers": V2_EDITS,
+                               "requestId": SESSION, "expectedLedgerCount": LEDGER_COUNT,
+                               "refinement": {"type": "string", "maxLength": INSTRUCTION_MAX_CHARS},
+                               "editDecisionId": string(128), "steering": STEERING_OBJECT},
+                              ("sessionId", "selection", "answers", "requestId", "expectedLedgerCount"))),
+    "builder_v2_navigate": ("v2_navigate", "Save the current interactive builder stage and lens.",
+                            obj({"sessionId": SESSION,
+                                 "stage": {"enum": ["resources", "resource-model", "workload", "customize", "active", "review"]},
+                                 "reviewFrom": {"enum": ["resource-model", "workload", "customize", "active"]},
+                                 "lens": {"enum": ["graph75", "balanced", "inputs70"]},
+                                 "composition": {"enum": ["r4-1", "r4-2", "r4-3", "r4-4", "r4-5", "r4-6"]}},
+                                ("sessionId", "stage"))),
+    "builder_steer": ("steer", "Steer the builder with chat instructions, batch edits, reopened decisions, or gap shuffling.",
+                      obj({"sessionId": SESSION,
+                           "instruction": {"type": "string", "maxLength": INSTRUCTION_MAX_CHARS},
+                           "intent": STEERING_INTENT,
+                           "targetNodeIds": names(32),
+                           "targetResourceIds": ids(),
+                           "selection": V3_PARTIAL_SELECTION,
+                           "edits": V3_EDITS,
+                           "editDecisionId": string(128),
+                           "reopenQuestionId": string(128),
+                           "shuffle": {"type": "boolean"},
+                           "runAgent": {"type": "boolean"},
+                           "requestId": SESSION,
+                           "expectedLedgerCount": LEDGER_COUNT},
+                          ("sessionId",))),
 }
 
 

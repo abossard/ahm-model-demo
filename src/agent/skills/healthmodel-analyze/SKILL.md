@@ -73,9 +73,9 @@ Mermaid state colors (readable in dark mode):
 
 ```mermaid
 flowchart TB
-    ROOT["Storefront<br/>Unhealthy"]:::unhealthy --> CHECKOUT["Checkout<br/>Unhealthy"]:::unhealthy
-    CHECKOUT --> SQL["Orders DB<br/>Unhealthy<br/>CPU 97% > 95%"]:::unhealthy
-    CHECKOUT --> CACHE["Cache<br/>Unknown<br/>auth error"]:::unknown
+    ROOT["Primary workload<br/>Unhealthy"]:::unhealthy --> FLOW["Submit work<br/>Unhealthy"]:::unhealthy
+    FLOW --> SQL["Primary DB<br/>Unhealthy<br/>CPU 97% > 95%"]:::unhealthy
+    FLOW --> CACHE["Cache<br/>Unknown<br/>auth error"]:::unknown
     classDef healthy fill:#dcfce7,stroke:#15803d,color:#14532d
     classDef degraded fill:#fef3c7,stroke:#b45309,color:#78350f
     classDef unhealthy fill:#fee2e2,stroke:#b91c1c,color:#7f1d1d

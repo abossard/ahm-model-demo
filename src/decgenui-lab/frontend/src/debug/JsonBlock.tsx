@@ -1,4 +1,4 @@
-import { memo, useEffect, useState } from "react";
+import { memo, useState } from "react";
 import type { ReactNode } from "react";
 
 const JSON_TOKEN_PATTERN = /"(?:\\.|[^"\\])*"|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|\b(?:true|false|null)\b|[{}\[\],:]/g;
@@ -123,10 +123,11 @@ export function CollapsibleJson({
   readonly plainClassName?: string;
 }) {
   const [isOpen, setIsOpen] = useState(defaultOpen);
-
-  useEffect(() => {
+  const [prevDefaultOpen, setPrevDefaultOpen] = useState(defaultOpen);
+  if (prevDefaultOpen !== defaultOpen) {
+    setPrevDefaultOpen(defaultOpen);
     setIsOpen(defaultOpen);
-  }, [defaultOpen]);
+  }
 
   const text = isOpen ? value() : null;
 

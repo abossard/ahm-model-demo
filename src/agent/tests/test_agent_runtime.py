@@ -124,7 +124,21 @@ AZURE_ARGUMENTS = (
     "metric-names", "interval", "start-time", "end-time", "table", "query", "hours", "resource-name",
 )
 NOW = datetime(2026, 11, 11, 12, 0, tzinfo=timezone.utc)
-INSPECTED = json.dumps({"results": {"entities": [{"entity": {"name": "checkout", "properties": {"healthState": "Healthy"}}}]}})
+INSPECTED = json.dumps(
+    {
+        "results": {
+            "entities": [
+                {
+                    "entity": {"name": "checkout", "properties": {"healthState": "Healthy"}},
+                    "history": [],
+                    "signalHistory": [],
+                    "annotations": [],
+                    "errors": [],
+                }
+            ]
+        }
+    }
+)
 
 
 def azure_tool(name, seen, answer="{}"):
@@ -317,6 +331,136 @@ class AgentRuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([answer["status"] for answer in submissions(response.messages)], ["rejected"] * 3)
         self.assertIn("Planning stopped", response.text)
         self.assertFalse((self.workspace / "tasks" / "t-7" / "result.json").exists())
+
+    async def test_v2_builder_validates_agent_proposals_before_saving(self):
+        resource = {"id": RESOURCE_ID, "name": "ca-web", "type": "Microsoft.App/containerApps"}
+        question = {"id": "Q_RESULT", "question": "Which result?", "gap_refs": ["G_RESULT"],
+                    "rationale": "Selects the result.",
+                    "widget": {"type": "single_select", "options": [{"value": "a", "label": "A"}], "proposed": "a"}}
+        flow = {"name": "Primary result", "objective": "Keep the result available.",
+                "failureScenario": "A dependency can prevent the result.",
+                "components": [{"name": "Service", "resourceIds": [RESOURCE_ID], "signal": "Availability"}]}
+        alert = {"target": "flow", "flow": flow["name"], "states": ["Unhealthy"],
+                 "reason": "Alert on the selected result.", "basis": "userInput"}
+        result = {
+            "kind": "builderAnalysis", "summary": "Review the workload.",
+            "rows": [{"resourceId": RESOURCE_ID, "displayName": "ca-web", "purpose": "Serves requests.", "impact": "Standard"}],
+            "metrics": [], "questions": [question],
+            "gapItems": [{"id": "G_RESULT", "kind": "user input", "summary": "Confirm the result.", "questionId": "Q_RESULT"}],
+            "delta": [{"kind": "alert", "summary": "Place the alert on the result.", "basis": "userInput",
+                       "questionIds": ["Q_RESULT"]}],
+            "plan": {"objective": "Serve requests.", "flows": [flow], "gaps": [], "plannedAlerts": [alert],
+                     "decisions": [{"choice": "Use the selected outcome", "reason": "The user chose it.",
+                                    "basis": "userInput", "resourceIds": [RESOURCE_ID]}]},
+        }
+        cases = (
+            ("suggestion changed", {**result, "questions": [{**question, "widget": {
+                key: value for key, value in question["widget"].items() if key != "proposed"}}]}, None),
+            ("missing flow", {**result, "plan": {**result["plan"], "plannedAlerts": [{**alert, "flow": "Other"}]}}, "planned alert"),
+            ("unknown prerequisite", {**result, "questions": [{**question, "dependsOn": ["Q_MISSING"]}]}, "dependencies"),
+            ("self dependency", {**result, "questions": [{**question, "dependsOn": ["Q_RESULT"]}]}, "dependencies"),
+            ("changed meaning", {**result, "questions": [{**question, "question": "Which dependency?"}]}, "new ID"),
+            ("changed choices", {**result, "questions": [{**question, "widget": {
+                **question["widget"], "options": [{"value": "b", "label": "B"}], "proposed": "b"}}]}, "new ID"),
+            ("unmeasured delta", {**result, "delta": [{"kind": "signal", "summary": "Use a signal.",
+                                                        "basis": "measurement", "resourceIds": [RESOURCE_ID]}]}, "measured resources"),
+        )
+        for index, (label, submitted, problem) in enumerate(cases):
+            with self.subTest(label=label):
+                task_id = f"t-v2-{index}"
+                body = json.loads(envelope(task_id).split("\n", 1)[1])
+                body["task"]["builder"] = {"phase": "analyze", "version": "v2", "planVersion": 2,
+                                           "resources": [resource], "planningScope": {},
+                                           "planningNodeIds": ["Q_EXISTING"], "priorQuestions": [question]}
+                steps = [[call("load_skill", skill_name="healthmodel-plan"), call("load_skill", skill_name="healthmodel-build")],
+                         [call("submit_result", result=submitted)]]
+                if problem:
+                    steps.append([call("submit_result", result=result)])
+                client, response = await self.run_agent([json.dumps(body)], steps)
+                attempts = submissions(response.messages)
+                self.assertEqual([item["status"] for item in attempts], ["rejected", "accepted"] if problem else ["accepted"])
+                if problem:
+                    self.assertTrue(any(problem in item for item in attempts[0]["problems"]), attempts)
+                self.assertEqual(json.loads((self.workspace / "tasks" / task_id / "result.json").read_text()),
+                                 result if problem else submitted)
+                self.assertIn("Never ask, infer or assume the business vertical", client.instructions)
+                self.assertNotRegex(client.instructions, r"(?i)\b(checkout|shopper|orders?|storefront|purchase)\b")
+                self.assertIn("plannedAlerts", client.submission_schemas[0]["properties"]["plan"]["properties"])
+                widget = client.submission_schemas[0]["properties"]["questions"]["items"]["properties"]["widget"]
+                self.assertIn("anyOf", widget)
+                self.assertNotIn("oneOf", widget)
+
+        resource_question = {**question, "widget": {"type": "select_resource", "proposed": "R1"}}
+        resource_result = {**result, "questions": [resource_question]}
+        body = json.loads(envelope("t-v2-resource").split("\n", 1)[1])
+        body["task"]["builder"] = {"phase": "analyze", "version": "v2", "planVersion": 2,
+                                   "resources": [resource], "planningScope": {}}
+        _, response = await self.run_agent([json.dumps(body)], [
+            [call("load_skill", skill_name="healthmodel-plan"), call("load_skill", skill_name="healthmodel-build")],
+            [call("submit_result", result=resource_result)],
+        ])
+        self.assertEqual(submissions(response.messages), [{"status": "accepted"}])
+        saved = json.loads((self.workspace / "tasks/t-v2-resource/result.json").read_text())
+        self.assertEqual(saved["questions"][0]["widget"]["proposed"], RESOURCE_ID)
+
+        # Built-in catalog question IDs allow grounded proposals without exact dependsOn/gap_refs copying,
+        # while incompatible collisions explain how to use a new workload-specific ID.
+        catalog_alert = {
+            "id": "Q_ALERT_PLACEMENT", "gap_refs": ["G_ALERT_PLACEMENT"],
+            "question": "Which entity should own the actionable workload alert?",
+            "rationale": "Selects alert placement.",
+            "dependsOn": ["Q_CRITICAL_ROUTE", "Q_DEPENDENCY_TOPOLOGY"],
+            "widget": {"type": "single_select", "options": [
+                {"value": "flow", "label": "Critical flow"},
+                {"value": "root", "label": "Root outcome"},
+            ]},
+        }
+        catalog_cases = (
+            ("valid catalog proposal without copying dependsOn or gap_refs", {
+                **result,
+                "questions": [
+                    question,
+                    {"id": "Q_ALERT_PLACEMENT", "gap_refs": ["G_ALERT_PLACEMENT"],
+                     "question": "Where should the alert live?",
+                     "rationale": "Grounded in selected flow.",
+                     "widget": {"type": "single_select",
+                                "options": [{"value": "flow", "label": "Critical flow"}], "proposed": "flow"}},
+                ],
+            }, None),
+            ("incompatible catalog collision gives actionable error", {
+                **result,
+                "questions": [
+                    question,
+                    {"id": "Q_ALERT_PLACEMENT", "gap_refs": ["G_RESULT"],
+                     "question": "Which team receives alerts?",
+                     "rationale": "Different domain.",
+                     "widget": {"type": "single_select",
+                                "options": [{"value": "ops", "label": "Ops"}], "proposed": "ops"}},
+                ],
+            }, "built-in catalog question"),
+        )
+        for index, (label, submitted, problem) in enumerate(catalog_cases):
+            with self.subTest(catalog=label):
+                task_id = f"t-v2-catalog-{index}"
+                body = json.loads(envelope(task_id).split("\n", 1)[1])
+                body["task"]["builder"] = {
+                    "phase": "analyze", "version": "v2", "planVersion": 2,
+                    "resources": [resource], "planningScope": {},
+                    "planningNodeIds": ["Q_CRITICAL_ROUTE", "Q_DEPENDENCY_TOPOLOGY", "Q_ALERT_PLACEMENT"],
+                    "catalogQuestionIds": ["Q_ALERT_PLACEMENT"],
+                    "priorQuestions": [catalog_alert, question],
+                }
+                steps = [
+                    [call("load_skill", skill_name="healthmodel-plan"), call("load_skill", skill_name="healthmodel-build")],
+                    [call("submit_result", result=submitted)],
+                ]
+                if problem:
+                    steps.append([call("submit_result", result=result)])
+                _, response = await self.run_agent([json.dumps(body)], steps)
+                attempts = submissions(response.messages)
+                self.assertEqual([item["status"] for item in attempts], ["rejected", "accepted"] if problem else ["accepted"])
+                if problem:
+                    self.assertTrue(any(problem in item for item in attempts[0]["problems"]), attempts)
 
     async def test_revision_envelope_reaches_the_model_and_enforces_the_current_planning_contract(self):
         resource = {"id": RESOURCE_ID, "name": "ca-web", "type": "Microsoft.App/containerApps"}
@@ -903,6 +1047,61 @@ class AgentRuntimeTests(unittest.IsolatedAsyncioTestCase):
                     [[read], [call("submit_result", result=explained(state="Unknown", causes=[]))]],
                     tools=[azure_tool(inspect_tool, seen, response_text)], calls={"explain": 2},
                 )
+                self.assertTrue(all("window" not in schema["properties"] for schema in client.submission_schemas))
+
+    async def test_an_incomplete_history_read_does_not_offer_a_result_window(self):
+        inspect_tool = "monitor_healthmodels_inspect"
+        cases = [
+            (
+                "paginated",
+                {
+                    "results": {
+                        "entities": [{"entity": {"name": "checkout", "properties": {"healthState": "Healthy"}}, "history": []}],
+                        "total": 501,
+                        "nextCursor": "next-page",
+                    }
+                },
+            ),
+            (
+                "truncated",
+                {
+                    "results": {
+                        "entities": [{"entity": {"name": "checkout", "properties": {"healthState": "Healthy"}}, "history": []}],
+                        "truncated": True,
+                    }
+                },
+            ),
+            (
+                "item error",
+                {
+                    "results": {
+                        "entities": [
+                            {
+                                "entity": {"name": "checkout", "properties": {"healthState": "Healthy"}},
+                                "history": [],
+                                "errors": ["history: HTTP 500"],
+                            }
+                        ]
+                    }
+                },
+            ),
+            (
+                "missing history",
+                {"results": {"entities": [{"entity": {"name": "checkout", "properties": {"healthState": "Healthy"}}}]}},
+            ),
+        ]
+        for label, payload in cases:
+            with self.subTest(label=label):
+                client, _ = await self.run_agent(
+                    [envelope("t-incomplete", "explain", "checkout")],
+                    [
+                        [call(inspect_tool, subscription="s", entity="checkout", include=["History"])],
+                        [call("submit_result", result=explained(state="Unknown"))],
+                    ],
+                    tools=[azure_tool(inspect_tool, [], json.dumps(payload))],
+                    calls={"explain": 2},
+                )
+
                 self.assertTrue(all("window" not in schema["properties"] for schema in client.submission_schemas))
 
     async def test_history_is_refused_where_the_rule_does_not_allow_it_and_longer_when_the_instruction_asks(self):

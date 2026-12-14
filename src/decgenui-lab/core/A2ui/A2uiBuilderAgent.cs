@@ -304,6 +304,20 @@ public sealed class A2uiBuilderAgent(
             };
         }
         var transaction = new A2uiBuilderTransaction(document, now, registry);
+        if (IntentPlanningActions.TryBuildMutations(input, out var userMutations, out var parseErrors))
+        {
+            if (parseErrors.Count > 0)
+                return Invalid(request.SessionId, document.Revision, "The intent planning update is not valid.", parseErrors);
+
+            var domainErrors = transaction.StageUserMutations(userMutations);
+            if (domainErrors.Count > 0)
+                return Invalid(
+                    request.SessionId,
+                    document.Revision,
+                    "The intent planning update failed domain validation.",
+                    [.. domainErrors.Select(error => new SubmitMessageError(error.Code, error.Path ?? "/action/context", error.Message, 0, false, input.SurfaceId))]);
+        }
+
         A2uiBuilderTurnProposal proposal;
         PreparedTurn prepared;
         try

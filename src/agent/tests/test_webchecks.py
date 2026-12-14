@@ -155,6 +155,14 @@ class WebChecksTests(unittest.TestCase):
     def test_without_an_entity_read_no_definition_is_known(self):
         self.assertEqual(definition_problems(diff(change(name="web-new", after=using("ghost"))), RunRecord()), [])
 
+    def test_an_unused_definition_read_by_inspect_is_known(self):
+        held = record(signal_definitions={"queue-depth": {}})
+
+        self.assertEqual(
+            definition_problems(diff(change(name="web-new", after=using("Queue-Depth"))), held),
+            [],
+        )
+
     def test_a_relationship_is_the_only_one_for_its_parent_and_child(self):
         exists = "which already exists as 'web-app-orders-db'; use the existing name 'web-app-orders-db' instead of adding another relationship"
         cases = [

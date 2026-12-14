@@ -13,24 +13,36 @@ interface Props {
   initial?: Partial<ResourceScope>;
   busy: boolean;
   onAnalyze: (scope: ResourceScope) => void;
+  actionLabel?: string;
+  namePlaceholder?: string;
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 const toggle = (ids: string[], id: string) =>
   ids.includes(id) ? ids.filter((value) => value !== id) : [...ids, id];
 
-export function ResourcesStep({ tools, initial, busy, onAnalyze }: Props) {
-  const [scope, setScope] = useState<ResourceScope>({
+export function ResourcesStep({ tools, initial, busy, onAnalyze, actionLabel = "Analyze resources",
+  namePlaceholder = "e.g. workload", onDirtyChange }: Props) {
+  const [original] = useState<ResourceScope>({
     groupIds: initial?.groupIds ?? [],
     resourceIds: initial?.resourceIds ?? [],
     modelName: initial?.modelName ?? "",
     destinationGroupId: initial?.destinationGroupId ?? "",
   });
+  const [scope, setScope] = useState<ResourceScope>(original);
   const [groups, setGroups] = useState<ResourceGroup[] | null>(null);
   const [groupId, setGroupId] = useState(initial?.groupIds?.[0] ?? initial?.destinationGroupId ?? "");
   const [resources, setResources] = useState<AzureResource[] | null>(null);
   const [groupError, setGroupError] = useState("");
   const [resourceError, setResourceError] = useState("");
   const [retry, setRetry] = useState(0);
+
+  useEffect(() => {
+    const same = (left: string[], right: string[]) =>
+      left.length === right.length && left.every(id => right.includes(id));
+    onDirtyChange?.(!same(scope.groupIds, original.groupIds) || !same(scope.resourceIds, original.resourceIds) ||
+      scope.modelName !== original.modelName || scope.destinationGroupId !== original.destinationGroupId);
+  }, [scope, original, onDirtyChange]);
 
   useEffect(() => {
     let current = true;
@@ -212,7 +224,7 @@ export function ResourcesStep({ tools, initial, busy, onAnalyze }: Props) {
                     pattern={"[A-Za-z]([A-Za-z0-9\\-]{0,25}[A-Za-z0-9])?"}
                     title="Use 1 to 27 letters, digits or hyphens. Begin with a letter and end with a letter or digit."
                     value={scope.modelName}
-                    placeholder="e.g. orders"
+                    placeholder={namePlaceholder}
                     onChange={(event) => setScope({ ...scope, modelName: event.target.value })}
                   />
                 </label>
@@ -257,7 +269,7 @@ export function ResourcesStep({ tools, initial, busy, onAnalyze }: Props) {
               }}
               disabled={busy || !selected || !scope.modelName.trim() || !scope.destinationGroupId}
             >
-              Analyze resources
+              {actionLabel}
             </button>
           </div>
         </>

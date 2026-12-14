@@ -67,6 +67,21 @@ The ordered set of open, answered, and skipped **Planning questions** for a **Se
 _Avoid in code_: Questionnaire, prompt list
 _In the UI_: "Intent questions"
 
+**Decision catalog**:
+The versioned library of reusable workload classes, outcomes, scenario candidates, evidence types and planning question templates shared across all workloads.
+_Avoid in code_: Static graph, rule pack
+_In the UI_: internal to the app
+
+**Planning graph**:
+The single per-**Session** graph combining the **Decision catalog** with workload evidence, agent-proposed flows and planning questions, and the **Answer ledger**. Both the health model builder and the full-screen explorer operate on this one graph.
+_Avoid in code_: Question map, shadow graph
+_In the UI_: "Question map" or "Planning graph"
+
+**Answer ledger**:
+The append-only history of planning question responses (answered, unknown, declined or cleared), scope hashes and provenance stored on a **Session** beside its **Tasks**. Current answers and requests for answers are derived from this ledger.
+_Avoid in code_: Response log, dry-run store
+_In the UI_: "Recorded answers"
+
 **Workload**:
 The resource group, and optionally a public Git repository, that a **Design task** derives a health model from.
 _In the UI_: "Resource group of your workload" and "GitHub repository (optional)".
@@ -141,3 +156,8 @@ _In the UI_: "directory".
 - The user approves some or all changes of a **Health model diff**; an entity's signals and relationships are approved with it. Only approved changes are **Applied**.
 - An **Apply** cannot be undone from the app.
 - A **Session** is never deleted.
+- A **Session** owns one **Planning graph** and one append-only **Answer ledger**.
+- A **Planning graph** projects a request for answers without graph-only metadata.
+- An **Intent hypothesis** becomes confirmed model state only when the user accepts or edits it.
+- A **Question list** gates deep analysis until every item is answered or explicitly skipped as an assumption.
+- Unanswered, unknown and declined **Planning questions** stay visible as assumptions or gaps and do not block **Apply** or model creation.

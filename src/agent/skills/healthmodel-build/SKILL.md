@@ -71,8 +71,8 @@ Show the results as a table:
 
 | Signal | Source | Observed (last 24h) | Would be | Result |
 |--------|--------|---------------------|----------|--------|
-| failed-checkout-requests | law-prod | 0 to 3 per 5 min | Healthy, Degraded at peak | ✅ verified |
-| api http-5xx | app-storefront | no datapoints | Unknown | ⚠️ no data yet |
+| failed-write-requests | law-primary | 0 to 3 per 5 min | Healthy, Degraded at peak | ✅ verified |
+| api http-5xx | app-primary | no datapoints | Unknown | ⚠️ no data yet |
 
 If a signal can't work because its data doesn't exist (a custom event nobody sends, a metric the resource doesn't have, an empty table), swap in the closest signal on data that exists today: a platform metric of the resource, or the request, dependency or exception telemetry the app already writes. Keep the meaning and the user's thresholds where they still apply, record the swap as an `assumption`, and keep the original as a gap with the code change it needs. A model that evaluates beats one that waits for instrumentation.
 
@@ -99,7 +99,7 @@ Start from [templates/main.bicep](templates/main.bicep) and the plan's IDs, and 
 
 - **Root entity**: created with the model and named like it. Don't declare a second root; relationships point to it by name.
 - **Icons**: set `icon.iconName` to `UserFlow` for the plan's user flows and `SystemComponent` for its system components, the same choices the portal offers.
-- **Resource entities**: bind `azureResourceId` to the resource as it's listed in its resource group (an account, a database, a search service), not to a technical child path of it such as `.../default` that only groups metrics; use the metrics that resource offers, and name a sub-resource in the display name instead. Give it a technical display name that identifies the resource, and the sub-resource where it matters, and is unique in the model (e.g. `Azure SQL: orders`), with the actual names filled in.
+- **Resource entities**: bind `azureResourceId` to the resource as it's listed in its resource group (an account, a database, a search service), not to a technical child path of it such as `.../default` that only groups metrics; use the metrics that resource offers, and name a sub-resource in the display name instead. Give it a technical display name that identifies the resource, and the sub-resource where it matters, and is unique in the model (e.g. `Azure SQL: primary-db`), with the actual names filled in.
 - **One data source per signal group type per entity**: for a second workspace, add a child entity.
 - **Signal definitions**: editing one changes every entity that uses it, and per-entity threshold overrides aren't documented, so use a separate definition for different thresholds.
 - **Permissions**: Azure grants the model identity nothing. Add its role assignments explicitly; they are a separate line in the approval.

@@ -43,6 +43,36 @@ describe("selector scoped requests", () => {
     expect(fetchMock.mock.calls[0]?.[0]).toBe(`${url}?${SCOPE}`);
   });
 
+  describe("the Session planning graph", () => {
+    it("uses the Session routes for graph, scope, answers, clears and imports", async () => {
+      fetchMock.mockImplementation(() => Promise.resolve(
+        new Response(JSON.stringify({ planning: {} }), { status: 200 }),
+      ));
+      const selection = {
+        workloadId: "interactive",
+        architectureId: "spa",
+        selectedResourceTypes: ["Microsoft.Web/sites"],
+      };
+
+      await api.fetchPlanning("s1");
+      await api.putPlanningScope("s1", selection);
+      await api.putPlanningAnswer("s1", "Q_LATENCY", { state: "answered", value: 3 });
+      await api.deletePlanningAnswer("s1", "Q_LATENCY");
+      await api.importPlanningRequest("s1", { schema_version: "1.0.0", questions: [] });
+
+      expect(fetchMock.mock.calls.map(([url, init]) => ({
+        url,
+        method: (init as RequestInit | undefined)?.method ?? "GET",
+      }))).toEqual([
+        { url: "/api/sessions/s1/planning", method: "GET" },
+        { url: "/api/sessions/s1/planning/scope", method: "PUT" },
+        { url: "/api/sessions/s1/planning/questions/Q_LATENCY", method: "PUT" },
+        { url: "/api/sessions/s1/planning/questions/Q_LATENCY", method: "DELETE" },
+        { url: "/api/sessions/s1/planning/import", method: "POST" },
+      ]);
+    });
+  });
+
   it.each([
     { name: "health model", call: () => api.fetchHealthModel(null), url: "/api/health-model" },
     { name: "entity detail", call: () => api.fetchEntityDetail("svc-a", null), url: "/api/entities/svc-a" },

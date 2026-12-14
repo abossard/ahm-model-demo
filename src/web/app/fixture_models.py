@@ -194,17 +194,67 @@ class FixtureHealthModels:
 
     def builder_groups(self):
         _, _, sub, _, group = self._builder_group.split("/")
-        return [{"id": self._builder_group, "name": group, "subscriptionId": sub, "location": "northeurope"}]
+        return [
+            {"id": self._builder_group, "name": group, "subscriptionId": sub, "location": "northeurope"},
+            {"id": scope_of(sub, "rg-web-stack"), "name": "rg-web-stack", "subscriptionId": sub, "location": "northeurope"},
+            {"id": scope_of(sub, "rg-event-pipeline"), "name": "rg-event-pipeline", "subscriptionId": sub, "location": "northeurope"},
+            {"id": scope_of(sub, "rg-ai-stack"), "name": "rg-ai-stack", "subscriptionId": sub, "location": "northeurope"},
+        ]
 
     def builder_resources(self, group_id):
-        if group_id.casefold() != self._builder_group.casefold():
+        _, _, sub, _, _ = self._builder_group.split("/")
+        stacks = {
+            self._builder_group.casefold(): (
+                self._builder_group,
+                (
+                    ("orders-api", "Microsoft.App/containerApps", "Available"),
+                    ("orders-store", "Microsoft.Storage/storageAccounts", None),
+                    ("orders-db", "Microsoft.Sql/servers", None),
+                ),
+            ),
+            scope_of(sub, "rg-web-stack").casefold(): (
+                scope_of(sub, "rg-web-stack"),
+                (
+                    ("afd-edge", "Microsoft.Cdn/profiles/afdEndpoints", "Available"),
+                    ("app-web", "Microsoft.Web/sites", "Available"),
+                    ("ca-api", "Microsoft.App/containerApps", "Available"),
+                    ("sql-primary", "Microsoft.Sql/servers/databases", "Available"),
+                    ("redis-cache", "Microsoft.Cache/redis", "Available"),
+                    ("func-worker", "Microsoft.Web/sites/functions", "Available"),
+                    ("st-assets", "Microsoft.Storage/storageAccounts", "Available"),
+                ),
+            ),
+            scope_of(sub, "rg-event-pipeline").casefold(): (
+                scope_of(sub, "rg-event-pipeline"),
+                (
+                    ("eh-ingest", "Microsoft.EventHub/namespaces", "Available"),
+                    ("sb-dispatch", "Microsoft.ServiceBus/namespaces", "Available"),
+                    ("func-processor", "Microsoft.Web/sites/functions", "Available"),
+                    ("ca-consumer", "Microsoft.App/containerApps", "Available"),
+                    ("cosmos-records", "Microsoft.DocumentDB/databaseAccounts", "Available"),
+                    ("st-archive", "Microsoft.Storage/storageAccounts", "Available"),
+                ),
+            ),
+            scope_of(sub, "rg-ai-stack").casefold(): (
+                scope_of(sub, "rg-ai-stack"),
+                (
+                    ("app-gateway", "Microsoft.Web/sites", "Available"),
+                    ("aoai-models", "Microsoft.CognitiveServices/accounts", "Available"),
+                    ("search-index", "Microsoft.Search/searchServices", "Available"),
+                    ("cosmos-memory", "Microsoft.DocumentDB/databaseAccounts", "Available"),
+                    ("kv-secrets", "Microsoft.KeyVault/vaults", "Available"),
+                    ("st-documents", "Microsoft.Storage/storageAccounts", "Available"),
+                ),
+            ),
+        }
+        entry = stacks.get(group_id.casefold())
+        if entry is None:
             return []
+        scope, items = entry
         return [
-            {"id": f"{self._builder_group}/providers/{kind}/{name}", "type": kind, "name": name, "location": "northeurope",
-             "availabilityState": "Available" if name == "orders-api" else None}
-            for name, kind in (("orders-api", "Microsoft.App/containerApps"),
-                               ("orders-store", "Microsoft.Storage/storageAccounts"),
-                               ("orders-db", "Microsoft.Sql/servers"))
+            {"id": f"{scope}/providers/{kind}/{name}", "type": kind, "name": name, "location": "northeurope",
+             "availabilityState": availability}
+            for name, kind, availability in items
         ]
 
     def builder_location(self, subscription_id, preferred_location):
@@ -216,6 +266,49 @@ class FixtureHealthModels:
                     "observation": {"resourceId": resource["id"], "metricName": "CpuPercentage", "metricNamespace": resource["type"],
                                     "aggregation": "Average", "sample": 12, "unit": "Percent", "observedAt": STAMP,
                                     "minimum": 11, "maximum": 13, "count": 3}}
+        if resource["name"] in ("orders-store", "orders-db"):
+            return {"resourceId": resource["id"], "status": "no_data", "detail": "No metric samples in the fixture."}
+        rid_lower = str(resource.get("id") or "").casefold()
+        if not any(
+            f"/resourcegroups/{group}/" in rid_lower
+            for group in ("rg-web-stack", "rg-event-pipeline", "rg-ai-stack")
+        ):
+            return {"resourceId": resource["id"], "status": "no_data", "detail": "No metric samples in the fixture."}
+        samples = {
+            "microsoft.cdn/profiles/afdendpoints": ("TotalLatency", "Average", 45, "Milliseconds"),
+            "microsoft.web/sites": ("HttpResponseTime", "Average", 180, "Milliseconds"),
+            "microsoft.app/containerapps": ("CpuPercentage", "Average", 24, "Percent"),
+            "microsoft.sql/servers/databases": ("cpu_percent", "Average", 31, "Percent"),
+            "microsoft.cache/redis": ("serverLoad", "Maximum", 18, "Percent"),
+            "microsoft.web/sites/functions": ("FunctionExecutionCount", "Total", 42, "Count"),
+            "microsoft.eventhub/namespaces": ("IncomingMessages", "Total", 310, "Count"),
+            "microsoft.servicebus/namespaces": ("DeadletteredMessages", "Maximum", 0, "Count"),
+            "microsoft.documentdb/databaseaccounts": ("NormalizedRUConsumption", "Maximum", 27, "Percent"),
+            "microsoft.cognitiveservices/accounts": ("Latency", "Average", 620, "Milliseconds"),
+            "microsoft.search/searchservices": ("SearchLatency", "Average", 85, "Milliseconds"),
+            "microsoft.keyvault/vaults": ("ServiceApiLatency", "Average", 22, "Milliseconds"),
+            "microsoft.storage/storageaccounts": ("Availability", "Average", 100, "Percent"),
+        }
+        matched = samples.get(str(resource.get("type") or "").casefold())
+        if matched:
+            metric_name, aggregation, sample, unit = matched
+            return {
+                "resourceId": resource["id"],
+                "status": "verified",
+                "detail": f"{metric_name}: 3 five-minute readings",
+                "observation": {
+                    "resourceId": resource["id"],
+                    "metricName": metric_name,
+                    "metricNamespace": resource["type"],
+                    "aggregation": aggregation,
+                    "sample": sample,
+                    "unit": unit,
+                    "observedAt": STAMP,
+                    "minimum": max(0, sample - 2),
+                    "maximum": sample + 2,
+                    "count": 3,
+                },
+            }
         return {"resourceId": resource["id"], "status": "no_data", "detail": "No metric samples in the fixture."}
 
     def builder_parent(self, sub, group, name):

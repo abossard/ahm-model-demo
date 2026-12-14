@@ -90,7 +90,16 @@ TaskResult =
       verification: [{ entity, signal, status: "verified"|"failing"|"not_run",
                        query: string|null, value: string|number|null, error: string|null }],
       findings: [{ severity: "high"|"medium"|"low", entity: string|null, text, changeIds: [string] }] }
-  | { kind: "builderAnalysis", summary, showMe?: Record<string, ShowMeAction>, nextSteps?: [{ id, label }], rows: BuilderRow[], plan: { objective, flows, gaps, decisions?: [{ choice, reason, basis: "inventory"|"measurement"|"assumption"|"userInput", resourceIds }] }, metrics: BuilderMetric[], omittedMetrics?: [{ resourceId, reason }] }
+  | { kind: "builderAnalysis", summary, showMe?: Record<string, ShowMeAction>, nextSteps?: [{ id, label }],
+      rows: BuilderRow[], plan: { objective, flows, gaps,
+        decisions?: [{ choice, reason, basis: "inventory"|"measurement"|"assumption"|"userInput", resourceIds }],
+        plannedAlerts?: [{ target: "root"|"flow"|"component"|"resource", flow?, component?, resourceId?,
+                           states: ("Degraded"|"Unhealthy")[], reason, basis: "assumption"|"userInput" }] },
+      questions?: [{ id, gap_refs, question, rationale, widget, dependsOn?: string[] }],
+      gapItems?: [{ id, kind, summary, questionId? }],
+      delta?: [{ kind: "composition"|"signal"|"threshold"|"alert"|"question"|"gap", summary,
+                 basis: "inventory"|"measurement"|"assumption"|"userInput", resourceIds?, questionIds? }],
+      metrics: BuilderMetric[], omittedMetrics?: [{ resourceId, reason }] }
   | { kind: "builderProposals", showMe?: Record<string, ShowMeAction>, nextSteps?: [{ id, label }], proposals: [{ id, title, summary, tradeoff, structure: "planned"|"direct"|"grouped",
         groups: [{ name, purpose, resourceIds: string[] }] }],
       metrics?: [{ resourceId, metricName, metricNamespace, aggregation, operator, threshold, sample }] }
@@ -133,6 +142,10 @@ All four result kinds can offer `nextSteps` when the browser advertises destinat
 #### Health model builder
 
 The host at `/builder` authenticates requests to the streamable HTTP MCP endpoint at `/api/builder/mcp`. Its entry tool, `builder_open`, points to `ui://health-models/builder-v1.html`. The host reads that MCP Apps resource and opens the same document in a sandboxed frame. Resource selection, analysis, proposal review, document downloads and creation take place in this View. Azure access tokens stay with the host and web app.
+
+The View offers independent V1 and V2 drafts. V2 starts with a stored, deterministic resource-only model; no agent run is needed to review or apply it. `builder_v2_start` validates the selected inventory and destination. `builder_v2_update` appends one validated scope-and-answer batch, then starts an agent analysis using the selected workload classes, outcomes, proposed scenarios and non-stale answers. `builder_v2_navigate` saves the stage and Review origin. `builder_switch_version` keeps each Session on its own version. A failed or pending update keeps the prior preview visible but prevents Apply until it is retried and accepted.
+
+V2 adapts its accepted analysis into a proposal for the same compiler and approved-write boundary used by V1. `builder_preview` and `builder_create` require the current answer-ledger count for V2, so a change in another view invalidates Review. Answers cannot change after creation begins. The agent can propose a value for an existing catalog question without changing its meaning; the projection labels that proposal as agent-sourced. Proposed values are not answers; Unknown, Declined and unanswered decisions remain gaps. A planned alert is a reviewable suggestion and Apply does not create an alert rule. The agent's question dependencies are graph metadata and are not written into the portable `request_for_answers.json`.
 
 The two builder phases are Design Tasks in the same owner-scoped Session. The web app resolves up to 32 inventory resources and probes Azure Monitor under the caller’s identity. Each row uses the exact ID and name from Resource Graph. Reviewers control inclusion, workload role and failure impact. Proposal generation receives the confirmed rows and the source analysis sequence. The hosted agent may also read metric definitions and values from the selected resources.
 
@@ -403,7 +416,26 @@ delta = { observedAt?, model?: {changed fields}, reportOptions?,
 <sid>/tasks/<seq>/base.json        raw Base model (entities, signalDefinitions, relationships)
 <sid>/tasks/<seq>/events.jsonl     append blob, one ActivityEvent per line
 <sid>/tasks/<seq>/applies.jsonl    append blob, one Apply outcome per line
+<sid>/planning/answers.jsonl       append-only Planning graph scope and answer events
+<sid>/planning/imports.json        validated request_for_answers questions imported for this Session
+<sid>/planning/snapshot.json       rebuildable current Planning graph projection
+<sid>/builder/v2.json              V2 stage and Review origin, separate from the Task runner's session metadata
 ```
+
+The authenticated Session planning API is the browser read/write boundary:
+
+```text
+GET    /api/sessions/<sid>/planning
+PUT    /api/sessions/<sid>/planning/scope
+PUT    /api/sessions/<sid>/planning/questions/<questionId>
+DELETE /api/sessions/<sid>/planning/questions/<questionId>
+POST   /api/sessions/<sid>/planning/import
+```
+
+`builder_planning_*` MCP tools call the same operations for the Builder View. The full-screen
+`/question-graph?session=<sid>` route and the Builder embed therefore share one Session projection and one
+append-only answer event stream; they do not maintain independent graph state. A V2 import records its questions
+and responses together in one ledger event. The separate imports file remains for earlier Sessions and V1.
 
 The Session summary (title, createdAt, taskCount, lastTaskAt, open task) is kept in blob metadata on `session.json`, so listing Sessions is one call.
 

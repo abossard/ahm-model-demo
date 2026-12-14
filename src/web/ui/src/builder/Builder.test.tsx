@@ -4,27 +4,28 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Builder } from "./Builder";
 import { builderDestination } from "./builderDestinations";
 import type { BuilderState, BuilderTools, Preview } from "./types";
+import { questionGraph } from "../questionGraph/data";
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-const target = { name: "hm-orders-001", subscriptionId: "sub", resourceGroup: "orders", location: "westus" };
+const target = { name: "hm-workload-001", subscriptionId: "sub", resourceGroup: "rg-web-stack", location: "westus" };
 const rows = ["api", "db"].map((name) => ({
-  resourceId: "/subscriptions/sub/resourceGroups/orders/providers/Microsoft.Web/sites/" + name,
+  resourceId: "/subscriptions/sub/resourceGroups/rg-web-stack/providers/Microsoft.Web/sites/" + name,
   displayName: name,
-  purpose: "Accept orders",
+  purpose: "Handle requests",
   impact: "Standard" as const,
 }));
 const analysis = {
   seq: 1,
   status: "done" as const,
   builder: { phase: "analyze" },
-  result: { kind: "builderAnalysis" as const, summary: "Orders API and its database.", rows },
+  result: { kind: "builderAnalysis" as const, summary: "Web API and its database.", rows },
 };
-const designs = ["Orders flow", "Infrastructure"].map((title, index) => ({
+const designs = ["Primary flow", "Infrastructure"].map((title, index) => ({
   id: "design-" + index,
   title,
-  summary: "Track orders",
+  summary: "Track workload requests",
   tradeoff: "Depends on component state",
-  groups: [{ name: "Orders", purpose: "Accept orders", resourceIds: rows.map((r) => r.resourceId) }],
+  groups: [{ name: "Core", purpose: "Handle requests", resourceIds: rows.map((r) => r.resourceId) }],
 }));
 const proposal = {
   seq: 2,
@@ -35,12 +36,22 @@ const proposal = {
 const proposed: BuilderState = { sessionId: "topic", analysis, proposal, target };
 const preview: Preview = {
   ...designs[0]!,
-  entities: [{ name: "api", displayName: "Orders API", x: 400, y: 100, impact: "Standard" }],
+  entities: [{ name: "api", displayName: "Web API", x: 400, y: 100, impact: "Standard" }],
   relationships: [],
   monitoringScopes: [],
   diff: { findings: [], verification: [] },
   plan: "# Plan",
   modelspec: "# Modelspec",
+  requestForAnswers: {
+    schema_version: "1.0.0",
+    questions: [{
+      id: "Q_OWNER",
+      gap_refs: ["G_OWNER"],
+      question: "Who owns the alert?",
+      rationale: "The owner receives it.",
+      widget: { type: "text" },
+    }],
+  },
 };
 const created: BuilderState = {
   ...proposed,
@@ -59,13 +70,46 @@ function tools(): BuilderTools {
     grantMonitoring: vi.fn(),
     showModel: vi.fn(),
     download: vi.fn(),
+    planning: vi.fn(),
+    planningScope: vi.fn(),
+    planningAnswer: vi.fn(),
+    planningClear: vi.fn(),
+    planningImport: vi.fn(),
+    openQuestionGraph: vi.fn(),
   };
 }
+
+const planning = {
+  sessionId: "topic",
+  graph: questionGraph,
+  scope: {
+    workloadClass: "interactive",
+    architectureFlavor: "unknown",
+    outcomeId: "O_WEBSITE_AVAILABLE",
+    focusId: "O_WEBSITE_AVAILABLE",
+    selectedTypes: [],
+  },
+  scopeHash: "scope",
+  answers: {},
+  ledgerCount: 0,
+  resources: rows.map(row => ({
+    id: row.resourceId,
+    name: row.displayName,
+    type: "Microsoft.Web/sites",
+    location: "westus",
+  })),
+  requestForAnswers: { schema_version: "1.0.0" as const, questions: [] },
+} satisfies NonNullable<BuilderState["planning"]>;
 
 describe("Builder review and approval", () => {
   let host: HTMLDivElement, root: Root, client: BuilderTools;
   beforeEach(() => {
     vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+    vi.stubGlobal("matchMedia", vi.fn().mockReturnValue({
+      matches: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
     window.scrollTo = vi.fn();
     host = document.createElement("div");
     document.body.appendChild(host);
@@ -95,10 +139,10 @@ describe("Builder review and approval", () => {
     });
   }
   it.each(["edit", "retry"] as const)("submits the prompt and reviewed inputs from a saved plan (%s)", async mode => {
-    const plan = {objective: "Accept orders", flows: [], gaps: []};
-    const edited = {...rows[0]!, purpose: "Validates checkout requests", impact: "Limited" as const};
+    const plan = {objective: "Handle incoming requests", flows: [], gaps: []};
+    const edited = {...rows[0]!, purpose: "Validates incoming requests", impact: "Limited" as const};
     const failed = {seq: 3, status: "failed" as const, error: {message: "Foundry was unavailable."},
-      builder: {phase: "analyze", revision: {analysisSeq: 1, prompt: "Prioritize checkout"}, rows: [edited]}};
+      builder: {phase: "analyze", revision: {analysisSeq: 1, prompt: "Prioritize API path"}, rows: [edited]}};
     const saved = {sessionId: "topic", target, analysis: {...analysis, result: {...analysis.result, plan}}};
     await show(mode === "retry" ? {...saved, failedRevision: failed} : saved);
     const prompt = host.querySelector<HTMLTextAreaElement>(".plan-revision-form textarea")!;
@@ -115,11 +159,11 @@ describe("Builder review and approval", () => {
         impact.dispatchEvent(new Event("change", {bubbles:true}));
       });
     } else {
-      expect(prompt.value).toBe("Prioritize checkout");
+      expect(prompt.value).toBe("Prioritize API path");
       expect(host.querySelector<HTMLInputElement>('input[aria-label="Include db"]')!.checked).toBe(false);
       expect(host.textContent).toContain("Foundry was unavailable.");
     }
-    const instruction = "Track failed checkout attempts";
+    const instruction = "Track failed request attempts";
     await fill(prompt, instruction);
     client.revise = vi.fn().mockResolvedValue({...saved, analysis: {seq: 4, status: "running",
       builder: {phase: "analyze", revision: {analysisSeq: 1, prompt: instruction}}}});
@@ -130,9 +174,9 @@ describe("Builder review and approval", () => {
     expect(client.propose).not.toHaveBeenCalled();
   });
   it("shows the request and changed plan items when a revised session reopens", async () => {
-    const oldPlan = {objective: "Accept orders", flows: [], gaps: []};
-    const newPlan = {...oldPlan, objective: "Accept and fulfill orders"};
-    const instruction = "Include fulfillment";
+    const oldPlan = {objective: "Handle incoming requests", flows: [], gaps: []};
+    const newPlan = {...oldPlan, objective: "Handle and persist incoming requests"};
+    const instruction = "Include persistence";
     await show({sessionId: "topic", target, analysis: {...analysis, seq: 4, builder: {phase: "analyze",
       previousPlan: oldPlan, revision: {analysisSeq: 1, prompt: instruction}}, result: {...analysis.result, plan: newPlan}}});
     const receipt = host.querySelector('[aria-label="Latest plan revision"]')!;
@@ -141,6 +185,39 @@ describe("Builder review and approval", () => {
     expect([...receipt.querySelectorAll('tbody tr td')].map(cell => cell.textContent)).toEqual([oldPlan.objective, newPlan.objective]);
     expect(host.querySelector<HTMLTextAreaElement>(".plan-revision-form textarea")!.value).toBe("");
     expect(client.revise).not.toHaveBeenCalled();
+  });
+  it("embeds the shared question explorer in the workload step and saves through Builder tools", async () => {
+    client.planningAnswer = vi.fn().mockResolvedValue({
+      planning: {
+        ...planning,
+        answers: {
+          "workload.criticalResult": {
+            state: "answered",
+            value: "Complete primary request",
+          },
+        },
+      },
+    });
+    await show({ sessionId: "topic", target, analysis, planning });
+    expect(host.querySelector('[aria-label="Planning questions"]')).not.toBeNull();
+    expect(host.querySelector(".question-graph-embedded-heading")?.textContent).toContain("Question explorer");
+    await click("Open full-screen explorer");
+    expect(client.openQuestionGraph).toHaveBeenCalledWith("topic");
+    await click("Start question walkthrough");
+    const inspector = host.querySelector<HTMLElement>(".question-graph-inspector")!;
+    const input = inspector.querySelector<HTMLInputElement>('input[list]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "Complete primary request");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const record = [...inspector.querySelectorAll<HTMLButtonElement>("button")]
+      .find(button => button.textContent === "Record answer")!;
+    await act(async () => record.click());
+    expect(client.planningAnswer).toHaveBeenCalledWith(
+      "topic",
+      "Q_CRITICAL_ROUTE",
+      { state: "answered", value: "Complete primary request" },
+    );
   });
   it("submits the user-confirmed resource rows from a restored analysis", async () => {
     await show({ sessionId: "topic", target, analysis });
@@ -151,7 +228,7 @@ describe("Builder review and approval", () => {
     expect(host.textContent).toContain("Compare model designs");
   });
   it("regenerates a saved inventory-only analysis in its original session and scope", async () => {
-    const scope = { groupIds: [], resourceIds: [rows[0]!.resourceId], modelName: "orders", destinationGroupId: "/groups/orders" };
+    const scope = { groupIds: [], resourceIds: [rows[0]!.resourceId], modelName: "workload", destinationGroupId: "/groups/rg-web-stack" };
     await show({sessionId: "topic", target, analysis: {...analysis, builder: {phase: "analyze", ...scope}}});
     client.analyze = vi.fn().mockResolvedValue(proposed);
     await click("Generate model plan");
@@ -164,19 +241,19 @@ describe("Builder review and approval", () => {
     await show({sessionId: "topic", target, analysis: {...analysis,
       builder: {...analysis.builder, observedMetrics: [{...metric, observedAt: "2026-11-19T10:00:00Z", unit: "Percent", count: 288}]},
       result: {...analysis.result,
-      metrics: [metric], plan: { objective: "Customers can submit an order.", gaps: ["No end-to-end order timing."],
-        flows: [{ name: "Submit an order", objective: "Persist the request.",
-          components: [{ name: "Checkout service", resourceIds: [id], signal: "Watch failed requests." }],
-          failureScenario: "Checkout fails when the API stops responding." }]}}}});
+      metrics: [metric], plan: { objective: "Callers can complete a primary request.", gaps: ["No end-to-end request timing."],
+        flows: [{ name: "Serve primary request", objective: "Persist the request.",
+          components: [{ name: "Request service", resourceIds: [id], signal: "Watch failed requests." }],
+          failureScenario: "Requests fail when the API stops responding." }]}}}});
     const plan = host.querySelector('[aria-label="Proposed health model"]')!;
-    expect(plan.textContent).toContain("Submit an order");
-    expect(plan.textContent).toContain("Checkout service");
+    expect(plan.textContent).toContain("Serve primary request");
+    expect(plan.textContent).toContain("Request service");
     expect(plan.innerHTML).toContain("CpuPercentage");
     expect(plan.textContent).toContain("Predicted state for this sample: " + state);
     expect(plan.textContent).toContain("288 five-minute readings");
     expect(host.textContent).not.toContain(analysis.result.summary);
     await act(async () => host.querySelector<HTMLInputElement>('input[aria-label="Include api"]')!.click());
-    expect(plan.textContent).not.toContain("Checkout service");
+    expect(plan.textContent).not.toContain("Request service");
     expect(plan.textContent).not.toContain("CpuPercentage");
   });
   it("previews and exports the selected design before separate approval", async () => {
@@ -186,6 +263,11 @@ describe("Builder review and approval", () => {
     expect(host.querySelector<HTMLElement>('.react-flow__node[data-id="api"]')?.style.transform).toBe("translate(400px,100px)");
     await click("Download plan.md");
     expect(client.download).toHaveBeenCalledWith("plan.md", "# Plan");
+    await click("Download request_for_answers.json");
+    expect(client.download).toHaveBeenCalledWith(
+      "request_for_answers.json",
+      JSON.stringify(preview.requestForAnswers, null, 2),
+    );
     await click("Create health model");
     await click("Cancel");
     expect(client.create).not.toHaveBeenCalled();
@@ -253,8 +335,8 @@ describe("Builder review and approval", () => {
   it.each(["legacy", "offered", "unoffered"] as const)("links saved decision evidence once for a %s answer", async mode => {
     const source = rows[0]!;
     const hasMarker = mode !== "legacy";
-    const reason = "The API accepts orders." + (hasMarker ? " [[show:1]]" : "");
-    const plan = {objective: "Accept orders", flows: [], gaps: [], decisions: [
+    const reason = "The API handles requests." + (hasMarker ? " [[show:1]]" : "");
+    const plan = {objective: "Handle requests", flows: [], gaps: [], decisions: [
       {choice: "Track the API", reason, basis: "measurement" as const, resourceIds: [source.resourceId]},
     ]};
     const observed = {resourceId: source.resourceId, metricName: "CpuPercentage", metricNamespace: "Microsoft.Web/sites",

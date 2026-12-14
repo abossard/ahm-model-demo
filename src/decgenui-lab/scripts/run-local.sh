@@ -13,7 +13,10 @@ REPO_ROOT="$(cd "$LAB_DIR/../.." && pwd)"
 MODE="${1:-foundry}"
 
 read_azd_var() {
-  (cd "$REPO_ROOT" && azd env get-value "$1" 2>/dev/null || true)
+  local value
+  if value="$(cd "$REPO_ROOT" && azd env get-value "$1" 2>/dev/null)"; then
+    printf '%s' "$value"
+  fi
 }
 
 if [ -z "${FOUNDRY_PROJECT_ENDPOINT:-}" ]; then

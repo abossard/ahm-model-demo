@@ -1,7 +1,8 @@
+import "../mcpSchemaConfig";
 import { App } from "@modelcontextprotocol/ext-apps";
 import { FluentProvider, webDarkTheme, webLightTheme } from "@fluentui/react-components";
 import { createRoot } from "react-dom/client";
-import { Builder } from "./Builder";
+import { BuilderShell } from "./BuilderShell";
 import { builderTools, toolValue } from "./bridge";
 import { healthVariables } from "../model/palette";
 import { errorMessage, type BuilderState } from "./types";
@@ -15,7 +16,7 @@ let initial: BuilderState | undefined;
 function renderBuilder() {
   if (initial) root.render(
     <FluentProvider theme={scheme === "dark" ? webDarkTheme : webLightTheme}>
-      <Builder initial={initial} tools={tools} />
+      <BuilderShell initial={initial} tools={tools} />
     </FluentProvider>,
   );
 }

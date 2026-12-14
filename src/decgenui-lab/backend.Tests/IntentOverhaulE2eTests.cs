@@ -196,6 +196,205 @@ public sealed class IntentOverhaulE2eTests
         Assert.Equal("open", questions.Single(item => item!["id"]!.GetValue<string>() == "Q_OPEN")!["status"]!.GetValue<string>());
     }
 
+    [Theory]
+    [InlineData("accepted")]
+    [InlineData("edited")]
+    [InlineData("rejected")]
+    public async Task ProposingIntentHypothesesNeverRevertsResolvedHypotheses(string resolvedStatus)
+    {
+        var transaction = await NewTransaction();
+        Assert.True(Apply(transaction,
+            """
+            {
+              "type": "propose_intent_hypotheses",
+              "hypotheses": [
+                {"id": "H_CLASS", "kind": "workload_class", "title": "Commerce site", "suggestedValue": "interactive_website", "status": "proposed"},
+                {"id": "H_OPEN", "kind": "scope", "title": "Include cache", "status": "proposed"}
+              ]
+            }
+            """).Accepted);
+        var resolveJson = resolvedStatus == "edited"
+            ? """{"type":"resolve_intent_hypothesis","hypothesisId":"H_CLASS","status":"edited","editedValue":"api_gateway"}"""
+            : $$"""{"type":"resolve_intent_hypothesis","hypothesisId":"H_CLASS","status":"{{resolvedStatus}}"}""";
+        Assert.True(Apply(transaction, resolveJson).Accepted);
+
+        var reproposed = Apply(transaction,
+            """
+            {
+              "type": "propose_intent_hypotheses",
+              "hypotheses": [
+                {"id": "H_CLASS", "kind": "workload_class", "title": "Commerce site revised", "suggestedValue": "interactive_website", "status": "proposed"},
+                {"id": "H_OPEN", "kind": "scope", "title": "Include cache", "status": "proposed"}
+              ]
+            }
+            """);
+
+        Assert.True(reproposed.Accepted, Describe(reproposed));
+        var hypotheses = StateJson(transaction.Staged)["intentHypotheses"]!.AsArray();
+        var resolved = hypotheses.Single(item => item!["id"]!.GetValue<string>() == "H_CLASS")!;
+        Assert.Equal(resolvedStatus, resolved["status"]!.GetValue<string>());
+        if (resolvedStatus == "edited")
+            Assert.Equal("api_gateway", resolved["suggestedValue"]!.GetValue<string>());
+        Assert.Equal("proposed", hypotheses.Single(item => item!["id"]!.GetValue<string>() == "H_OPEN")!["status"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task IntentSurfaceWithoutDuplicateTextFieldIsAcceptedWhileQuestionsStayOpen()
+    {
+        var transaction = await NewTransaction();
+        Assert.True(Apply(transaction, QuestionList(
+            Question("Q_SCOPE", "scope", "Which scope?", "Scope is open.", ["External", "Internal"], "External"))).Accepted);
+        var compactIntentSurface = """
+            {"version":"1.0","updateComponents":{"surfaceId":"health-builder","components":[
+              {"id":"root","component":"Column","children":["strip","readiness","summary","tabs"]},
+              {"id":"strip","component":"HealthMilestoneStrip","milestones":{"@path":"/milestones"}},
+              {"id":"readiness","component":"HealthReadinessBar","readiness":{"@path":"/readiness"}},
+              {"id":"summary","component":"Card","child":"summary-body"},
+              {"id":"summary-body","component":"Column","children":["summary-text","skip-all"]},
+              {"id":"summary-text","component":"Text","text":"Use Candidate hypotheses and Question list above, or continue with assumptions."},
+              {"id":"skip-all","component":"Button","child":"skip-all-label","action":{"event":{"name":"mark_gaps_unknown","context":{"questionIds":["Q_SCOPE"]}}}},
+              {"id":"skip-all-label","component":"Text","text":"Use assumptions and continue"},
+              {"id":"tabs","component":"Tabs","tabs":[{"title":"Model","child":"health-graph"}]},
+              {"id":"health-graph","component":"HealthGraphCanvas","children":[],"edges":[]}
+            ]}}
+            """;
+
+        using var doc = JsonDocument.Parse(compactIntentSurface);
+        var submitted = transaction.Submit([doc.RootElement.Clone()], "Select hypotheses or answer questions above.", "Intent ready.", requireWorkingSurface: true);
+
+        Assert.True(submitted.Accepted, JsonSerializer.Serialize(submitted, A2uiJson.Options));
+    }
+
+    [Fact]
+    public async Task UpdateIntentPlanningActionStagesHypothesesAndQuestionsDeterministicallyBeforeModelRuns()
+    {
+        HealthBuilderState? stagedBeforeModel = null;
+        var turnNumber = 0;
+        var generator = new ScriptedBuilderGenerator((_, transaction, _, _) =>
+        {
+            turnNumber++;
+            if (turnNumber == 1)
+            {
+                Assert.True(Apply(transaction,
+                    """
+                    {
+                      "type": "propose_intent_hypotheses",
+                      "hypotheses": [
+                        {"id": "H_CLASS", "kind": "workload_class", "title": "Interactive storefront", "suggestedValue": "interactive_website", "status": "proposed"},
+                        {"id": "H_SCOPE", "kind": "scope", "title": "Include background queue", "status": "proposed"}
+                      ]
+                    }
+                    """,
+                    QuestionList(
+                        Question("Q_PATH", "scope", "Which ingress path is primary?", "Ingress is ambiguous.", ["Front Door -> Web", "Direct Web"], "Front Door -> Web"),
+                        Question("Q_GOAL", "outcome", "What is the main customer goal?", "Goal is open.", [], ""),
+                        Question("Q_TRAFFIC", "traffic", "When does peak load happen?", "Traffic pattern is unknown.", ["Business hours"], "Business hours"))).Accepted);
+            }
+            else
+            {
+                stagedBeforeModel = transaction.Staged;
+            }
+
+            using var message = JsonDocument.Parse(A2uiBuilderContractTests.GoodSurface);
+            var submitted = transaction.Submit([message.RootElement.Clone()], "Recorded intent updates.", "Recorded updates.", requireWorkingSurface: true);
+            Assert.True(submitted.Accepted, JsonSerializer.Serialize(submitted, A2uiJson.Options));
+            return Task.FromResult(transaction.Accepted!);
+        });
+
+        using var host = new A2uiBuilderTestHost(generator);
+        using var client = host.CreateCookieClient();
+        using var created = await PostAsync(client, "/api/a2ui-builder/sessions", new JsonObject { ["workloadId"] = "contoso-commerce" });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var sessionId = (await ContractJson.ReadAsync(created, CancellationToken.None)).GetProperty("sessionId").GetString()!;
+
+        using var initTurn = await PostAsync(client, $"/api/a2ui-builder/sessions/{sessionId}/turns", TurnBody("trn_init", 0, ActionMessage("analyze_workload")));
+        Assert.Equal(HttpStatusCode.OK, initTurn.StatusCode);
+
+        var updateContext = new JsonObject
+        {
+            ["hypotheses"] = new JsonArray
+            {
+                new JsonObject { ["hypothesisId"] = "H_CLASS", ["status"] = "accepted" },
+                new JsonObject { ["hypothesisId"] = "H_SCOPE", ["status"] = "rejected" }
+            },
+            ["questions"] = new JsonArray
+            {
+                new JsonObject { ["questionId"] = "Q_PATH", ["status"] = "answered", ["selectedOptions"] = new JsonArray { "Front Door -> Web" } },
+                new JsonObject { ["questionId"] = "Q_GOAL", ["status"] = "answered", ["freeformText"] = "Checkout stays available" },
+                new JsonObject { ["questionId"] = "Q_TRAFFIC", ["status"] = "skipped" }
+            }
+        };
+        using var updateTurn = await PostAsync(
+            client,
+            $"/api/a2ui-builder/sessions/{sessionId}/turns",
+            TurnBody("trn_update", 1, ActionMessage("update_intent_planning", "Update 2 hypotheses and 3 questions.", updateContext, "intent-summary")));
+
+        Assert.Equal(HttpStatusCode.OK, updateTurn.StatusCode);
+        Assert.NotNull(stagedBeforeModel);
+        Assert.True(stagedBeforeModel!.WorkloadConfirmed);
+        Assert.Equal("interactive_website", stagedBeforeModel.WorkloadClass);
+        Assert.Equal("accepted", stagedBeforeModel.IntentHypotheses!.Single(h => h.Id == "H_CLASS").Status);
+        Assert.Equal("rejected", stagedBeforeModel.IntentHypotheses!.Single(h => h.Id == "H_SCOPE").Status);
+        Assert.Equal("answered", stagedBeforeModel.QuestionList!.Single(q => q.Id == "Q_PATH").Status);
+        Assert.Equal(["Front Door -> Web"], stagedBeforeModel.QuestionList!.Single(q => q.Id == "Q_PATH").SelectedOptions);
+        Assert.Equal("Checkout stays available", stagedBeforeModel.QuestionList!.Single(q => q.Id == "Q_GOAL").FreeformText);
+        Assert.Equal("skipped", stagedBeforeModel.QuestionList!.Single(q => q.Id == "Q_TRAFFIC").Status);
+        Assert.Equal(3, stagedBeforeModel.AnswerLedger.Count);
+
+        var body = await ContractJson.ReadAsync(updateTurn, CancellationToken.None);
+        var state = body.GetProperty("snapshot").GetProperty("state");
+        Assert.True(state.GetProperty("workloadConfirmed").GetBoolean());
+        Assert.All(state.GetProperty("questionList").EnumerateArray(), item => Assert.NotEqual("open", item.GetProperty("status").GetString()));
+    }
+
+    public static IEnumerable<object[]> InvalidIntentUpdateContexts() =>
+    [
+        ["empty context", "{}"],
+        ["unknown hypothesis id", """{"hypotheses":[{"hypothesisId":"H_MISSING","status":"accepted"}]}"""],
+        ["invalid hypothesis status", """{"hypotheses":[{"hypothesisId":"H_CLASS","status":"proposed"}]}"""],
+        ["answered question without content", """{"questions":[{"questionId":"Q_PATH","status":"answered"}]}"""],
+        ["unknown question id", """{"questions":[{"questionId":"Q_MISSING","status":"skipped"}]}"""]
+    ];
+
+    [Theory]
+    [MemberData(nameof(InvalidIntentUpdateContexts))]
+    public async Task InvalidUpdateIntentPlanningPayloadsFailBeforeCallingTheModel(string name, string contextJson)
+    {
+        var generatorCalls = 0;
+        var generator = new ScriptedBuilderGenerator((_, transaction, _, _) =>
+        {
+            generatorCalls++;
+            if (generatorCalls == 1)
+            {
+                Assert.True(Apply(transaction,
+                    """{"type":"propose_intent_hypotheses","hypotheses":[{"id":"H_CLASS","kind":"workload_class","title":"Storefront","status":"proposed"}]}""",
+                    QuestionList(Question("Q_PATH", "scope", "Which path?", "Ambiguous.", ["Web"], "Web"))).Accepted);
+            }
+            using var message = JsonDocument.Parse(A2uiBuilderContractTests.GoodSurface);
+            var submitted = transaction.Submit([message.RootElement.Clone()], "Ready.", "Ready.", requireWorkingSurface: true);
+            Assert.True(submitted.Accepted, JsonSerializer.Serialize(submitted, A2uiJson.Options));
+            return Task.FromResult(transaction.Accepted!);
+        });
+
+        using var host = new A2uiBuilderTestHost(generator);
+        using var client = host.CreateCookieClient();
+        using var created = await PostAsync(client, "/api/a2ui-builder/sessions", new JsonObject { ["workloadId"] = "contoso-commerce" });
+        var sessionId = (await ContractJson.ReadAsync(created, CancellationToken.None)).GetProperty("sessionId").GetString()!;
+
+        using var initTurn = await PostAsync(client, $"/api/a2ui-builder/sessions/{sessionId}/turns", TurnBody("trn_init", 0, ActionMessage("analyze_workload")));
+        Assert.Equal(HttpStatusCode.OK, initTurn.StatusCode);
+        Assert.Equal(1, generatorCalls);
+
+        var badContext = JsonNode.Parse(contextJson)!.AsObject();
+        using var badTurn = await PostAsync(
+            client,
+            $"/api/a2ui-builder/sessions/{sessionId}/turns",
+            TurnBody("trn_bad", 1, ActionMessage("update_intent_planning", "Bad update.", badContext, "intent-summary")));
+
+        Assert.Equal(HttpStatusCode.BadRequest, badTurn.StatusCode);
+        Assert.True(generatorCalls == 1, $"{name}: expected model not to be invoked after invalid intent update.");
+    }
+
     [Fact]
     public async Task ResolvedQuestionsAllowTheServerEnforcedFourStageSequence()
     {
@@ -900,15 +1099,15 @@ public sealed class IntentOverhaulE2eTests
     private static string Describe(UpdateHealthModelDomainOutput result) =>
         JsonSerializer.Serialize(result, A2uiJson.Options);
 
-    private static JsonObject ActionMessage(string name, string? userMessage = null)
+    private static JsonObject ActionMessage(string name, string? userMessage = null, JsonObject? context = null, string? sourceComponentId = null)
     {
         var action = new JsonObject
         {
             ["name"] = name,
             ["surfaceId"] = "health-builder",
-            ["sourceComponentId"] = name == "chat_message" ? "chat-rail" : "hero-go",
+            ["sourceComponentId"] = sourceComponentId ?? (name == "chat_message" ? "chat-rail" : "hero-go"),
             ["timestamp"] = "2026-12-09T00:00:00Z",
-            ["context"] = new JsonObject()
+            ["context"] = context ?? new JsonObject()
         };
         if (userMessage is not null)
             action["userMessage"] = userMessage;

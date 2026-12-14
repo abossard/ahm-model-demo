@@ -19,7 +19,10 @@ export function ModelPreview({
   creation: NonNullable<BuilderState["creation"]>["status"] | undefined;
   onBack: () => void;
   onCreate: () => void;
-  onDownload: (name: "plan.md" | "modelspec.md", markdown: string) => void;
+  onDownload: (
+    name: "plan.md" | "modelspec.md" | "request_for_answers.json",
+    contents: string,
+  ) => void;
 }) {
   const [confirming, setConfirming] = useState(false);
   const created = creation === "created";
@@ -98,6 +101,23 @@ export function ModelPreview({
             </button>
           </div>
         ))}
+        {preview.requestForAnswers && <div>
+          <details>
+            <summary>request_for_answers.json</summary>
+            <pre>{JSON.stringify(preview.requestForAnswers, null, 2)}</pre>
+          </details>
+          <button
+            type="button"
+            disabled={busy}
+            aria-label="Download request_for_answers.json"
+            onClick={() => onDownload(
+              "request_for_answers.json",
+              JSON.stringify(preview.requestForAnswers, null, 2),
+            )}
+          >
+            Download
+          </button>
+        </div>}
       </div>
       {created ? (
         <div className="actions">

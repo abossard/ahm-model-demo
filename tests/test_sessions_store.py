@@ -29,7 +29,9 @@ HOME = f"users/{OWNER}"
 OPERATIONS = [
     "create_session", "list_sessions", "get_session", "save_session", "create_task", "get_task",
     "list_tasks", "save_task", "save_base", "load_base", "append_event", "read_events",
-    "append_apply", "read_applies", "unfinished_tasks",
+    "append_apply", "read_applies", "unfinished_tasks", "append_planning_event",
+    "read_planning_events", "save_planning_snapshot", "load_planning_snapshot",
+    "save_planning_imports", "load_planning_imports",
 ]
 METADATA_LIMIT = 8192
 
@@ -266,6 +268,46 @@ class StoreContractTests(StoreCase):
                 self.assertEqual([a["outcome"] for a in await store.read_applies(OWNER, session, 1)], ["applied", "partial"])
                 self.assertEqual(await store.read_applies(OWNER, session, 2), [])
 
+    async def test_planning_events_snapshot_and_imports_round_trip_per_session(self):
+        stores, _ = self.make_stores()
+        for label, store in stores.items():
+            with self.subTest(store=label):
+                session = (await store.create_session(OWNER, "Planning"))["id"]
+                first = await store.append_planning_event(
+                    OWNER, session, {"kind": "scope", "selection": {"workloadId": "api"}}
+                )
+                second = await store.append_planning_event(
+                    OWNER, session, {
+                        "kind": "answer",
+                        "decisionKey": "request.latencyLimit",
+                        "response": {"state": "answered", "value": 3},
+                    },
+                )
+                imports = [{"id": "Q_OWNER", "widget": {"type": "text"}}]
+                snapshot = {"schema_version": "1.0.0", "scopeHash": "abc", "answers": {}}
+
+                await store.save_planning_imports(OWNER, session, imports)
+                await store.save_planning_snapshot(OWNER, session, snapshot)
+
+                self.assertEqual((first["seq"], second["seq"]), (1, 2))
+                self.assertEqual(
+                    [event["kind"] for event in await store.read_planning_events(OWNER, session, 1)],
+                    ["answer"],
+                )
+                self.assertEqual(await store.load_planning_imports(OWNER, session), imports)
+                self.assertEqual(await store.load_planning_snapshot(OWNER, session), snapshot)
+
+                self.assertEqual(await store.read_planning_events(OTHER, session), [])
+                self.assertEqual(await store.load_planning_imports(OTHER, session), [])
+                self.assertIsNone(await store.load_planning_snapshot(OTHER, session))
+                for operation in (
+                    lambda: store.append_planning_event(OTHER, session, {"kind": "scope"}),
+                    lambda: store.save_planning_snapshot(OTHER, session, {}),
+                    lambda: store.save_planning_imports(OTHER, session, []),
+                ):
+                    with self.assertRaises(sessions_store.SessionNotFound):
+                        await operation()
+
     async def test_the_session_and_task_caps_are_enforced(self):
         stores, _ = self.make_stores()
         with mock.patch.object(sessions_store, "MAX_SESSIONS", 3), mock.patch.object(sessions_store, "MAX_TASKS_PER_SESSION", 2):
@@ -461,6 +503,12 @@ class StoreContractTests(StoreCase):
                 await store.read_events(OWNER, session, 1)
                 await store.append_apply(OWNER, session, 1, {})
                 await store.read_applies(OWNER, session, 1)
+                await store.append_planning_event(OWNER, session, {"kind": "scope", "selection": {}})
+                await store.read_planning_events(OWNER, session)
+                await store.save_planning_snapshot(OWNER, session, {})
+                await store.load_planning_snapshot(OWNER, session)
+                await store.save_planning_imports(OWNER, session, [])
+                await store.load_planning_imports(OWNER, session)
 
                 spans = exporter.get_finished_spans()
 

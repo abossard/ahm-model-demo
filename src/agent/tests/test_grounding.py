@@ -113,11 +113,12 @@ class ExampleWordsTests(unittest.TestCase):
 
         self.assertEqual(example_words(texts), {"order": "order-queue", "queue": "order-queue"})
 
-    def test_the_vendored_templates_give_exactly_the_shops_words(self):
-        self.assertEqual(sorted(EXAMPLE_WORDS), ["catalog", "checkout", "order", "product", "purchase", "storefront"])
-        for word, label in EXAMPLE_WORDS.items():
-            with self.subTest(word):
-                self.assertIn(word, words_of(label))
+    def test_the_vendored_templates_contain_no_vertical_bias_and_guard_blocks_shop_words(self):
+        template_words = example_words(load_templates(SKILLS_DIR))
+        for vertical in ("catalog", "checkout", "ecommerce", "order", "product", "purchase", "shop", "shopper", "storefront"):
+            with self.subTest(vertical=vertical):
+                self.assertNotIn(vertical, template_words)
+                self.assertIn(vertical, EXAMPLE_WORDS)
 
     def test_words_that_name_infrastructure_are_not_examples(self):
         for word in ("api", "app", "web", "cache", "redis", "sql", "database", "service", "azure", "failed", "request", "browse", "http", "5xx"):

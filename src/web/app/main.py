@@ -25,7 +25,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import Headers, MutableHeaders
 
 import apply
-from builder import Builder
+from builder import Builder, BuilderInput
 from builder_mcp import DIAGRAM_URI, URI as BUILDER_URI, BuilderMCP
 from contracts.show_me import catalog_problem
 import history_store
@@ -1120,6 +1120,78 @@ async def task_diff(sid: str, tid: str, caller: Authed):
     )
 
 
+def builder_service(caller):
+    return Builder(caller, store, runner, health)
+
+
+async def _planning_action(caller, action, arguments):
+    if await _session(caller.owner, arguments.get("sessionId", "")) is None:
+        return _not_found("session_not_found", "The session was not found.")
+    try:
+        result = await builder_service(caller).perform(action, arguments)
+        return JSONResponse(result)
+    except (BuilderInput, ValueError) as error:
+        return validation_error("invalid_planning_request", str(error))
+
+
+@api.get("/sessions/{sid}/planning")
+async def session_planning(sid: str, caller: Authed):
+    return await _planning_action(caller, "planning", {"sessionId": sid})
+
+
+@api.put("/sessions/{sid}/planning/scope")
+async def session_planning_scope(sid: str, request: Request, caller: Authed):
+    body, rejected = await _json_body(request)
+    if rejected:
+        return rejected
+    return await _planning_action(
+        caller, "planning_scope", {"sessionId": sid, "selection": body.get("selection")}
+    )
+
+
+@api.put("/sessions/{sid}/planning/questions/{question_id}")
+async def session_planning_answer(sid: str, question_id: str, request: Request, caller: Authed):
+    body, rejected = await _json_body(request)
+    if rejected:
+        return rejected
+    return await _planning_action(
+        caller, "planning_answer",
+        {"sessionId": sid, "questionId": question_id, "response": body},
+    )
+
+
+@api.delete("/sessions/{sid}/planning/questions/{question_id}")
+async def session_planning_clear(sid: str, question_id: str, caller: Authed):
+    return await _planning_action(
+        caller, "planning_clear_answer", {"sessionId": sid, "questionId": question_id}
+    )
+
+
+@api.post("/sessions/{sid}/planning/import")
+async def session_planning_import(sid: str, request: Request, caller: Authed):
+    document, rejected = await _json_body(request)
+    if rejected:
+        return rejected
+    return await _planning_action(
+        caller, "planning_import", {"sessionId": sid, "document": document}
+    )
+
+
+@api.post("/sessions/{sid}/planning/steer")
+async def session_planning_steer(sid: str, request: Request, caller: Authed):
+    body, rejected = await _json_body(request)
+    if rejected:
+        return rejected
+    allowed = {
+        "instruction", "intent", "targetNodeIds", "targetResourceIds", "selection",
+        "edits", "editDecisionId", "reopenQuestionId", "shuffle", "runAgent",
+        "requestId", "expectedLedgerCount",
+    }
+    if unknown := set(body) - allowed:
+        return validation_error("invalid_planning_request", f"Unsupported steering fields: {', '.join(sorted(unknown))}.")
+    return await _planning_action(caller, "steer", {"sessionId": sid, **body})
+
+
 @api.post("/sessions/{sid}/tasks/{tid}/apply")
 async def task_apply(sid: str, tid: str, request: Request, caller: Authed):
     task = await _finished_diff(caller.owner, sid, tid)
@@ -1201,7 +1273,7 @@ async def unknown_api_path():
     return _not_found("not_found", "There is no such API route.")
 
 
-builder_mcp = BuilderMCP(authenticated, lambda caller: Builder(caller, store, runner, health), UI_DIST_DIR)
+builder_mcp = BuilderMCP(authenticated, builder_service, UI_DIST_DIR)
 app.add_route("/api/builder/mcp", builder_mcp, methods=["GET", "POST", "DELETE"])
 
 

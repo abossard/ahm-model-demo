@@ -38,6 +38,186 @@ public static class A2uiRendererTurns
     }
 }
 
+/// <summary>
+/// Translates direct user updates from the IntentSummary panel into typed domain mutations so clicks commit deterministically before the model runs.
+/// </summary>
+public static class IntentPlanningActions
+{
+    public const string UpdateActionName = "update_intent_planning";
+
+    public static bool TryBuildMutations(
+        RendererTurnInput input,
+        out IReadOnlyList<JsonElement> mutations,
+        out IReadOnlyList<SubmitMessageError> errors)
+    {
+        mutations = [];
+        errors = [];
+        if (input.Kind != "action" || !string.Equals(input.Name, UpdateActionName, StringComparison.Ordinal))
+            return false;
+
+        var list = new List<JsonElement>();
+        var problems = new List<SubmitMessageError>();
+        SubmitMessageError Bad(string path, string message) => new("A2UI_VALIDATION", path, message, 0, false, input.SurfaceId);
+
+        if (input.Message["action"]?["context"] is not JsonObject context)
+        {
+            errors = [Bad("/action/context", "An update_intent_planning action requires a context object.")];
+            return true;
+        }
+
+        if (context.TryGetPropertyValue("hypotheses", out var rawHypotheses) && rawHypotheses is not null)
+        {
+            if (rawHypotheses is not JsonArray hypothesisItems)
+            {
+                problems.Add(Bad("/action/context/hypotheses", "hypotheses must be an array."));
+            }
+            else
+            {
+                for (var i = 0; i < hypothesisItems.Count; i++)
+                {
+                    var path = $"/action/context/hypotheses/{i}";
+                    if (hypothesisItems[i] is not JsonObject item)
+                    {
+                        problems.Add(Bad(path, "Each hypothesis update must be an object."));
+                        continue;
+                    }
+
+                    var id = ReadNonBlankString(item, "hypothesisId");
+                    var status = ReadNonBlankString(item, "status");
+                    if (id is null)
+                    {
+                        problems.Add(Bad($"{path}/hypothesisId", "hypothesisId must be a non-empty string."));
+                        continue;
+                    }
+                    if (status is not ("accepted" or "edited" or "rejected"))
+                    {
+                        problems.Add(Bad($"{path}/status", "status must be accepted, edited, or rejected."));
+                        continue;
+                    }
+
+                    var mutation = new JsonObject
+                    {
+                        ["type"] = "resolve_intent_hypothesis",
+                        ["hypothesisId"] = id,
+                        ["status"] = status
+                    };
+                    if (item.TryGetPropertyValue("editedValue", out var rawEdited) && rawEdited is not null)
+                    {
+                        if (rawEdited is not JsonValue editedVal || !editedVal.TryGetValue<string>(out var edited))
+                        {
+                            problems.Add(Bad($"{path}/editedValue", "editedValue must be a string."));
+                            continue;
+                        }
+                        mutation["editedValue"] = edited;
+                    }
+
+                    list.Add(A2uiJson.ToElement(mutation));
+                }
+            }
+        }
+
+        if (context.TryGetPropertyValue("questions", out var rawQuestions) && rawQuestions is not null)
+        {
+            if (rawQuestions is not JsonArray questionItems)
+            {
+                problems.Add(Bad("/action/context/questions", "questions must be an array."));
+            }
+            else
+            {
+                for (var i = 0; i < questionItems.Count; i++)
+                {
+                    var path = $"/action/context/questions/{i}";
+                    if (questionItems[i] is not JsonObject item)
+                    {
+                        problems.Add(Bad(path, "Each question update must be an object."));
+                        continue;
+                    }
+
+                    var id = ReadNonBlankString(item, "questionId");
+                    var status = ReadNonBlankString(item, "status");
+                    if (id is null)
+                    {
+                        problems.Add(Bad($"{path}/questionId", "questionId must be a non-empty string."));
+                        continue;
+                    }
+                    if (status is not ("answered" or "skipped"))
+                    {
+                        problems.Add(Bad($"{path}/status", "status must be answered or skipped."));
+                        continue;
+                    }
+
+                    var mutation = new JsonObject
+                    {
+                        ["type"] = "resolve_question",
+                        ["questionId"] = id,
+                        ["status"] = status,
+                        ["provenance"] = status == "answered" ? "user" : "assumption"
+                    };
+
+                    var validItem = true;
+                    if (item.TryGetPropertyValue("selectedOptions", out var rawOptions) && rawOptions is not null)
+                    {
+                        if (rawOptions is not JsonArray optionNodes)
+                        {
+                            problems.Add(Bad($"{path}/selectedOptions", "selectedOptions must be an array of strings."));
+                            validItem = false;
+                        }
+                        else
+                        {
+                            var options = new JsonArray();
+                            for (var j = 0; j < optionNodes.Count; j++)
+                            {
+                                if (optionNodes[j] is JsonValue val && val.TryGetValue<string>(out var text))
+                                {
+                                    options.Add(text);
+                                }
+                                else
+                                {
+                                    problems.Add(Bad($"{path}/selectedOptions/{j}", "Each selected option must be a string."));
+                                    validItem = false;
+                                }
+                            }
+                            if (validItem)
+                                mutation["selectedOptions"] = options;
+                        }
+                    }
+
+                    if (validItem && item.TryGetPropertyValue("freeformText", out var rawFreeform) && rawFreeform is not null)
+                    {
+                        if (rawFreeform is not JsonValue freeVal || !freeVal.TryGetValue<string>(out var freeText))
+                        {
+                            problems.Add(Bad($"{path}/freeformText", "freeformText must be a string."));
+                            validItem = false;
+                        }
+                        else
+                        {
+                            mutation["freeformText"] = freeText;
+                        }
+                    }
+
+                    if (validItem)
+                        list.Add(A2uiJson.ToElement(mutation));
+                }
+            }
+        }
+
+        if (problems.Count == 0 && list.Count == 0)
+            problems.Add(Bad("/action/context", "Provide at least one hypothesis or question update."));
+
+        mutations = list;
+        errors = problems;
+        return true;
+    }
+
+    private static string? ReadNonBlankString(JsonObject obj, string key) =>
+        obj.TryGetPropertyValue(key, out var node)
+        && node is JsonValue value
+        && value.TryGetValue<string>(out var text)
+        && !string.IsNullOrWhiteSpace(text)
+            ? text.Trim()
+            : null;
+}
+
 public sealed record A2uiBuilderTurnContext(
     string SessionId,
     string TurnId,
@@ -117,8 +297,8 @@ public static class A2uiBuilderCommit
     }
 
     /// <summary>
-    /// A model that has resources to work on must show a preview and one interactive input on the surface.
-    /// In intent stage with open questions, a freeform TextField is also required so the user can always state custom intent.
+    /// A model that has resources to work on must show a preview and one interactive control on the surface.
+    /// In intent stage, Candidate hypotheses and Question list above the surface hold the editable inputs.
     /// </summary>
     public static IReadOnlyList<SubmitMessageError> MissingRequiredComponents(HealthBuilderState staged, PreparedTurn prepared, int repairAttempt)
     {
@@ -136,13 +316,7 @@ public static class A2uiBuilderCommit
                 repairAttempt, repairable, prepared.Surface.SurfaceId));
         if (!InteractiveComponents.Any(present.Contains))
             errors.Add(new("MISSING_REQUIRED_COMPONENT", "/components",
-                "The surface must let the person act. Include a Button (for example Continue to deep analysis, Create build plan, or Revise model), ChoicePicker, or TextField reachable from root.",
-                repairAttempt, repairable, prepared.Surface.SurfaceId));
-        if (staged.Stage == "intent"
-            && (staged.QuestionList ?? []).Any(q => q.Status == "open")
-            && !present.Contains("TextField"))
-            errors.Add(new("MISSING_REQUIRED_COMPONENT", "/components",
-                "In intent stage with open questions, include a freeform TextField bound to /draft/... beside the ChoicePicker so the person can write custom intent.",
+                "The surface must let the person act. Include a Button (for example Use assumptions and continue, Create build plan, or Revise model), ChoicePicker, or TextField reachable from root.",
                 repairAttempt, repairable, prepared.Surface.SurfaceId));
         return errors;
     }
@@ -191,6 +365,21 @@ public sealed class A2uiBuilderTransaction
         new(SessionId, BaseRevision, ScopeHashCalculator.Compute(Staged), Staged, DataModelOwnership.Frozen);
 
     public const int MaxMutations = 32;
+
+    /// <summary>Applies validated user-submitted mutations atomically before the model runs, without counting against model repair limits.</summary>
+    public IReadOnlyList<DomainError> StageUserMutations(IReadOnlyList<JsonElement> mutations)
+    {
+        if (mutations.Count == 0)
+            return [new DomainError("INVALID_MUTATION", "Provide at least one mutation.", "/mutations", false)];
+
+        var (next, errors) = HealthBuilderReducer.Apply(Staged, mutations, nowUtc, schemas);
+        if (errors.Count > 0)
+            return errors;
+
+        var preview = HealthModelCompiler.Compile(next, compiledAtUtc: nowUtc, baseline: BaselineModel);
+        Staged = next with { CompiledPreview = preview };
+        return [];
+    }
 
     public UpdateHealthModelDomainOutput StageDomain(IReadOnlyList<JsonElement> mutations)
     {

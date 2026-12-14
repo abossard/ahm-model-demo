@@ -1,7 +1,7 @@
 import { questionGraph } from "./data";
 import {
   decisionTrace, outcomeMatches, pathNodeIds, questionPlan, scenarioMatches, scenarioState, tailoredQuestions,
-  projectQuestionView, questionStatuses, scopedGraph, withDryRunAnswers,
+  projectQuestionView, projectRequestForAnswers, questionStatuses, scopedGraph, withDryRunAnswers,
 } from "./model";
 import type { EvidenceState, GraphNode, QuestionGraph, QuestionNode, ScenarioNode } from "./types";
 
@@ -109,11 +109,13 @@ test("scenario matching ranks matching patterns without showing unrelated patter
 });
 
 test.each([
-  { workload: "interactive", selected: [], expected: ["generic", "website"] },
-  { workload: "api", selected: ["db"], expected: ["generic", "azure"] },
-  { workload: "api", selected: ["db", "edge"], expected: ["generic", "azure", "multi"] },
-  { workload: "workflow", selected: ["db", "cdn"], expected: ["generic", "azure", "multi"] },
-])("offers only compatible outcomes for $workload and $selected", ({ workload, selected, expected }) => {
+  { workload: "interactive", selected: [], expectedFirst: ["website"] },
+  { workload: "api", selected: ["db"], expectedFirst: ["azure", "multi"] },
+  { workload: "api", selected: ["db", "edge"], expectedFirst: ["multi", "azure"] },
+  { workload: "workflow", selected: ["db", "cdn"], expectedFirst: ["multi", "azure"] },
+])("keeps all outcomes selectable and ranks preferred outcomes first for $workload and $selected", ({
+  workload, selected, expectedFirst,
+}) => {
   const data = [
     { ...node("generic", "outcome"), kind: "outcome" as const },
     { ...node("website", "outcome"), kind: "outcome" as const, workloadClasses: ["interactive"] },
@@ -123,7 +125,9 @@ test.each([
       { label: "entry", anyOf: ["edge", "cdn"] },
     ] },
   ];
-  expect(outcomeMatches(data, new Set(selected), workload).map(item => item.id)).toEqual(expected);
+  const ordered = outcomeMatches(data, new Set(selected), workload).map(item => item.id);
+  expect(ordered).toHaveLength(4);
+  expect(ordered.slice(0, expectedFirst.length)).toEqual(expectedFirst);
 });
 
 test("traces only paths to the active decisions and their real prerequisites", () => {
@@ -381,6 +385,82 @@ test("projection prunes a dry-run answer whose resource-scoped question left the
 });
 
 test.each([
+  ["answered", { state: "answered", value: "  custom result  " } as const, { state: "answered", value: "custom result" }],
+  ["unknown", { state: "unknown" } as const, { state: "unknown" }],
+  ["declined", { state: "declined" } as const, { state: "declined" }],
+] as const)("projects a %s response into the standard request", (_name, answer, response) => {
+  const item = question("custom", {
+    question: {
+      id: "Q_CUSTOM",
+      gap_refs: ["G_custom"],
+      question: "Which result matters?",
+      rationale: "Names the result.",
+      widget: {
+        type: "single_select",
+        options: [{ value: "listed", label: "Listed" }],
+        allow_other: true,
+      },
+    },
+  });
+  const request = projectRequestForAnswers([item], { custom: answer }, []);
+  expect(request.questions[0]).toEqual({
+    id: "Q_CUSTOM",
+    gap_refs: ["G_custom"],
+    question: "Which result matters?",
+    rationale: "Names the result.",
+    widget: item.question.widget,
+    response,
+  });
+});
+
+test("projects the full ordered backlog and strips graph-only metadata", () => {
+  const data = graph();
+  const items = ["one", "two", "three", "four"].map((id, index) => question(id, {
+    priority: 100 - index,
+  }));
+  const extended: QuestionGraph = {
+    ...data,
+    nodes: [...data.nodes, ...items],
+    edges: [...data.edges, ...items.map(item => ({
+      id: `flow-${item.id}`,
+      source: "flow",
+      target: item.id,
+      relation: "details" as const,
+    }))],
+  };
+  const backlog = questionPlan(extended, pathNodeIds(extended, "outcome")).backlog;
+  const request = projectRequestForAnswers(backlog, {}, []);
+  expect(Object.keys(request)).toEqual(["schema_version", "questions"]);
+  expect(request.schema_version).toBe("1.0.0");
+  expect(request.questions).toHaveLength(backlog.length);
+  expect(request.questions.map(item => item.id)).toEqual(backlog.map(item => item.question.id));
+  expect(request.questions.every(item => Object.keys(item).join(",") ===
+    "id,gap_refs,question,rationale,widget")).toBe(true);
+});
+
+test("standard resource responses preserve the full manual ID", () => {
+  const item = question("action-group", {
+    question: {
+      id: "Q_ACTION_GROUP",
+      gap_refs: ["G_action-group"],
+      question: "Which Action Group receives alerts?",
+      rationale: "Sets routing.",
+      widget: {
+        type: "select_resource",
+        resource_types: ["Microsoft.Insights/actionGroups"],
+      },
+    },
+  });
+  const id = "/subscriptions/demo/resourceGroups/ops/providers/Microsoft.Insights/actionGroups/oncall";
+  const request = projectRequestForAnswers(
+    [item],
+    { "action-group": { state: "answered", value: id } },
+    [],
+  );
+  expect(request.questions[0]?.response).toEqual({ state: "answered", value: id });
+});
+
+test.each([
   ["answered", { answerState: "answered" }],
   ["unknown", { answerState: "unknown" }],
   ["declined", { answerState: "declined" }],
@@ -542,6 +622,32 @@ test.each(["unknown", "declined"] as const)(
   },
 );
 
+test("a stale scoped answer is inspectable but does not suppress or satisfy the live question", () => {
+  const view = projectQuestionView(questionGraph, {
+    workloadId: "interactive",
+    architectureId: "spa",
+    outcomeId: "O_WEBSITE_AVAILABLE",
+    focusId: "O_WEBSITE_AVAILABLE",
+    inspectedId: "Q_CRITICAL_ROUTE",
+    selectedTypes: new Set(),
+    showOnlyPath: true,
+    dryRunAnswers: {
+      "workload.criticalResult": {
+        state: "answered",
+        value: "Complete primary request",
+        scopeHash: "old-scope",
+      },
+    },
+  });
+
+  expect(view.dryRunAnswers).not.toHaveProperty("workload.criticalResult");
+  expect(view.staleCount).toBe(1);
+  expect(view.plan.activeRound.some(node => node.id === "Q_CRITICAL_ROUTE")).toBe(true);
+  expect(view.runtimeGraph.nodes.find(node => node.id === "Q_CRITICAL_ROUTE"))
+    .toMatchObject({ answerState: "unanswered" });
+  expect(view.questionStatuses.get("Q_CRITICAL_ROUTE")?.stale).toBe(true);
+});
+
 test.each([
   ["observed", true],
   ["absent", true],
@@ -599,4 +705,138 @@ test("suppresses a question when linked evidence is completely absent", () => {
   const plan = questionPlan(extended, pathNodeIds(extended, "outcome"));
   expect(plan.backlog.some(item => item.id === "inapplicable")).toBe(false);
   expect(plan.suppressed.map(item => item.id)).toContain("inapplicable");
+});
+
+test("multi-outcome parallel branches balance the active round across branches and prioritize shared questions", () => {
+  const high1 = question("high-a1", {
+    priority: 100,
+    priorityFactors: { decisionImpact: 5, downstreamGain: 5, uncertainty: 5, answerBurden: 1 },
+  });
+  const high2 = question("high-a2", {
+    priority: 95,
+    priorityFactors: { decisionImpact: 5, downstreamGain: 5, uncertainty: 4, answerBurden: 1 },
+  });
+  const high3 = question("high-a3", {
+    priority: 90,
+    priorityFactors: { decisionImpact: 5, downstreamGain: 4, uncertainty: 4, answerBurden: 1 },
+  });
+  const lowB = question("low-b1", {
+    priority: 20,
+    priorityFactors: { decisionImpact: 2, downstreamGain: 2, uncertainty: 2, answerBurden: 3 },
+  });
+  const shared = question("shared-ab", {
+    priority: 40,
+    priorityFactors: { decisionImpact: 3, downstreamGain: 3, uncertainty: 3, answerBurden: 2 },
+  });
+  const multiGraph: QuestionGraph = {
+    schema_version: "2.0.0",
+    title: "Multi-branch graph",
+    summary: "Multi-branch graph",
+    workloadClasses: [],
+    resources: [],
+    nodes: [
+      node("O_A", "outcome"),
+      node("O_B", "outcome"),
+      node("F_A", "flow"),
+      node("F_B", "flow"),
+      high1,
+      high2,
+      high3,
+      lowB,
+      shared,
+    ],
+    edges: [
+      { id: "a-flow", source: "O_A", target: "F_A", relation: "requires" },
+      { id: "b-flow", source: "O_B", target: "F_B", relation: "requires" },
+      { id: "fa-h1", source: "F_A", target: "high-a1", relation: "details" },
+      { id: "fa-h2", source: "F_A", target: "high-a2", relation: "details" },
+      { id: "fa-h3", source: "F_A", target: "high-a3", relation: "details" },
+      { id: "fb-l1", source: "F_B", target: "low-b1", relation: "details" },
+      { id: "fa-sh", source: "F_A", target: "shared-ab", relation: "details" },
+      { id: "fb-sh", source: "F_B", target: "shared-ab", relation: "details" },
+    ],
+    research: [],
+  };
+
+  // Shared question serving both uncovered branches ranks first even with lower static priority.
+  const withShared = projectQuestionView(multiGraph, {
+    workloadIds: [],
+    outcomeIds: ["O_A", "O_B"],
+    focusIds: ["O_A", "O_B"],
+    inspectedId: "O_A",
+    selectedTypes: new Set(),
+    showOnlyPath: true,
+    dryRunAnswers: {},
+  });
+  expect(withShared.plan.activeRound[0]?.id).toBe("shared-ab");
+  expect(withShared.plan.questionBranches["shared-ab"]).toEqual(["O_A", "O_B"]);
+
+  // Without a shared question, branch B is guaranteed representation in activeRound instead of being starved.
+  const withoutSharedGraph: QuestionGraph = {
+    ...multiGraph,
+    nodes: multiGraph.nodes.filter(item => item.id !== "shared-ab"),
+    edges: multiGraph.edges.filter(edge => edge.target !== "shared-ab"),
+  };
+  const balanced = projectQuestionView(withoutSharedGraph, {
+    workloadIds: [],
+    outcomeIds: ["O_A", "O_B"],
+    focusIds: ["O_A", "O_B"],
+    inspectedId: "O_A",
+    selectedTypes: new Set(),
+    showOnlyPath: true,
+    dryRunAnswers: {},
+  });
+  expect(balanced.plan.activeRound.map(item => item.id)).toContain("low-b1");
+  expect(balanced.plan.activeRound.map(item => item.id)).toContain("high-a1");
+
+  // Once Branch A receives an answer, uncovered Branch B moves to slot 0.
+  const afterAnswerA = projectQuestionView(withoutSharedGraph, {
+    workloadIds: [],
+    outcomeIds: ["O_A", "O_B"],
+    focusIds: ["O_A", "O_B"],
+    inspectedId: "O_A",
+    selectedTypes: new Set(),
+    showOnlyPath: true,
+    dryRunAnswers: { "high-a1": { state: "answered", value: true } },
+  });
+  expect(afterAnswerA.plan.activeRound[0]?.id).toBe("low-b1");
+  expect(afterAnswerA.plan.branchCoverage).toEqual([
+    expect.objectContaining({ rootId: "O_A", answeredCount: 1, readyCount: 2 }),
+    expect.objectContaining({ rootId: "O_B", answeredCount: 0, readyCount: 1 }),
+  ]);
+});
+
+test.each([
+  [["O_WEBSITE_AVAILABLE", "O_GROUNDED_AI"]],
+  [["O_COMPLETE_TRANSACTION", "O_FINISH_BATCH", "O_AZURE_SQL_AVAILABILITY"]],
+  [["O_WEBSITE_AVAILABLE", "O_FINISH_JOBS", "O_FINISH_BATCH", "O_GROUNDED_AI"]],
+] as const)("parallel branches %j keep every trace node reachable and cover each branch", outcomeIds => {
+  const view = projectQuestionView(questionGraph, {
+    workloadIds: [],
+    outcomeIds,
+    focusIds: outcomeIds,
+    inspectedId: outcomeIds[0],
+    selectedTypes: new Set(),
+    showOnlyPath: true,
+    dryRunAnswers: {},
+  });
+  expect(view.activeRootIds).toEqual(outcomeIds);
+  expect(view.plan.branchCoverage.map(item => item.rootId)).toEqual(outcomeIds);
+  // Every branch with ready questions is represented in the active round.
+  const activeBranches = new Set(view.plan.activeRound.flatMap(node => view.plan.questionBranches[node.id] ?? []));
+  for (const branch of view.plan.branchCoverage) {
+    if (branch.readyCount > 0) expect(activeBranches.has(branch.rootId), branch.rootId).toBe(true);
+  }
+  // Every trace node is reachable from at least one selected root.
+  const reachable = new Set<string>(outcomeIds);
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const edge of view.trace.edges) {
+      if (reachable.has(edge.source) && !reachable.has(edge.target)) {
+        reachable.add(edge.target);
+        changed = true;
+      }
+    }
+  }
+  expect([...view.trace.nodes].filter(id => !reachable.has(id))).toEqual([]);
 });

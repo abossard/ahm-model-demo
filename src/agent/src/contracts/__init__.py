@@ -39,6 +39,8 @@ def submission_schema(kind: str | None, entity: str = "", builder: dict | None =
                     return {"type": "string", "enum": refs}
                 return inline(_SCHEMA["$defs"][node["$ref"].removeprefix("#/$defs/")])
             result = {key: inline(value) for key, value in node.items()}
+            if "oneOf" in result and "anyOf" not in result:
+                result["anyOf"] = result.pop("oneOf")
             # Foundry function parameters require an explicit type for string consts and enums.
             if "type" not in node and (isinstance(node.get("const"), str)
                                        or (node.get("enum") and all(isinstance(v, str) for v in node["enum"]))):
@@ -63,6 +65,10 @@ def submission_schema(kind: str | None, entity: str = "", builder: dict | None =
                 fields["window"]["properties"][name]["const"] = value
     if kind == "builderAnalysis" and builder and builder.get("resources"):
         fields = result["properties"]
+        if builder.get("version") not in ("v2", "v3"):
+            fields.pop("delta", None)
+            fields["plan"]["properties"].pop("plannedAlerts", None)
+            fields["questions"]["items"]["properties"].pop("dependsOn", None)
         count = len(builder["resources"])
         fields["rows"].update(minItems=count, maxItems=count,
                               description=f"One row for each of the {count} resources in builder.resources, including resources without telemetry.")

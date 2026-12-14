@@ -168,7 +168,19 @@ class PlannedModelTests(unittest.IsolatedAsyncioTestCase):
                       "tradeoff": "Operators can inspect the resource. [[show:1]]"} for shape in ("planned", "direct", "grouped")]
         task = {"target": TARGET, "builder": {"phase": "propose", "resources": self.resources[:3], "rows": self.rows[:3],
                                               "metrics": [self.metric], "plan": plan, "analysisSeq": 7,
-                                              "revision": {"analysisSeq": 6, "prompt": "Focus on search reliability."}},
+                                              "revision": {"analysisSeq": 6, "prompt": "Focus on search reliability."},
+                                              "planningAnswers": {
+                                                  "request.latencyLimit": {
+                                                      "questionId": "Q_LATENCY",
+                                                      "state": "answered",
+                                                      "value": 3,
+                                                      "scopeHash": "scope-1",
+                                                  },
+                                              },
+                                              "planningGaps": [{
+                                                  "id": "G_OWNER",
+                                                  "summary": "Confirm the alert owner.",
+                                              }]},
                 "result": {"kind": "builderProposals", "proposals": proposals, "showMe": {"1": ACTION}}}
         expected_labels = {
             "planned": [TARGET["name"], "Browse", "Request handler", "web", "cache", "Checkout", "Request handler", "api"],
@@ -201,6 +213,8 @@ class PlannedModelTests(unittest.IsolatedAsyncioTestCase):
                     self.assertNotIn("```mermaid", document)
                     self.assertIn("A server error prevents a successful search.", document)
                     self.assertIn("Focus on search reliability.", document)
+                    self.assertIn("Q\\_LATENCY", document)
+                    self.assertIn("Confirm the alert owner.", document)
                 self.assertIn("| Entity | Depends on |", design["plan"])
                 self.assertEqual(builder_design.preview(task, shape), design)
                 if shape == "planned":
@@ -212,3 +226,27 @@ class PlannedModelTests(unittest.IsolatedAsyncioTestCase):
                         self.assertEqual(by_name[parents[component]]["displayName"], flow)
                         self.assertEqual(parents[parents[component]], TARGET["name"])
                 self.assertEqual(model_diff.validate_result(design["diff"], target=TARGET, allowed_ids=ids), [])
+
+    def test_builder_activity_preserves_all_tool_parameters_with_redaction(self):
+        import builder as builder_mod
+        from config import REDACTED_TOKEN
+        jwt = "eyJhbGciOiJub25lIn0.eyJzdWIiOiJ0ZXN0In0.sig12345"
+        cases = (
+            ("load_skill", {"skill_name": "healthmodel-plan"}, {"skill_name": "healthmodel-plan"}),
+            ("monitor_metrics_query",
+             {"resource": "orders-api", "metricnames": "CpuPercentage", "interval": "PT5M", "max-buckets": 300, "Authorization": "secret"},
+             {"resource": "orders-api", "metricnames": "CpuPercentage", "interval": "PT5M", "max-buckets": 300}),
+            ("monitor_healthmodels_inspect",
+             {"health-model": "hm-demo", "walk": "Causes", "include": ["Signals"]},
+             {"health-model": "hm-demo", "walk": "Causes", "include": ["Signals"]}),
+            ("submit_result",
+             {"result": {"kind": "builderAnalysis"}, "nonce": "secret-nonce", "note": f"Bearer {jwt}"},
+             {"result": {"kind": "builderAnalysis"}, "note": f"Bearer {REDACTED_TOKEN}"}),
+        )
+        for name, raw_args, expected in cases:
+            with self.subTest(tool=name):
+                replayed = builder_mod.builder_activity([{
+                    "seq": 1, "ts": "2026-12-01T20:00:00Z", "kind": "tool_call", "summary": name,
+                    "payload": {"callId": "c1", "name": name, "arguments": json.dumps(raw_args)},
+                }])
+                self.assertEqual(json.loads(replayed["activity"][0]["payload"]["arguments"]), expected)

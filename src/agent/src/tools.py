@@ -23,7 +23,7 @@ from contracts import show_me
 from contracts.builder_rules import builder_problems, expand_resource_refs
 from grounding import MetricRun, RepoScan, grounded_problems, letters, removed_names, scan_repository, scan_signature, squash, words_of
 from clone import CLONE_TOOL, clone_tool
-from history import instant, read_period, window_problems
+from history import HISTORY_INCLUDES, include_names, instant, read_period, window_problems
 from instructions import POINTING, instructions_for
 from plain import plain_problems
 from reduction import decision_lines, reduce_result, reduction_notice
@@ -89,10 +89,96 @@ READ_ONLY_KEYS = frozenset(
 )
 
 
+def inspect_result(text: str) -> dict[str, Any] | None:
+    try:
+        value = json.loads(text)
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(value, dict) or not isinstance(value.get("results"), Mapping):
+        return None
+    entities = value["results"].get("entities")
+    if not isinstance(entities, list):
+        return None
+    return value
+
+
+def named_value(mapping: Mapping[str, Any], name: str) -> Any:
+    return next(
+        (
+            value
+            for key, value in mapping.items()
+            if re.sub(r"[-_]", "", str(key)).lower() == name
+        ),
+        None,
+    )
+
+
+def item_has_history(item: Mapping[str, Any], history: set[str]) -> bool:
+    names = {
+        "history": ("history",),
+        "signalhistory": ("signalhistory",),
+        "annotations": ("annotations", "dataannotations"),
+    }
+    return all(
+        any(named_value(item, name) is not None for name in names[wanted])
+        for wanted in history
+    )
+
+
+def inspect_complete(text: str, include: Any = None) -> bool:
+    inspected = inspect_result(text)
+    if inspected is None or inspected.get("status") not in (None, 200):
+        return False
+    results = inspected["results"]
+    items = results["entities"]
+    if not items or named_value(inspected, "truncated") is True or named_value(results, "truncated") is True:
+        return False
+    if named_value(results, "nextcursor") not in (None, ""):
+        return False
+    total = named_value(results, "total")
+    if isinstance(total, int) and not isinstance(total, bool) and total > len(items):
+        return False
+    if named_value(inspected, "errors") or named_value(results, "errors"):
+        return False
+    history = include_names(include) & HISTORY_INCLUDES
+    return all(
+        isinstance(item, Mapping)
+        and not named_value(item, "errors")
+        and (not history or item_has_history(item, history))
+        for item in items
+    )
+
+
+def inspect_signal_definitions(value: Any) -> list[tuple[str, dict[str, Any]]]:
+    items = [*value.items()] if isinstance(value, Mapping) else list(enumerate(value or ()))
+    found = []
+    for key, item in items:
+        if not isinstance(item, Mapping) or named_value(item, "errors"):
+            continue
+        wrapped = named_value(item, "signaldefinition")
+        definition = wrapped if isinstance(wrapped, Mapping) else item
+        name = (
+            named_value(definition, "name")
+            or named_value(item, "name")
+            or str(named_value(item, "path") or "").rsplit("/", 1)[-1]
+            or (key if isinstance(key, str) else "")
+        )
+        properties = named_value(definition, "properties")
+        if properties is None and named_value(definition, "signalkind") is not None:
+            properties = {
+                property_name: property_value
+                for property_name, property_value in definition.items()
+                if property_name not in ("name", "path", "errors")
+            }
+        if isinstance(name, str) and name and isinstance(properties, Mapping):
+            found.append((name, dict(properties)))
+    return found
+
+
 @dataclass
 class RunRecord:
-    """What this run read and ran: the properties of each entity monitor_healthmodels_inspect returned, and the
-    metrics and log queries, one entry each: did it return? Changes and verification rows must rest on them.
+    """What this run read and ran: the properties of each entity and signal definition monitor_healthmodels_inspect
+    returned, and the metrics and log queries, one entry each: did it return? Changes and verification rows must rest on them.
     `nonce` is the Task's secret for the token broker; `blocked` is why Azure cannot be read, when it cannot;
     `read_failures` counts the reads of the model that failed. What grounds a result: the resources `group_resource_list`
     `listed` (id to name), the words of this workload (`vocabulary`: its resource names, instruction, resource group and
@@ -104,6 +190,7 @@ class RunRecord:
 
     queries: list[bool] = field(default_factory=list)
     entities: dict[str, dict[str, Any]] = field(default_factory=dict)
+    signal_definitions: dict[str, dict[str, Any]] = field(default_factory=dict)
     expected: frozenset[str] = frozenset()
     edges: dict[str, tuple[str, str]] = field(default_factory=dict)
     design: bool = False
@@ -141,16 +228,25 @@ class RunRecord:
     history_window: tuple[datetime, datetime] | None = None
     as_of: datetime | None = None
 
-    def read_entities(self, text: str, requested: str | None = None) -> None:
+    def read_entities(self, text: str, requested: str | None = None, include: Any = None) -> None:
         """An entity is named by itself, else by the last segment of its walk `path` (a `fields` filter can leave the
         name out), else by the entity the call asked for when that is all the call returned."""
-        with contextlib.suppress(ValueError, KeyError, TypeError, AttributeError):
-            items = json.loads(text)["results"]["entities"]
-            for item in items:
-                entity = item["entity"]
-                name = entity.get("name") or str(item.get("path") or "").rsplit("/", 1)[-1] or (requested if len(items) == 1 else None)
-                if name:
-                    self.entities.setdefault(name.lower(), {}).update(entity.get("properties") or {})
+        inspected = inspect_result(text)
+        if inspected is None:
+            return
+        items = inspected["results"]["entities"]
+        history = include_names(include) & HISTORY_INCLUDES
+        for item in items:
+            if not isinstance(item, Mapping) or item.get("errors") or (history and not item_has_history(item, history)):
+                continue
+            entity = item.get("entity")
+            if not isinstance(entity, Mapping):
+                continue
+            name = entity.get("name") or str(item.get("path") or "").rsplit("/", 1)[-1] or (requested if len(items) == 1 else None)
+            if name:
+                self.entities.setdefault(name.lower(), {}).update(entity.get("properties") or {})
+        for name, properties in inspect_signal_definitions(inspected["results"].get("signalDefinitions")):
+            self.signal_definitions.setdefault(name.lower(), {}).update(properties)
 
     def note_resources(self, text: str) -> None:
         """The resources a group_resource_list call returned, and the words of their names."""
@@ -192,7 +288,11 @@ class RunRecord:
             self.loaded_skills.add(str(arguments.get("skillname", "")))
         elif tool == INSPECT_TOOL:
             requested = arguments.get("entity")
-            self.read_entities(text, requested if isinstance(requested, str) and requested else None)
+            self.read_entities(
+                text,
+                requested if isinstance(requested, str) and requested else None,
+                arguments.get("include"),
+            )
         elif tool == LIST_TOOL:
             self.note_resources(text)
         elif tool in QUERY_TOOLS:
@@ -499,7 +599,7 @@ def unread_problems(record: RunRecord) -> list[str]:
     return [
         f"review: {len(unread)} of the model's {len(record.expected)} entities were not read in this Task "
         f"(for example {', '.join(unread[:3])}); read the whole model with one {INSPECT_TOOL} (include Signals, "
-        "top 500, every page; keep `entity.name` if you use `fields`) and review all of it, whatever earlier Tasks looked at"
+        "top 500, every page with `cursor`) and review all of it, whatever earlier Tasks looked at"
     ]
 
 
@@ -578,6 +678,8 @@ def add_problems(index: int, change: dict[str, Any], record: RunRecord, gone: se
     name = change["name"]
     if change["kind"] == "entity" and name.lower() in record.entities:
         return [f"changes[{index}]: entity '{name}' already exists in the model (the root exists too); use op `change`, or leave it out"]
+    if change["kind"] == "signalDefinition" and name.lower() in record.signal_definitions:
+        return [f"changes[{index}]: signal definition '{name}' already exists in the model; use op `change`, or leave it out"]
     if change["kind"] != "relationship":
         return []
     if name.lower() in record.edges:
@@ -602,7 +704,7 @@ def relationship_change_problems(index: int, change: dict[str, Any], record: Run
 
 
 def change_problems(result: dict[str, Any], record: RunRecord) -> list[str]:
-    """A change of an entity starts from what the run read and keeps what its fix does not touch."""
+    """A whole-resource change starts from what the run read and keeps what its fix does not touch."""
     if result["kind"] != "diff":
         return []
     problems = []
@@ -612,19 +714,21 @@ def change_problems(result: dict[str, Any], record: RunRecord) -> list[str]:
             problems += add_problems(index, change, record, gone)
         if change["op"] == "change" and change["kind"] == "relationship":
             problems += relationship_change_problems(index, change, record)
-        if change["op"] != "change" or change["kind"] != "entity":
+        if change["op"] != "change" or change["kind"] not in ("entity", "signalDefinition"):
             continue
         name = change["name"]
-        current = record.entities.get(name.lower())
+        kind = "entity" if change["kind"] == "entity" else "signal definition"
+        held = record.entities if change["kind"] == "entity" else record.signal_definitions
+        current = held.get(name.lower())
         if current is None:
             problems.append(
-                f"changes[{index}]: entity '{name}' was not read in this Task; read it with {INSPECT_TOOL} first"
+                f"changes[{index}]: {kind} '{name}' was not read in this Task; read it with {INSPECT_TOOL} first"
             )
             continue
         before, after = current_form(current), current_form(change["after"])
         if before == after:
             problems.append(
-                f"changes[{index}]: entity '{name}' is the same as in the model; leave this change out "
+                f"changes[{index}]: {kind} '{name}' is the same as in the model; leave this change out "
                 "and state the problem as a finding"
             )
             continue
@@ -636,7 +740,7 @@ def change_problems(result: dict[str, Any], record: RunRecord) -> list[str]:
         if dropped:
             problems.append(
                 f"changes[{index}].after: leaves out {', '.join(dropped[:5])}, which the model has. A change keeps "
-                f"everything its fix does not touch: copy the entity from {INSPECT_TOOL} (include Signals) and edit "
+                f"everything its fix does not touch: copy the {kind} from {INSPECT_TOOL} (include Signals) and edit "
                 "it. If leaving something out is the fix, name it in the reason"
             )
     return problems

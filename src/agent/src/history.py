@@ -74,9 +74,28 @@ def asks_about_past(instruction: str) -> bool:
     return bool(PAST.search(instruction)) or period_named(instruction) is not None
 
 
+def include_values(value: Any) -> list[str]:
+    items = value if isinstance(value, Sequence) and not isinstance(value, (str, bytes)) else (value or "",)
+    return list(
+        dict.fromkeys(
+            name.strip()
+            for item in items
+            for name in str(item).split(",")
+            if name.strip()
+        )
+    )
+
+
 def include_names(value: Any) -> set[str]:
-    items = value if isinstance(value, Sequence) and not isinstance(value, str) else str(value or "").split(",")
-    return {re.sub(r"[^a-z]", "", str(item).lower()) for item in items} - {""}
+    return {re.sub(r"[^a-z]", "", item.lower()) for item in include_values(value)} - {""}
+
+
+def refuse_expired_moment(now: datetime, as_of: datetime) -> None:
+    if as_of < now - MAX_WINDOW:
+        raise HistoryRefused(
+            f"The selected moment {iso(as_of)} is older than the 30 days of history the service keeps. "
+            "Select a moment inside that period."
+        )
 
 
 def history_window(now: datetime, instruction: str, start_at: datetime | None, end_at: datetime | None) -> tuple[datetime, datetime]:
@@ -101,6 +120,7 @@ def without(arguments: Mapping[str, Any], *names: str) -> dict[str, Any]:
 def moment_window(now: datetime, as_of: datetime, instruction: str, start_at: datetime | None = None, end_at: datetime | None = None) -> tuple[datetime, datetime]:
     """The window a Task about the moment `as_of` reads: the same rule as `history_window`, counted from the moment instead
     of from now, and never from before what the service keeps."""
+    refuse_expired_moment(now, as_of)
     start, end = history_window(min(as_of, now), instruction, start_at, end_at)
     return max(start, min(now - MAX_WINDOW + RETENTION_MARGIN, end - MIN_WINDOW)), end
 
@@ -114,13 +134,18 @@ def bounded_arguments(
     For a Task about a past moment (`as_of`) every read is of the model as it was then (`timestamp`), and history is read
     for the window that ends there."""
     named = {plain_name(key): key for key in arguments}
-    wanted = include_names(arguments.get(named.get("include", ""))) & HISTORY_INCLUDES
+    normalized = dict(arguments)
+    if include_key := named.get("include"):
+        normalized[include_key] = include_values(arguments[include_key])
+    wanted = include_names(normalized.get(named.get("include", ""))) & HISTORY_INCLUDES
+    if as_of is not None:
+        refuse_expired_moment(now, as_of)
     moment = None if as_of is None else {"timestamp": iso(min(as_of, now))}
     if not wanted:
-        return ({**without(arguments, "timestamp"), **moment} if moment else dict(arguments)), None
+        return ({**without(normalized, "timestamp"), **moment} if moment else normalized), None
     if task_type != "explain":
         raise HistoryRefused(f"{REFUSAL}: read the current state instead.")
-    entity = arguments.get(named.get("entity", ""))
+    entity = normalized.get(named.get("entity", ""))
     if not isinstance(entity, str) or entity.lower() != asked:
         raise HistoryRefused(f"{REFUSAL}: pass `entity` '{asked}' and call again.")
     if wanted & {"signalhistory", "annotations"} and as_of is None and not asks_about_past(instruction):
@@ -128,9 +153,9 @@ def bounded_arguments(
             "SignalHistory and Annotations are read only when the instruction asks about the past. Use `History` of the asked "
             "entity, or answer from the current state."
         )
-    asked_window = (instant(arguments.get(named.get("startat", ""))), instant(arguments.get(named.get("endat", ""))))
+    asked_window = (instant(normalized.get(named.get("startat", ""))), instant(normalized.get(named.get("endat", ""))))
     start, end = history_window(now, instruction, *asked_window) if as_of is None else moment_window(now, as_of, instruction, *asked_window)
-    bounded = without(arguments, "walk", "startat", "endat", "timestamp")
+    bounded = without(normalized, "walk", "startat", "endat", "timestamp")
     bounded["start-at"], bounded["end-at"] = iso(start), iso(end)
     return {**bounded, **(moment or {})}, (start, end)
 

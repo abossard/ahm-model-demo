@@ -4,7 +4,10 @@ import { PlanRevision } from "./PlanRevision";
 import { RunActivity } from "./RunActivity";
 import { WorkloadPlan } from "./WorkloadPlan";
 import { BuilderProse } from "./BuilderAnswer";
+import { QuestionGraphExplorer } from "../questionGraph/QuestionGraphApp";
 import "./planRevision.css";
+import type { PlanningState } from "../questionGraph/types";
+import type { BuilderTools } from "./types";
 
 export function AnalysisStep({
   analysis,
@@ -16,6 +19,10 @@ export function AnalysisStep({
   busy,
   onBack,
   onConfirm,
+  sessionId,
+  planning,
+  planningTools,
+  onPlanning,
 }: {
   analysis: Analysis;
   evidence: BuilderTask<Analysis>["builder"];
@@ -26,6 +33,13 @@ export function AnalysisStep({
   busy: boolean;
   onBack: () => void;
   onConfirm: (rows: AnalysisRow[]) => void;
+  sessionId: string | null;
+  planning: PlanningState | undefined;
+  planningTools: Pick<
+    BuilderTools,
+    "planningScope" | "planningAnswer" | "planningClear" | "planningImport" | "openQuestionGraph" | "download"
+  >;
+  onPlanning: (planning: PlanningState) => void;
 }) {
   const [rows, setRows] = useState<AnalysisRow[]>(() =>
     analysis.rows.map((row) => ({ ...row, ...initialRows.find((r) => r.resourceId === row.resourceId), displayName: row.displayName })),
@@ -35,6 +49,7 @@ export function AnalysisStep({
   const promptField = useRef<HTMLTextAreaElement>(null);
   const confirmed = rows.filter((row) => included.has(row.resourceId));
   const valid = confirmed.length > 0 && confirmed.every((row) => row.purpose.trim());
+  const planningAnswerCount = Object.keys(planning?.answers ?? {}).length;
   const reviewedRows = () => confirmed.map((row) => ({ ...row, purpose: row.purpose.trim() }));
   function update(index: number, edit: Partial<AnalysisRow>) {
     setRows((current) => current.map((row, i) => (i === index ? { ...row, ...edit } : row)));
@@ -54,6 +69,28 @@ export function AnalysisStep({
           <p>This saved analysis contains the resource overview. Run a new analysis to plan the flows and check their signals.</p>
           <button type="button" onClick={onRegenerate} disabled={busy}>Generate model plan</button>
         </section>}
+      {planning && sessionId && <section className="builder-question-explorer" aria-label="Planning questions">
+        <QuestionGraphExplorer
+          graph={planning.graph}
+          planning={planning}
+          liveResources={planning.resources}
+          embedded
+          showCuration={false}
+          onScopeChange={selection => planningTools.planningScope(sessionId, selection)
+            .then(result => onPlanning(result.planning))}
+          onRecordAnswer={(questionId, answer) => planningTools.planningAnswer(sessionId, questionId, answer)
+            .then(result => onPlanning(result.planning))}
+          onClearAnswer={questionId => planningTools.planningClear(sessionId, questionId)
+            .then(result => onPlanning(result.planning))}
+          onImportRequest={document => planningTools.planningImport(sessionId, document)
+            .then(result => onPlanning(result.planning))}
+          onOpenFullScreen={() => planningTools.openQuestionGraph(sessionId)}
+          onDownloadRequest={document => planningTools.download(
+            "request_for_answers.json",
+            JSON.stringify(document, null, 2),
+          )}
+        />
+      </section>}
       <h3>Azure resource overview</h3>
       <p>Include the resources that support this workload and correct their roles before comparing designs.</p>
       <table className="analysis-table">
@@ -144,13 +181,19 @@ export function AnalysisStep({
           What should change?
           <textarea id="plan-change-request" ref={promptField} rows={3} maxLength={2000} value={prompt} onChange={event => setPrompt(event.target.value)}
             disabled={busy} aria-describedby="revision-guidance"
-            placeholder="For example, make checkout the primary flow and flag CPU above 90% on the web app." />
+            placeholder="For example, prioritize the primary request flow and flag CPU above 90% on the web app." />
         </label>
         <div className="revision-submit">
           <button type="submit" disabled={busy || !valid || !prompt.trim()}>Revise plan</button>
+          {planningAnswerCount > 0 && <button type="button" disabled={busy || !valid}
+            onClick={() => onRevise(reviewedRows(), "")}>
+            Revise using {planningAnswerCount} recorded {planningAnswerCount === 1 ? "answer" : "answers"}
+          </button>}
           <small id="revision-guidance">{!valid ? "Include at least one resource and give each included resource a role." :
             prompt.trim() ? "Submit the revision or clear the request to compare designs." :
-            "The revision uses the included resources and their current roles."}</small>
+              planningAnswerCount > 0
+                ? "Recorded answers are applied without an extra prompt. Unanswered items do not block model creation."
+                : "The revision uses the included resources and their current roles."}</small>
         </div>
       </form>}
       <div className="actions">

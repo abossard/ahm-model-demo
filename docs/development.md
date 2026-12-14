@@ -26,6 +26,7 @@ It provisions Azure, deploys the web app and creates the hosted agent. See the [
 | `make ui` | Run `make deps`, then build the UI into `src/web/ui/dist`. |
 | `make onboarding-tour` | Regenerate the [Orders onboarding guide](onboarding/tour/README.md) with browser screenshots, GIFs and excerpts from the local fixture. Requires `ffmpeg` on your path. |
 | `make dev` | Run `make ui`, then serve the web app at http://127.0.0.1:8080 against the selected azd environment. `WEB_PORT` changes the port. |
+| `make dev-local` | Run `make ui`, then serve the web app at http://127.0.0.1:8080 in offline mode without Azure sign-in. `WEB_PORT` changes the port. |
 | `make env` | Print the variables `make dev` exports. They include the Application Insights connection string. |
 | `azd hooks run postup` | Print the web app links again. |
 | `azd hooks run postdeploy` | Build the agent image if its tag is new, create an agent version when the definition changed and grant any missing read roles. |
@@ -62,22 +63,21 @@ For a standalone example of inline **Show me** buttons, use the local playground
 It also replaces health model reads and writes with two fixture models named by `HEALTH_MODEL_NAME` and `HEALTH_MODEL_DESIGN_NAME`.
 The app accepts health reports and drops them.
 
-`make dev` exports the endpoint from the azd environment, so start uvicorn yourself with placeholders for the other variables.
-The block keeps Sessions in memory with `SESSIONS_CONTAINER_URL=memory:`, as `make dev` does:
+Run `make dev-local` to build the UI and start the web app without Azure sign-in.
+It sets `AUTH_MODE=local`, `SESSIONS_CONTAINER_URL=memory:`, and `FOUNDRY_PROJECT_ENDPOINT=fake:`.
+Open these local addresses after the server starts:
 
-```bash
-export AUTH_MODE=local AZURE_SUBSCRIPTION_ID=00000000-0000-0000-0000-000000000000 AZURE_RESOURCE_GROUP=rg-local \
-  HEALTH_MODEL_NAME=hm-local HEALTH_MODEL_DESIGN_NAME=hm-local-design FOUNDRY_AGENT_NAME=health-model-agent \
-  SESSIONS_CONTAINER_URL=memory: FOUNDRY_PROJECT_ENDPOINT=fake: \
-  'APPLICATIONINSIGHTS_CONNECTION_STRING=InstrumentationKey=00000000-0000-0000-0000-000000000000;IngestionEndpoint=http://127.0.0.1:9/'
-make ui
-.venv-health-ui/bin/python -m uvicorn --app-dir src/web/app --host 127.0.0.1 --port 8080 main:app
-```
+- V1 builder: `http://127.0.0.1:8080/builder?version=v1`
+- V2 builder: `http://127.0.0.1:8080/builder?version=v2`
+- V3 builder: `http://127.0.0.1:8080/builder?version=v3`
+- V3 Round 4 compositions: `http://127.0.0.1:8080/builder?version=v3&composition=r4-1` through `r4-6`
 
-Add `FIXTURE_LIVE_SECONDS=60` to make the fixture model change over time (a scripted incident of that period: `orders-db` degrades, fails and recovers, `orders-api` follows) and `HUB_POLL_SECONDS=2` to push it quickly. Without them the fixture stays still, as the specs expect.
+Set `WEB_PORT` to use another port.
+Set `FIXTURE_LIVE_SECONDS=60` and `HUB_POLL_SECONDS=2` before `make dev-local` to make the fixture model change over time.
+Without those two variables, the fixture model stays static, as the tests expect.
 
 The connection string sends telemetry to a closed local port, so nothing leaves the machine. The Azure Monitor exporter logs warnings.
-`src/web/ui/playwright.real.config.ts` runs the app with the same values: change both together.
+`scripts/local-env.sh` (`--offline`) and `src/web/ui/playwright.real.config.ts` use the same values: change both together.
 
 ## Run the agent locally
 
@@ -104,9 +104,9 @@ az bicep build --file infra/main.bicep --stdout > /dev/null
 - The e2e suite builds the UI, serves it with `vite preview` and stubs the API, so it needs no Azure. The stubs answer `GET /api/config` as `local`: nobody signs in.
   `tests/entra.spec.ts` runs the real MSAL library through the redirect flow against a stand-in for the Entra endpoints, under the policy the web app sends: Microsoft sign-in, silent delegated access checks for each directory, refresh and logout, guest access, and opening a saved link from another directory.
   Playwright needs its browser once: `npm --prefix src/web/ui exec playwright -- install chromium`.
-- The real-backend run (`tests/real-backend.spec.ts`, 4 tests) builds the UI and starts uvicorn in the offline mode above on a free port.
+- The real-backend run (`tests/real-backend.spec.ts`, 21 tests) builds the UI and starts uvicorn in the offline mode above on a free port.
   It drives the real web app with the scripted agent and the fixture models, so the run stubs nothing and reaches nothing in Azure. It needs `.venv-health-ui` (`make deps`).
-- The agent suite skips the test that starts the real `azmcp` unless `AZMCP_PATH` points to one.
+- The agent suite skips the test that starts the real `azmcp` unless `AZMCP_PATH` points to one. Run `make build-local-mcp` (or `scripts/build-local-mcp.sh`) to build `.local/azmcp/azmcp` from a local `mcp` checkout (`MCP_SOURCE_DIR`), then pass `AZMCP_PATH="$PWD/.local/azmcp/azmcp"`.
 
 For graph or workspace changes, run targeted browser checks before the full suite:
 

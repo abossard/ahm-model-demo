@@ -7,6 +7,7 @@ from contracts.show_me import action_problem
 from fixture_models import fixture_model, metric_definition, scope_of
 from foundry_agent import StreamEvent
 from model_diff import strip_system
+import planning_graph
 
 
 def message(n, text):
@@ -153,46 +154,510 @@ def inspect_arguments(task):
         "end-at": window["to"],
     }
 
+def _resource_role(resource):
+    rtype = str(resource.get("type") or "").casefold()
+    if rtype.startswith(("microsoft.cdn/", "microsoft.network/frontdoors")):
+        return "Routes edge traffic to the application.", "Edge and ingress"
+    if rtype.startswith(("microsoft.web/sites/functions", "microsoft.batch/")):
+        return "Runs background jobs and event handlers.", "Background workers"
+    if rtype.startswith(("microsoft.web/sites", "microsoft.app/containerapps")):
+        return "Serves synchronous requests for the workload.", "Application compute"
+    if rtype.startswith(("microsoft.eventhub/", "microsoft.servicebus/")):
+        return "Buffers and dispatches asynchronous messages.", "Messaging and queues"
+    if rtype.startswith(("microsoft.cognitiveservices/", "microsoft.machinelearningservices/")):
+        return "Executes model inference for workload requests.", "Model inference"
+    if rtype.startswith("microsoft.search/"):
+        return "Retrieves indexed records for queries.", "Search retrieval"
+    if rtype.startswith("microsoft.cache/"):
+        return "Caches frequently read data for low latency.", "Response caching"
+    if rtype.startswith(("microsoft.sql/", "microsoft.documentdb/", "microsoft.dbfor")):
+        return "Persists primary workload state.", "State storage"
+    if rtype.startswith("microsoft.keyvault/"):
+        return "Provides secrets and keys at runtime.", "Secrets and configuration"
+    if rtype.startswith("microsoft.storage/"):
+        return "Stores durable objects and artifacts.", "Durable storage"
+    leaf = str(resource.get("type") or "resource").split("/")[-1]
+    return f"Provides {leaf} capacity for the selected workload.", "Selected resources"
+
+
+def _node_questions_for_resources(resources, interactive):
+    """Build domain-neutral, node-anchored questions derived from the actual selected Azure resource types."""
+    questions, gaps = [], []
+    seen_ids = set()
+
+    def add(question, gap_summary):
+        if question["id"] in seen_ids:
+            return
+        seen_ids.add(question["id"])
+        questions.append(question)
+        gaps.append({
+            "id": question["gap_refs"][0],
+            "kind": "user input",
+            "summary": gap_summary,
+            "questionId": question["id"],
+        })
+
+    for resource in resources:
+        rtype = str(resource.get("type") or "").casefold()
+        rid = resource["id"]
+        name = resource["name"]
+        if rtype.startswith("microsoft.cache/"):
+            add({
+                "id": "Q_CACHE_IMPACT",
+                "decisionKey": "node.cache.impact",
+                "title": f"{name} impact",
+                "gap_refs": ["G_CACHE_IMPACT"],
+                "question": f"If {name} fails, should the workload degrade or stay unhealthy?",
+                "rationale": "Fallback-capable caches use Limited impact so cache loss degrades rather than fails the workload.",
+                "targetNodeId": rid,
+                "targetResourceIds": [rid],
+                "scope": "node",
+                "provenance": "needs_input",
+                "priorityFactors": {"decisionImpact": 4, "downstreamGain": 3, "uncertainty": 4, "answerBurden": 1},
+                "widget": {
+                    "type": "single_select",
+                    "options": [
+                        {"value": "limited", "label": "Limited impact (degrades only)"},
+                        {"value": "standard", "label": "Standard impact (turns unhealthy)"},
+                        {"value": "suppressed", "label": "Suppressed (visible only)"},
+                    ],
+                    "proposed": "limited",
+                },
+            }, f"Confirm dependency impact for {name}.")
+        elif rtype.startswith(("microsoft.sql/", "microsoft.documentdb/", "microsoft.dbfor")):
+            add({
+                "id": "Q_DATA_SATURATION",
+                "decisionKey": "node.data.saturation",
+                "title": f"{name} saturation threshold",
+                "gap_refs": ["G_DATA_SATURATION"],
+                "question": f"At what utilization percentage should {name} turn unhealthy?",
+                "rationale": "Sets the unhealthy threshold for the primary data store platform metric.",
+                "targetNodeId": rid,
+                "targetResourceIds": [rid],
+                "scope": "node",
+                "provenance": "needs_input",
+                "priorityFactors": {"decisionImpact": 5, "downstreamGain": 2, "uncertainty": 3, "answerBurden": 1},
+                "widget": {"type": "number", "unit": "%", "min": 50, "max": 100, "proposed": 90},
+            }, f"Confirm saturation threshold for {name}.")
+        elif rtype.startswith(("microsoft.eventhub/", "microsoft.servicebus/")):
+            add({
+                "id": "Q_QUEUE_BACKLOG",
+                "decisionKey": "node.queue.backlog",
+                "title": f"{name} backlog limit",
+                "gap_refs": ["G_QUEUE_BACKLOG"],
+                "question": f"How many queued or dead-lettered messages on {name} indicate an unhealthy backlog?",
+                "rationale": "Defines the backlog threshold before asynchronous delivery falls behind.",
+                "targetNodeId": rid,
+                "targetResourceIds": [rid],
+                "scope": "node",
+                "provenance": "needs_input",
+                "priorityFactors": {"decisionImpact": 5, "downstreamGain": 3, "uncertainty": 4, "answerBurden": 1},
+                "widget": {"type": "number", "unit": "messages", "min": 1, "max": 100000, "proposed": 100},
+            }, f"Confirm backlog limit for {name}.")
+        elif rtype.startswith(("microsoft.cognitiveservices/", "microsoft.search/")):
+            add({
+                "id": "Q_AI_LATENCY_LIMIT",
+                "decisionKey": "node.ai.latency",
+                "title": f"{name} response limit",
+                "gap_refs": ["G_AI_LATENCY_LIMIT"],
+                "question": f"How many milliseconds may {name} take before turning unhealthy?",
+                "rationale": "Sets the latency threshold for model inference or retrieval operations.",
+                "targetNodeId": rid,
+                "targetResourceIds": [rid],
+                "scope": "node",
+                "provenance": "needs_input",
+                "priorityFactors": {"decisionImpact": 4, "downstreamGain": 2, "uncertainty": 4, "answerBurden": 1},
+                "widget": {"type": "number", "unit": "ms", "min": 100, "max": 60000, "proposed": 3000},
+            }, f"Confirm response latency limit for {name}.")
+        elif rtype.startswith(("microsoft.web/sites", "microsoft.app/containerapps", "microsoft.cdn/")) and interactive:
+            add({
+                "id": "Q_INGRESS_LATENCY",
+                "decisionKey": "node.ingress.latency",
+                "title": f"{name} latency limit",
+                "gap_refs": ["G_INGRESS_LATENCY"],
+                "question": f"How many milliseconds may requests on {name} take before turning unhealthy?",
+                "rationale": "Guides the latency rule on the synchronous entry component.",
+                "targetNodeId": rid,
+                "targetResourceIds": [rid],
+                "scope": "node",
+                "provenance": "needs_input",
+                "priorityFactors": {"decisionImpact": 4, "downstreamGain": 2, "uncertainty": 3, "answerBurden": 1},
+                "widget": {"type": "number", "unit": "ms", "min": 50, "max": 30000, "proposed": 1500},
+            }, f"Confirm request latency limit for {name}.")
+    return questions[:4], gaps[:4]
+
+
+def v2_builder_result(builder):
+    resources = builder["resources"]
+    interactive = builder.get("version") in ("v2", "v3")
+    context = builder.get("planningScope", {})
+    outcomes = context.get("outcomes") or []
+    classes = context.get("workloadClasses") or []
+    steering_notes = builder.get("steering") or []
+    refinement = (builder.get("refinement") or "").strip()
+    answers = {
+        value["questionId"]: value["value"]
+        for value in builder.get("planningAnswers", {}).values()
+        if value.get("state") == "answered" and "value" in value and not value.get("stale")
+    }
+    ids = [resource["id"] for resource in resources]
+    observed_by_id = {obs["resourceId"].casefold(): obs for obs in builder.get("observedMetrics", [])}
+    suggested_workloads, suggested_outcomes = planning_graph.derive_inventory_suggestions(resources)
+    unbacked = {item["title"] for item in context.get("unbackedOutcomes", [])}
+    backed_outcomes = [item for item in outcomes if item not in unbacked]
+    default_flows = [item["label"] for item in suggested_outcomes if item["backed"]] or ["Workload capability"]
+    flow_names = (backed_outcomes or default_flows)[:max(1, len(resources))]
+    flow = flow_names[0]
+    component = "Selected resources"
+
+    global_impact = {"standard": "Standard", "limited": "Limited", "suppressed": "Suppressed"}.get(
+        answers.get("Q_IMPACT"), "Standard"
+    )
+    cache_impact = {"standard": "Standard", "limited": "Limited", "suppressed": "Suppressed"}.get(
+        answers.get("Q_CACHE_IMPACT")
+    )
+    dependencies = answers.get("Q_DEPENDENCY_TOPOLOGY", [])
+
+    rows = []
+    for resource in resources:
+        purpose, _ = _resource_role(resource)
+        rtype = str(resource.get("type") or "").casefold()
+        row_impact = "Standard"
+        row_prov = "azure_verified" if (resource.get("availabilityState") or resource["id"].casefold() in observed_by_id) else "inferred"
+        if rtype == "microsoft.cache/redis":
+            if cache_impact:
+                row_impact = cache_impact
+                row_prov = "user_provided"
+            elif "cache-session" in dependencies:
+                row_impact = global_impact
+                row_prov = "user_provided"
+        rows.append({
+            "resourceId": resource["id"],
+            "displayName": resource["name"],
+            "purpose": purpose,
+            "impact": row_impact,
+            "provenance": row_prov,
+        })
+
+    completion_text = {
+        "accepted": "Accept the requested work.",
+        "stored": "Persist the requested result.",
+        "downstream": "Finish downstream processing.",
+    }.get(answers.get("Q_WORKLOAD_COMPLETION"), "Keep the selected workload available.")
+    objective = completion_text if "Q_WORKLOAD_COMPLETION" in answers else "Support the selected workload outcomes."
+
+    previous_metrics = {item["resourceId"].casefold(): item for item in builder.get("previousMetrics", [])}
+    metrics, changed_latency, unscaled_latency = [], [], []
+    for observation in builder.get("observedMetrics", []):
+        metric = previous_metrics.get(observation["resourceId"].casefold())
+        if metric is None:
+            metric = {
+                **{key: observation[key] for key in ("resourceId", "metricName", "metricNamespace", "aggregation", "sample")},
+                "operator": "GreaterThan",
+                "threshold": 80,
+                "provenance": "azure_verified",
+            }
+        unit = str(observation.get("unit") or "").casefold()
+        scale = {"s": 1, "second": 1, "seconds": 1, "ms": 1000, "millisecond": 1000, "milliseconds": 1000}.get(unit)
+        if ("latency" in metric["metricName"].casefold() and scale is not None
+                and isinstance(answers.get("Q_LATENCY"), (int, float))):
+            metric = {**metric, "threshold": answers["Q_LATENCY"] * scale, "provenance": "user_provided"}
+            changed_latency.append(metric["resourceId"])
+        elif "latency" in metric["metricName"].casefold() and "Q_LATENCY" in answers and scale is None:
+            unscaled_latency.append(metric["metricName"])
+        elif ("cpu" in metric["metricName"].casefold() or "ru" in metric["metricName"].casefold()) and isinstance(answers.get("Q_DATA_SATURATION"), (int, float)):
+            metric = {**metric, "threshold": answers["Q_DATA_SATURATION"], "provenance": "user_provided"}
+        elif "latency" in metric["metricName"].casefold() and isinstance(answers.get("Q_AI_LATENCY_LIMIT"), (int, float)):
+            metric = {**metric, "threshold": answers["Q_AI_LATENCY_LIMIT"], "provenance": "user_provided"}
+            changed_latency.append(metric["resourceId"])
+        metrics.append(metric)
+
+    completion = {
+        "id": "Q_WORKLOAD_COMPLETION",
+        "decisionKey": "agent.q_workload_completion",
+        "title": "Completion boundary",
+        "gap_refs": ["G_WORKLOAD_COMPLETION"],
+        "question": "What confirms that the selected workload completed its result?",
+        "rationale": "The completion point determines which end-to-end signal is useful.",
+        "scope": "workload",
+        "targetResourceIds": ids[:1],
+        "provenance": "needs_input",
+        "priorityFactors": {"decisionImpact": 5, "downstreamGain": 4, "uncertainty": 4, "answerBurden": 1},
+        "widget": {
+            "type": "single_select",
+            "options": [
+                {"value": "accepted", "label": "The request was accepted"},
+                {"value": "stored", "label": "Durable state was stored"},
+                {"value": "downstream", "label": "Downstream processing finished"},
+            ],
+            "allow_other": True,
+            "proposed": "downstream" if any("queue" in c.lower() or "event" in c.lower() or "workflow" in c.lower() for c in classes) else "accepted",
+        },
+    }
+    questions = [completion]
+    gaps = [{
+        "id": "G_WORKLOAD_COMPLETION",
+        "kind": "user input",
+        "summary": "Confirm the completion point for the selected outcome.",
+        "questionId": "Q_WORKLOAD_COMPLETION",
+    }]
+    if any(c.lower() == "api" or "api" in c.lower() for c in classes):
+        critical = next((item for item in builder.get("priorQuestions", []) if item["id"] == "Q_CRITICAL_ROUTE"), None)
+        if critical:
+            critical = copy.deepcopy(critical)
+            critical["widget"]["proposed"] = "api-operation"
+            questions.insert(0, critical)
+            gaps.append({"id": critical["gap_refs"][0], "kind": "user input",
+                         "summary": "Confirm the critical operation.", "questionId": critical["id"]})
+    if interactive and "Q_WORKLOAD_COMPLETION" in answers:
+        questions.append({
+            "id": "Q_RESULT_LATENCY",
+            "decisionKey": "agent.q_result_latency",
+            "title": "Result latency budget",
+            "gap_refs": ["G_RESULT_LATENCY"],
+            "question": "How many seconds may the selected result take?",
+            "rationale": "The limit guides a candidate latency signal.",
+            "scope": "workload",
+            "dependsOn": ["Q_WORKLOAD_COMPLETION"],
+            "provenance": "needs_input",
+            "priorityFactors": {"decisionImpact": 4, "downstreamGain": 2, "uncertainty": 4, "answerBurden": 1},
+            "widget": {"type": "number", "unit": "s", "min": 0.1, "max": 3600},
+        })
+        gaps.append({
+            "id": "G_RESULT_LATENCY",
+            "kind": "user input",
+            "summary": "Confirm the time allowed for the selected result.",
+            "questionId": "Q_RESULT_LATENCY",
+        })
+    node_questions, node_gaps = _node_questions_for_resources(resources, interactive)
+    existing_qids = {item["id"] for item in questions}
+    for nq, ng in zip(node_questions, node_gaps):
+        if nq["id"] not in existing_qids and len(questions) < 12:
+            questions.append(nq)
+            gaps.append(ng)
+            existing_qids.add(nq["id"])
+
+    flow_plans = []
+    if len(flow_names) == 1 and len(resources) > 1:
+        grouped = {}
+        for resource in resources:
+            _, comp_name = _resource_role(resource)
+            grouped.setdefault(comp_name, []).append(resource["id"])
+        components = [
+            {
+                "id": f"comp-{idx}",
+                "name": comp_name,
+                "resourceIds": rids,
+                "signal": "Review resource availability and observed platform signals.",
+                "provenance": "azure_verified" if any(rid.casefold() in observed_by_id for rid in rids) else "inferred",
+            }
+            for idx, (comp_name, rids) in enumerate(grouped.items(), 1)
+        ]
+        flow_plans.append({
+            "id": "flow-1",
+            "name": flow_names[0],
+            "objective": completion_text,
+            "failureScenario": "A required dependency can prevent the selected result.",
+            "provenance": "user_provided" if (outcomes or "Q_WORKLOAD_COMPLETION" in answers) else "inferred",
+            "components": components,
+        })
+        component = components[0]["name"]
+    else:
+        outcome_types = {
+            item["label"].casefold(): {t.casefold() for t in item.get("requiredResourceTypes", [])}
+            for item in suggested_outcomes
+        }
+        buckets = [[] for _ in flow_names]
+        unmatched = []
+        for resource in resources:
+            rtype = str(resource.get("type") or "").casefold()
+            placed = False
+            for idx, name in enumerate(flow_names):
+                if rtype in outcome_types.get(name.casefold(), ()):
+                    buckets[idx].append(resource)
+                    placed = True
+                    break
+            if not placed:
+                unmatched.append(resource)
+        for resource in unmatched:
+            target_idx = min(range(len(buckets)), key=lambda idx: len(buckets[idx]))
+            buckets[target_idx].append(resource)
+        # Ensure every flow has at least one resource by moving one from the largest bucket if needed.
+        for idx in range(len(buckets)):
+            if not buckets[idx]:
+                donor = max(range(len(buckets)), key=lambda item: len(buckets[item]))
+                if len(buckets[donor]) > 1:
+                    buckets[idx].append(buckets[donor].pop())
+        for index, name in enumerate(flow_names):
+            assigned = buckets[index]
+            if not assigned:
+                continue
+            grouped = {}
+            for resource in assigned:
+                _, comp_name = _resource_role(resource)
+                grouped.setdefault(comp_name, []).append(resource["id"])
+            components = [
+                {
+                    "id": f"comp-{index + 1}-{comp_idx}",
+                    "name": comp_name,
+                    "resourceIds": rids,
+                    "signal": "Review resource availability and observed platform signals.",
+                    "provenance": "azure_verified" if any(rid.casefold() in observed_by_id for rid in rids) else "inferred",
+                }
+                for comp_idx, (comp_name, rids) in enumerate(grouped.items(), 1)
+            ]
+            if index == 0 and components:
+                component = components[0]["name"]
+            flow_plans.append({
+                "id": f"flow-{index + 1}",
+                "name": name,
+                "objective": completion_text if index == 0 else f"Support {name.lower()}.",
+                "failureScenario": "A required dependency can prevent the selected result.",
+                "provenance": "user_provided" if outcomes else "inferred",
+                "components": components,
+            })
+
+    target = answers.get("Q_ALERT_PLACEMENT", "root")
+    alert = {
+        "target": target if target in ("root", "flow", "component") else "root",
+        "states": ["Unhealthy"],
+        "reason": "Review where the actionable alert should be placed.",
+        "basis": "userInput" if "Q_ALERT_PLACEMENT" in answers else "assumption",
+        "provenance": "user_provided" if "Q_ALERT_PLACEMENT" in answers else "inferred",
+    }
+    if alert["target"] in ("flow", "component"):
+        alert["flow"] = flow
+    if alert["target"] == "component":
+        alert["component"] = component
+    chosen_states = answers.get("Q_ALERT_STATES")
+    if isinstance(chosen_states, list):
+        alert["states"] = [state for state in ("Degraded", "Unhealthy") if state.lower() in chosen_states] or ["Unhealthy"]
+
+    plan_gaps = ["An end-to-end signal for the selected result has not been verified."]
+    plan_gaps.extend(f"{name} needs a supported time unit before the recorded latency threshold can be applied."
+                     for name in unscaled_latency)
+    plan_gaps.extend(f"{item} has no matching selected resource." for item in context.get("unbackedWorkloads", []))
+    plan_gaps.extend(
+        f"{item['title']} needs {' or '.join(requirement['anyOf'])}."
+        for item in context.get("unbackedOutcomes", []) for requirement in item["requirements"]
+    )
+    plan_gaps.extend(f"{item} has no assigned resource in this proposal." for item in backed_outcomes[len(resources):])
+
+    has_user_input = bool(builder.get("revision")) or (interactive and "planningScope" in builder)
+    decisions = [{
+        "choice": "Use the selected workload context",
+        "reason": "The selected outcomes and resources define this proposed model.",
+        "basis": "userInput" if has_user_input else "inventory",
+        "resourceIds": ids,
+    }]
+    if metrics:
+        decisions.append({
+            "choice": "Use verified platform metrics",
+            "reason": "Azure Monitor returned observed readings for these resources.",
+            "basis": "measurement",
+            "resourceIds": [m["resourceId"] for m in metrics],
+        })
+    if refinement and has_user_input:
+        decisions.append({
+            "choice": "Apply the requested refinement",
+            "reason": refinement[:800],
+            "basis": "userInput",
+            "resourceIds": ids,
+        })
+    elif steering_notes and has_user_input:
+        latest = steering_notes[-1]
+        note = latest.get("instruction") or f"Prioritize {latest.get('intent', 'custom')} coverage."
+        decisions.append({
+            "choice": "Apply live steering directive",
+            "reason": note[:800],
+            "basis": "userInput",
+            "resourceIds": ids,
+        })
+
+    plan = {
+        "objective": objective,
+        "flows": flow_plans,
+        "decisions": decisions[:12],
+        "gaps": plan_gaps[:12],
+        **({"plannedAlerts": [alert]} if interactive else {}),
+    }
+
+    delta = [{"kind": "composition", "summary": "Updated the model from the selected workload context.",
+              "basis": "userInput" if has_user_input else "inventory", "resourceIds": ids}]
+    if "Q_WORKLOAD_COMPLETION" in answers:
+        delta.append({"kind": "composition", "summary": completion_text,
+                      "basis": "userInput", "questionIds": ["Q_WORKLOAD_COMPLETION"]})
+    if changed_latency:
+        delta.append({"kind": "threshold", "summary": "Updated the proposed latency threshold.",
+                      "basis": "userInput", "questionIds": ["Q_LATENCY"] if "Q_LATENCY" in answers else ["Q_AI_LATENCY_LIMIT"],
+                      "resourceIds": changed_latency})
+    if "Q_ALERT_PLACEMENT" in answers:
+        delta.append({"kind": "alert", "summary": "Updated the proposed alert placement.",
+                      "basis": "userInput", "questionIds": ["Q_ALERT_PLACEMENT"]})
+    if refinement or steering_notes:
+        note = refinement or steering_notes[-1].get("instruction") or "Applied live steering update."
+        delta.append({"kind": "composition", "summary": note[:800], "basis": "userInput", "resourceIds": ids})
+
+    execution_steps = [
+        {"id": "discover-inventory", "label": "Inspect selected resources", "status": "done",
+         "detail": f"Reviewed {len(resources)} Azure resource(s) and their provider types."},
+        {"id": "inspect-signals", "label": "Evaluate observed signals", "status": "done",
+         "detail": f"Included {len(metrics)} verified metric observation(s)."},
+        {"id": "derive-topology", "label": "Derive workloads and outcomes", "status": "done",
+         "detail": f"Proposed {len(suggested_workloads)} workload class(es) and {len(suggested_outcomes)} outcome(s)."},
+        {"id": "rank-gaps", "label": "Anchor open decisions", "status": "done",
+         "detail": f"Prepared {len(questions)} structured decision prompt(s)."},
+    ]
+
+    result = {
+        "kind": "builderAnalysis",
+        "summary": "Review the model for the selected workload.",
+        "rows": rows,
+        "plan": plan,
+        "metrics": metrics,
+        "suggestedWorkloads": suggested_workloads,
+        "suggestedOutcomes": suggested_outcomes,
+        "executionSteps": execution_steps,
+        "questions": questions,
+        "gapItems": gaps,
+        "omittedMetrics": builder.get("previousOmittedMetrics", []),
+    }
+    if interactive:
+        result["delta"] = delta
+    return result
+
+
 def builder_result(builder):
     if builder["phase"] == "analyze":
-        rows = [
-            {"resourceId": r["id"], "displayName": r["name"],
-             "purpose": f"Provides {r['type'].split('/')[-1]} for the selected workload.", "impact": "Standard"}
-            for r in builder["resources"]
-        ]
-        plan = {"objective": "Customers can submit and retrieve orders.",
-                "flows": [{"name": "Complete an order", "objective": "The order request succeeds and is saved.",
-                           "components": [{"name": "Order processing", "resourceIds": [r["resourceId"] for r in rows],
-                                           "signal": "Monitor availability and request failures."}],
-                           "failureScenario": "A required dependency failure makes order processing and the order flow unhealthy."}],
-                "gaps": ["Order completion has no confirmed end-to-end signal."],
-                "decisions": [{"choice": "Group the selected resources under order processing",
-                               "reason": "The workload inventory identifies the services that support order processing. An end-to-end order event would establish whether an individual request finished.",
-                               "basis": "assumption", "resourceIds": [r["resourceId"] for r in rows]}]}
-        metrics = [{**{key: observation[key] for key in ("resourceId", "metricName", "metricNamespace", "aggregation", "sample")},
-                    "operator": "GreaterThan", "threshold": 80} for observation in builder.get("observedMetrics", [])]
-        if metrics:
-            plan["decisions"].append({
-                "choice": "Use the measured platform signal",
-                "reason": "Azure Monitor returned readings for these resources. They show platform load. Order completion still needs application telemetry.",
-                "basis": "measurement", "resourceIds": [m["resourceId"] for m in metrics]})
-        summary = "Review what each selected resource contributes to the workload."
+        if builder.get("version") in ("v2", "v3"):
+            return v2_builder_result(builder)
+        result = v2_builder_result(builder)
         if revision := builder.get("revision"):
             rows = builder["rows"]
-            plan = {**builder["previousPlan"], "objective": "Orders reach fulfillment successfully.",
-                    "decisions": [*builder["previousPlan"].get("decisions", [])[:11],
-                                  {"choice": "Prioritize order fulfillment", "reason": revision["prompt"][:800],
-                                   "basis": "userInput", "resourceIds": [r["resourceId"] for r in rows]}]}
-            metrics = builder["previousMetrics"]
-            summary = "The revised plan follows the order through fulfillment."
-        return {"kind": "builderAnalysis", "summary": summary, "plan": plan, "metrics": metrics, "rows": rows,
-                "omittedMetrics": builder.get("previousOmittedMetrics", [])}
+            plan = {
+                **builder["previousPlan"],
+                "objective": "Support the updated workload plan.",
+                "decisions": [
+                    *builder["previousPlan"].get("decisions", [])[:11],
+                    {
+                        "choice": "Apply the requested plan adjustment",
+                        "reason": revision["prompt"][:800],
+                        "basis": "userInput",
+                        "resourceIds": [r["resourceId"] for r in rows],
+                    },
+                ],
+            }
+            result["rows"] = rows
+            result["plan"] = plan
+            result["metrics"] = builder["previousMetrics"]
+            result["summary"] = "The revised plan applies the requested workload adjustment."
+        return result
     ids = [r["resourceId"] for r in builder["rows"]]
     groups = [{"name": "Workload operation", "purpose": "Monitor the confirmed components of the workload.", "resourceIds": ids}]
     if builder.get("plan"):
         return {"kind": "builderProposals", "proposals": [
             {"id": "planned-workload", "title": "Workload operation", "summary": builder["plan"]["objective"],
-             "tradeoff": "Connects operating symptoms with customer impact.", "structure": "planned", "groups": groups},
+             "tradeoff": "Connects operating symptoms with caller impact.", "structure": "planned", "groups": groups},
             {"id": "resource-health", "title": "Resource availability", "summary": "See each resource directly.",
              "tradeoff": "Fewer levels to inspect, with less operational context.", "structure": "direct", "groups": groups},
         ]}

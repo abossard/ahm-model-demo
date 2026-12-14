@@ -22,6 +22,9 @@ param registryName string
 @description('Application Insights component receiving Foundry agent traces.')
 param applicationInsightsName string
 
+@description('Name of an existing Monitoring Metrics Publisher assignment for the project. Empty uses the deterministic assignment name.')
+param appInsightsRoleAssignmentName string = ''
+
 @description('Resource ID of the workload user-assigned identity.')
 param identityId string
 
@@ -194,7 +197,7 @@ resource projectAcrPull 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
 // Publishes hosted-agent OpenTelemetry traces to Application Insights using the project's managed identity.
 resource projectAppInsightsPublisher 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   scope: applicationInsights
-  name: guid(applicationInsights.id, project.id, 'Monitoring Metrics Publisher')
+  name: empty(appInsightsRoleAssignmentName) ? guid(applicationInsights.id, project.id, 'Monitoring Metrics Publisher') : appInsightsRoleAssignmentName
   properties: {
     principalId: project.identity.principalId
     principalType: 'ServicePrincipal'

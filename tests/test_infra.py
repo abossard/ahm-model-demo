@@ -70,10 +70,10 @@ DEPLOY_SCRIPT_OVERRIDES = (
 )
 
 # The Azure MCP server is built once, in src/mcp/Dockerfile, from these build arg defaults. The ref is a commit of the
-# branch abossard/healthmodels-inspect, so a push to the branch changes no deployed image.
+# branch andre/cloudhealth-build-lean, so a push to the branch changes no deployed image.
 AZMCP_BUILD_ARGS = {
     "AZMCP_REPO": "https://github.com/abossard/mcp.git",
-    "AZMCP_REF": "b844ad32aa998647ede5368e30512d3901e37770",
+    "AZMCP_REF": "24c55702a2b31488cdb6e565a2abd97c3fd4fcaa",
 }
 MCP_DIR = ROOT / "src" / "mcp"
 
@@ -724,11 +724,13 @@ class SourceLayoutContractTests(unittest.TestCase):
                 "event-hub.bicep",
                 "foundation.bicep",
                 "foundry.bicep",
+                "grafana-health-dashboard.bicep",
                 "health-model-access.bicep",
                 "health-model-discovery.bicep",
                 "health-model-entities.bicep",
                 "health-model-relationships.bicep",
                 "health-model.bicep",
+                "log-analytics-metrics-diagnostics.bicep",
                 "playground.bicep",
                 "rbac.bicep",
                 "storage.bicep",
@@ -742,10 +744,13 @@ class SourceLayoutContractTests(unittest.TestCase):
                 if path.is_file()
             ),
             [
+                "scripts/build-local-mcp.sh",
+                "scripts/build_grafana_health_dashboard.py",
                 "scripts/hooks/postprovision.sh",
                 "scripts/hooks/postup.sh",
                 "scripts/hooks/predown.sh",
                 "scripts/local-env.sh",
+                "scripts/verify_grafana_health_model.py",
             ],
         )
 
@@ -807,6 +812,25 @@ class SourceLayoutContractTests(unittest.TestCase):
                 )
                 self.assertEqual(result.stderr, "")
 
+        dashboard_id = (
+            "/subscriptions/test/resourceGroups/rg-test/providers/"
+            "Microsoft.Dashboard/dashboards/dash-test-health-model"
+        )
+        result = run_script(
+            "./scripts/hooks/postup.sh",
+            SERVICE_WEB_FQDN="web-alpha.example.test",
+            GRAFANA_DASHBOARD_ID=dashboard_id,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            re.findall(r"https://\S+", result.stdout),
+            [
+                "https://web-alpha.example.test/",
+                "https://web-alpha.example.test/api/health-model",
+                f"https://portal.azure.com/#resource{dashboard_id}",
+            ],
+        )
+
         for value in (None, ""):
             with self.subTest(missing="SERVICE_WEB_FQDN", value=value):
                 result = (
@@ -867,13 +891,13 @@ class SourceLayoutContractTests(unittest.TestCase):
         for term in ("agent-web", "agent-app", "AGENT_", "survey", "HEALTH_COPILOT", "AZURE_OPENAI"):
             with self.subTest(absent=term):
                 self.assertNotIn(term, text)
-        for target in ("make dev", "make ui", "make env", "make onboarding-tour", "make core-walkthrough", "make playground-up"):
+        for target in ("make dev", "make dev-local", "make ui", "make env", "make onboarding-tour", "make core-walkthrough", "make playground-up"):
             with self.subTest(help=target):
                 self.assertIn(target, help_text)
         self.assertEqual(dev.count("uvicorn"), 1)
         self.assertIn("--app-dir src/web/app", dev)
         self.assertEqual(re.findall(r"^\.PHONY: (.+)$", text, re.MULTILINE),
-                         ["help env deps ui dev gate capture-deps onboarding-tour core-walkthrough playground-up"])
+                         ["help env deps ui dev dev-local gate capture-deps onboarding-tour core-walkthrough playground-up build-local-mcp"])
 
     def test_playground_module_is_wired_and_its_database_is_private(self):
         template = templates()["playground"]
@@ -962,6 +986,8 @@ class InfrastructureContractTests(unittest.TestCase):
                     "health-model-discovery",
                     "design-health-model",
                     "event-hub-diagnostics",
+                    "log-analytics-metrics-diagnostics",
+                    "grafana-health-dashboard",
                 ]
             ),
         )
@@ -987,6 +1013,7 @@ class InfrastructureContractTests(unittest.TestCase):
                     "entraAllowLocalRedirect",
                     "entraAllowedTenants",
                     "foundryAgentPrincipalId",
+                    "foundryAppInsightsRoleAssignmentName",
                 ]
             ),
         )
@@ -1064,7 +1091,6 @@ class InfrastructureContractTests(unittest.TestCase):
             "[resourceId('Microsoft.Storage/storageAccounts/blobServices', parameters('storageAccountName'), 'default')]",
             "[resourceId('Microsoft.Network/virtualNetworks', parameters('vnetName'))]",
             "[resourceId('Microsoft.Network/privateEndpoints', parameters('privateEndpointName'))]",
-            "[resourceId('Microsoft.Network/privateDnsZones', parameters('privateDnsZoneName'))]",
             "[resourceId('Microsoft.Network/networkSecurityGroups', variables('nsgNames')[copyIndex()])]",
             "[resourceId('Microsoft.OperationalInsights/workspaces', parameters('workspaceName'))]",
             "[resourceId('Microsoft.Insights/components', parameters('applicationInsightsName'))]",
@@ -1073,13 +1099,13 @@ class InfrastructureContractTests(unittest.TestCase):
         }
 
         self.assertEqual({setting["scope"] for setting in settings}, expected_scopes)
-        # Fifteen fixed targets plus one setting for each distinct, attached group in this RG.
+        # Fourteen fixed targets plus one setting for each distinct, attached group in this RG.
         fixed = [setting for setting in settings if "copy" not in setting]
         group, = [setting for setting in settings if "copy" in setting]
-        self.assertEqual(len(fixed), 15)
+        self.assertEqual(len(fixed), 14)
         self.assertIn("Microsoft.Network/networkSecurityGroups", group["scope"])
         self.assertEqual(group["copy"]["count"], "[length(variables('nsgNames'))]")
-        self.assertEqual(diagnostics["outputs"]["diagnosticSettingCount"]["value"], "[add(15, length(variables('nsgNames')))]")
+        self.assertEqual(diagnostics["outputs"]["diagnosticSettingCount"]["value"], "[add(14, length(variables('nsgNames')))]")
         bindings = templates()["foundation"]["outputs"]["subnetNetworkSecurityGroupIds"]["value"]
         self.assertIn("Microsoft.Network/virtualNetworks", bindings)
         self.assertIn(".subnets", bindings)
@@ -1104,7 +1130,7 @@ class InfrastructureContractTests(unittest.TestCase):
         )
         self.assertEqual(
             source_shapes,
-            sorted([(False, True)] * 5 + [(True, False)] + [(True, True)] * 10),
+            sorted([(False, True)] * 4 + [(True, False)] + [(True, True)] * 10),
         )
         self.assertEqual(
             diagnostics["variables"]["allLogs"],
@@ -1149,6 +1175,7 @@ class InfrastructureContractTests(unittest.TestCase):
                 "entraAllowedTenants",
                 "environmentName",
                 "foundryAgentPrincipalId",
+                "foundryAppInsightsRoleAssignmentName",
                 "iotFactoryBatchSize",
                 "iotFactoryLoadTest",
                 "location",
@@ -1182,6 +1209,7 @@ class InfrastructureContractTests(unittest.TestCase):
             ("entraAllowedTenants", "${ENTRA_ALLOWED_TENANTS}"),
             # Set by the agent deploy script with `azd env set`; empty until the agent exists.
             ("foundryAgentPrincipalId", "${FOUNDRY_AGENT_PRINCIPAL_ID}"),
+            ("foundryAppInsightsRoleAssignmentName", "${FOUNDRY_APP_INSIGHTS_ROLE_ASSIGNMENT_NAME:-}"),
         ):
             with self.subTest(parameter=name):
                 self.assertEqual(declared[name]["value"], value)
@@ -1194,6 +1222,7 @@ class InfrastructureContractTests(unittest.TestCase):
             ("decgenuiOwnerKey", ""),
             ("decgenuiAccessKey", ""),
             ("foundryAgentPrincipalId", ""),
+            ("foundryAppInsightsRoleAssignmentName", ""),
             ("entraAllowAzureCli", False),
             ("entraAllowLocalRedirect", False),
             ("entraAllowedTenants", ""),
@@ -1687,7 +1716,7 @@ class AgentDeploymentContractTests(unittest.TestCase):
         self.assertEqual(args, AZMCP_BUILD_ARGS)
         # A full commit id, not a branch name, and the branch it comes from is named next to it.
         self.assertRegex(args["AZMCP_REF"], r"^[0-9a-f]{40}$")
-        self.assertRegex(dockerfile, r"\n# [^\n]*abossard/healthmodels-inspect[^\n]*\n(?:#[^\n]*\n)*ARG AZMCP_REF=")
+        self.assertRegex(dockerfile, r"\n# [^\n]*andre/cloudhealth-build-lean[^\n]*\n(?:#[^\n]*\n)*ARG AZMCP_REF=")
         self.assertIn('"$AZMCP_REPO" "$AZMCP_REF"', azmcp_stage)
         # The SDK image is an exact tag (the floating sdk:10.0 broke the build), declared before the first FROM so the
         # FROM can use it, and kept in step with the sdk.version of the global.json at AZMCP_REF.
@@ -1711,6 +1740,28 @@ class AgentDeploymentContractTests(unittest.TestCase):
         self.assertEqual(entrypoint.count("--read-only"), 1)
         self.assertEqual([entrypoint[i + 1] for i, flag in enumerate(entrypoint) if flag == "--namespace"], ["monitor", "group"])
         self.assertEqual((MCP_DIR / ".dockerignore").read_text().split(), ["*"])
+
+    def test_local_mcp_build_uses_a_portable_source_and_reports_an_invalid_override(self):
+        script = ROOT / "scripts" / "build-local-mcp.sh"
+        text = script.read_text()
+
+        for home_prefix in ("/Users/", "/home/"):
+            with self.subTest(hardcoded_home_prefix=home_prefix):
+                self.assertNotIn(home_prefix, text)
+
+        with self.subTest(default_source="sibling checkout"):
+            self.assertIn('MCP_SOURCE_DIR="${MCP_SOURCE_DIR:-$ROOT_DIR/../mcp}"', text)
+
+        missing_source = ROOT / ".local" / "missing-mcp-source"
+        self.assertFalse(missing_source.exists())
+        result = run_script("./scripts/build-local-mcp.sh", MCP_SOURCE_DIR=str(missing_source))
+        for check, found, expected in (
+            ("non-zero exit", result.returncode != 0, True),
+            ("failure marker", "BUILD_MCP_FAIL" in result.stderr, True),
+            ("source variable named", "MCP_SOURCE_DIR" in result.stderr, True),
+        ):
+            with self.subTest(invalid_source=check):
+                self.assertEqual(found, expected, result.stderr)
 
     def test_agent_deploy_script_reads_only_values_main_bicep_outputs(self):
         compiled, _ = compile_main()

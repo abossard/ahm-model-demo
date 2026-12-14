@@ -49,8 +49,24 @@ const resolvedQuestions = [
 const intentHypotheses = [
   { id: "orders", kind: "goal", title: "Accept online orders", status: "proposed" },
 ] satisfies NonNullable<SurfaceDataModel["intentHypotheses"]>;
-const planMarkdown = `# Build plan\n\n## Failure scenarios\n\n${scenario}\n\n## Assumptions\n\n${assumption}`;
-const modelSpecMarkdown = `# Health model specification\n\n## Failure scenarios\n\n${scenario}\n\n## Recorded assumptions\n\n${assumption}`;
+const planDiagram = [
+  "```mermaid",
+  "flowchart TB",
+  '    M["demo-model<br/>Health model"]:::model',
+  '    F0["Place an order<br/>Customers submit orders."]:::flow',
+  "    M --> F0",
+  '    C0_0["Web front end<br/>System component"]:::component',
+  "    F0 --> C0_0",
+  '    R0["web-app (Microsoft.Web/sites)<br/>Azure resource"]:::resource',
+  "    C0_0 --> R0",
+  "    classDef model fill:#0f172a,stroke:#38bdf8,color:#f8fafc,stroke-width:2px",
+  "    classDef flow fill:#052e16,stroke:#4ade80,color:#dcfce7,stroke-width:2px",
+  "    classDef component fill:#172554,stroke:#60a5fa,color:#dbeafe",
+  "    classDef resource fill:#1f2937,stroke:#94a3b8,color:#f8fafc",
+  "```",
+].join("\n");
+const planMarkdown = `# Build plan\n\n## User flows\n\n| Flow | Health objective |\n|---|---|\n| Place an order | 99.9% |\n\n## System diagram\n\n${planDiagram}\n\n## Failure scenarios\n\n${scenario}\n\n## Assumptions\n\n${assumption}`;
+const modelSpecMarkdown = `# Health model specification\n\n## High-level health model diagram\n\n${planDiagram}\n\n## Failure scenarios\n\n${scenario}\n\n## Recorded assumptions\n\n${assumption}`;
 
 const webId = "demo-model-component-1-1";
 const flowId = "demo-model-flow-1";
@@ -130,7 +146,19 @@ async function mockIntentBuilder(page: Page) {
     { stage: "plan", reply: "The plan and specification are ready.", patch: stageButton("Review model", "review") },
     {
       stage: "review", reply: "Review the proposed changes.",
-      patch: [{ id: "root", component: "Column", children: workplace }], removed: ["advance", "advance-label"],
+      patch: [
+        { id: "root", component: "Column", children: ["strip", "review-tabs"] },
+        {
+          id: "review-tabs", component: "Tabs", tabs: [
+            { title: "Model", child: "graph" },
+            { title: "Changes", child: "ledger" },
+            { title: "Documents", child: "docs-card" },
+          ],
+        },
+        { id: "docs-card", component: "Card", child: "docs-text" },
+        { id: "docs-text", component: "Text", text: { "@path": "/planDocuments/planMarkdown" } },
+      ],
+      removed: ["advance", "advance-label"],
     },
   ];
   await page.route("**/api/a2ui-builder/sessions", route => json(route, {
@@ -269,6 +297,9 @@ test("the builder records intent, verifies signals, and shows a plan for review"
   await expect(milestone("Build plan")).toHaveAttribute("aria-current", "step");
   await builder.getByRole("button", { name: "Review model" }).click();
   await expect(milestone("Review")).toHaveAttribute("aria-current", "step");
+  await expect(builder.getByRole("tab", { name: "Model", exact: true })).toBeVisible();
+  await expect(builder.getByRole("tab", { name: "Changes", exact: true })).toBeVisible();
+  await expect(builder.getByRole("tab", { name: "Documents", exact: true })).toHaveCount(0);
   for (const [index, [id]] of stages.slice(1).entries()) {
     const expectedRevision = index + 2;
     expect(turns[expectedRevision]).toMatchObject({ expectedRevision, message: { action: { name: "select_stage", context: { id } } } });
@@ -282,12 +313,146 @@ test("the builder records intent, verifies signals, and shows a plan for review"
     await expect(document).toBeVisible();
     await expect(document).toContainText(scenario);
     await expect(document).toContainText(assumption);
+    await expect(document.getByRole("heading", { level: 1 })).toBeVisible();
+    const mermaidFigure = document.getByTestId("a2ui-mermaid-diagram");
+    await expect(mermaidFigure).toHaveAttribute("data-mermaid-status", "ready", { timeout: 15_000 });
+    const mermaidSvg = mermaidFigure.locator("svg");
+    await expect(mermaidSvg).toBeVisible();
+    const box = await mermaidSvg.boundingBox();
+    expect(box?.width ?? 0).toBeGreaterThan(80);
+    expect(box?.height ?? 0).toBeGreaterThan(80);
+    if (id === "a2ui-plan-md") {
+      await expect(document.locator("table")).toContainText("Place an order");
+      await screenshot(page, info, "14-builder-plan-review", true);
+    } else {
+      await screenshot(page, info, "17-builder-spec-review", true);
+    }
     const editable = 'textarea:not([readonly]), input:not([readonly]), [contenteditable]:not([contenteditable="false"])';
     await expect(document.and(page.locator(editable)).or(document.locator(editable))).toHaveCount(0);
     await expect(signalRow).toBeVisible();
-    await expect(builder.getByRole("region", { name: "Proposed changes" })).toContainText(scenario);
-    if (id === "a2ui-plan-md") await screenshot(page, info, "14-builder-plan-review", true);
   }
+  await builder.getByRole("tab", { name: "Changes", exact: true }).click();
+  await expect(builder.getByRole("region", { name: "Proposed changes" })).toContainText(scenario);
+
+  // Raw toggle shows Markdown source, and Rendered restores the Mermaid diagram.
+  const docsRegion = builder.getByRole("region", { name: "Plan documents" });
+  await docsRegion.getByRole("button", { name: "Raw", exact: true }).click();
+  await expect(builder.getByTestId("a2ui-modelspec-md").locator("pre")).toContainText("flowchart TB");
+  await docsRegion.getByRole("button", { name: "Rendered", exact: true }).click();
+  await expect(builder.getByTestId("a2ui-modelspec-md").getByTestId("a2ui-mermaid-diagram")).toHaveAttribute("data-mermaid-status", "ready", { timeout: 15_000 });
+  expect(errors).toEqual([]);
+});
+
+test("the person selects candidate hypotheses, answers the question list, and sends one Update", async ({ page }, info) => {
+  const errors: string[] = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await mockCatalog(page);
+
+  const initial = validSnapshot({ revision: 0, components: [{ id: "root", component: "Column", children: [] }] });
+  const twoHypotheses = [
+    { id: "orders", kind: "goal", title: "Accept online orders", rationale: "Primary storefront traffic.", status: "proposed" },
+    { id: "batch", kind: "scope", title: "Exclude nightly export", rationale: "No active batch queue.", status: "proposed" },
+  ] satisfies NonNullable<SurfaceDataModel["intentHypotheses"]>;
+  const compactComponents: A2uiComponent[] = [
+    { id: "root", component: "Column", children: ["strip", "graph", "ledger"] },
+    { id: "strip", component: "HealthMilestoneStrip", milestones: { "@path": "/milestones" } },
+    { id: "graph", component: "HealthGraphCanvas", nodes: ["model-node", "flow", web.id], edges: ["model-flow", "flow-web"] },
+    { id: "model-node", component: "HealthEntityNode", entityId: "demo-model", label: "Demo model" },
+    { id: "flow", component: "HealthEntityNode", entityId: flowId, label: "Place an order" },
+    { ...web, state: "Unknown" },
+    { id: "model-flow", component: "HealthRelationshipEdge", source: "demo-model", target: flowId },
+    { id: "flow-web", component: "HealthRelationshipEdge", source: flowId, target: webId },
+    { id: "ledger", component: "HealthDiffLedger", diff: { "@path": "/diff" }, model: { "@path": "/model" } },
+  ];
+
+  const seen: TurnRequest[] = [];
+  await page.route("**/api/a2ui-builder/sessions", route => json(route, {
+    sessionId: SESSION, revision: 0, etag: initial.etag, surfaceId: SURFACE_ID, catalogId: initial.surface.catalogId, snapshot: initial,
+  }, 201));
+  await page.route(`**/api/a2ui-builder/sessions/${SESSION}/turns/stream`, async route => {
+    const request = route.request().postDataJSON() as TurnRequest;
+    seen.push(request);
+    const revision = seen.length;
+    const isUpdate = revision === 2;
+    const nextHypotheses = isUpdate
+      ? [
+        { ...twoHypotheses[0], status: "accepted" as const },
+        { ...twoHypotheses[1], status: "rejected" as const },
+      ]
+      : twoHypotheses;
+    const nextQuestions = isUpdate ? resolvedQuestions : questions;
+    const reply = isUpdate ? "Recorded your hypothesis and question updates." : "Select hypotheses or answer questions above.";
+    const messages = [update(compactComponents)];
+    const base = validSnapshot({ revision, chat: [chatEntry("assistant", reply, request.turnId, revision)] });
+    const milestones = stages.map<Milestone>(([id, label], i) => ({ id, label, status: i === 0 ? "active" : "pending" }));
+    const compiledPreview = { ...base.compiledPreview, model, diff: intentDiff, milestones };
+    const surface = {
+      ...base.surface,
+      components: compactComponents,
+      messages,
+      dataModel: { ...base.surface.dataModel, stage: "intent" as const, milestones, intentHypotheses: nextHypotheses, questionList: nextQuestions },
+    };
+    const snapshot: BuilderSessionSnapshot = {
+      ...base, surface, compiledPreview,
+      state: { ...base.state, stage: "intent", surface, compiledPreview, intentHypotheses: nextHypotheses, questionList: nextQuestions },
+    };
+    const body = frame("progress", { stage: "intent", message: reply, round: 1 })
+      + frame("a2ui_message", { index: 0, total: 1, message: messages[0] })
+      + frame("assistant_reply", { text: reply })
+      + frame("committed", {
+        status: "ok", sessionId: SESSION, turnId: request.turnId, baseRevision: request.expectedRevision, revision,
+        etag: snapshot.etag, summary: reply, assistantReply: reply, messages, repairAttempts: 0, snapshot,
+      });
+    await route.fulfill({ status: 200, contentType: "text/event-stream", body });
+  });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "4. A2UI Model Builder" }).click();
+  const builder = page.getByTestId("a2ui-builder");
+  await builder.getByRole("button", { name: "Start" }).click();
+
+  const updateButton = builder.getByTestId("a2ui-intent-update");
+  await expect(updateButton).toBeDisabled();
+
+  const hypothesesSection = builder.getByTestId("a2ui-intent-hypotheses");
+  await hypothesesSection.getByRole("button", { name: /^Accept online orders\b/ }).click();
+  await hypothesesSection.getByRole("button", { name: "Reject hypothesis: Exclude nightly export" }).click();
+
+  const questionSection = builder.getByTestId("a2ui-question-list");
+  await questionSection.getByRole("group", { name: /What kind of workload is this/ }).getByRole("button", { name: "web", exact: true }).click();
+  await questionSection.getByRole("textbox", { name: /What must customers be able to do/ }).fill(goal);
+  await questionSection.getByRole("listitem").filter({ hasText: "When is traffic highest?" })
+    .getByRole("button", { name: "Skip (assumption)" }).click();
+
+  await expect(builder.getByTestId("a2ui-intent-actions")).toContainText("5 pending changes");
+  await expect(updateButton).toBeEnabled();
+  await screenshot(page, info, "15-intent-summary-pending", true);
+
+  await updateButton.click();
+  await expect(builder.getByTestId("a2ui-revision")).toHaveText("rev 2");
+  await expect(updateButton).toBeDisabled();
+  await screenshot(page, info, "16-intent-summary-committed", true);
+
+  expect(seen[1]).toMatchObject({
+    expectedRevision: 1,
+    message: {
+      action: {
+        name: "update_intent_planning",
+        sourceComponentId: "intent-summary",
+        context: {
+          hypotheses: [
+            { hypothesisId: "orders", status: "accepted" },
+            { hypothesisId: "batch", status: "rejected" },
+          ],
+          questions: [
+            { questionId: "workload-class", status: "answered", selectedOptions: ["web"] },
+            { questionId: "goal", status: "answered", freeformText: goal },
+            { questionId: "traffic", status: "skipped" },
+          ],
+        },
+      },
+    },
+  });
   expect(errors).toEqual([]);
 });
 

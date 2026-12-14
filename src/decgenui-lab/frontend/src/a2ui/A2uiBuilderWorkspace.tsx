@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { describeError } from "../api";
 import type { ErrorInfo } from "../api";
 import { useEntraAuth } from "../auth/entraObo";
@@ -10,7 +11,7 @@ import { useLab } from "../store";
 import "./a2uiBuilder.css";
 import { fetchAzureResources } from "./api";
 import { A2uiDiagnostics, A2uiSurfaceBody, A2uiSurfaceProvider, A2uiSurfaceStrip } from "./A2uiSurface";
-import { BuilderChatRail } from "./BuilderChatRail";
+import { BuilderChatPane } from "./BuilderChatRail";
 import { IntentSummary, PlanDocuments } from "./HealthCustomComponents";
 import { catalogViewOf } from "./catalogView";
 import { planningDataSchema } from "./contracts";
@@ -74,7 +75,48 @@ const groupKeyOf = (subscriptionId: string, resourceGroup: string) =>
   `${subscriptionId.trim().toLowerCase()}::${resourceGroup.trim().toLowerCase()}`;
 
 export function A2uiBuilderWorkspace() {
-  const builder = useBuilder();
+  // Exclude chatDraft so typing in BuilderChatPane does not re-render the workplace, graph, or debug panel.
+  const builder = useBuilder(useShallow(state => ({
+    boot: state.boot,
+    booted: state.booted,
+    sessionId: state.sessionId,
+    revision: state.revision,
+    etag: state.etag,
+    catalog: state.catalog,
+    catalogVersion: state.catalogVersion,
+    catalogSummary: state.catalogSummary,
+    workloads: state.workloads,
+    starterResources: state.starterResources,
+    defaultAzureScope: state.defaultAzureScope,
+    azureResourceGroups: state.azureResourceGroups,
+    azureResourceGroupsLoaded: state.azureResourceGroupsLoaded,
+    azureResourceGroupsLoading: state.azureResourceGroupsLoading,
+    azureResourceGroupsError: state.azureResourceGroupsError,
+    azureAllowAnyScope: state.azureAllowAnyScope,
+    loadAzureResourceGroups: state.loadAzureResourceGroups,
+    state: state.state,
+    compiledPreview: state.compiledPreview,
+    surface: state.surface,
+    surfaceDiagnostics: state.surfaceDiagnostics,
+    chatHistory: state.chatHistory,
+    busy: state.busy,
+    streamProgress: state.streamProgress,
+    streamProgressFrames: state.streamProgressFrames,
+    liveMessageCount: state.liveMessages.length,
+    lastUsage: state.lastUsage,
+    selectedEntityId: state.selectedEntityId,
+    conflictRevision: state.conflictRevision,
+    error: state.error,
+    lastFailedTurn: state.lastFailedTurn,
+    startSession: state.startSession,
+    reload: state.reload,
+    dispatchAction: state.dispatchAction,
+    retryLastTurn: state.retryLastTurn,
+    reportSurfaceError: state.reportSurfaceError,
+    editLocal: state.editLocal,
+    selectEntity: state.selectEntity,
+    clearError: state.clearError,
+  })));
   const entries = useLab(state => state.entries);
   const clearEntries = useLab(state => state.clear);
   const {
@@ -102,31 +144,29 @@ export function A2uiBuilderWorkspace() {
     error: null,
     resources: null,
   });
-  const [inspect, setInspect] = useState(false);
-  const [requestedTab, setRequestedTab] = useState<{ readonly tab: DebugTab; readonly nonce: number } | null>(null);
+  const loadedPreviewKeyRef = useRef<string | null>(null);
+  const [railTab, setRailTab] = useState<DebugTab>("chat");
   const entraAuthMode = useEntraAuth(state => state.authMode);
   const entraAccount = useEntraAuth(state => state.account);
   const entraBusy = useEntraAuth(state => state.busy);
   const signInEntra = useEntraAuth(state => state.signIn);
   const turnCount = useMemo(() => new Set(builder.chatHistory.map(entry => entry.turnId)).size, [builder.chatHistory]);
+  const chatTab = useMemo(
+    () => ({ label: "Chat", count: builder.chatHistory.length, content: <BuilderChatPane /> }),
+    [builder.chatHistory.length],
+  );
 
   useEffect(() => { void boot(); }, [boot]);
-  // The toolbar is local state. A session that boot or a tab switch restores must show its own scope, once.
-  const toolbarSynced = useRef(false);
-  useEffect(() => {
-    if (!booted || toolbarSynced.current) return;
-    toolbarSynced.current = true;
-    if (!builder.state) return;
-    const scope = toolbarScopeOf(builder.state, workloads);
-    setChoice(scope.choice);
-    if (scope.azure) setAzure(scope.azure);
-  }, [booted, builder.state, workloads]);
   // The address keeps the id of a session to resume until boot has read it. The tab bar clears it when the person leaves the tab.
   useEffect(() => {
     if (booted) writeBuilderHash(sessionId);
   }, [booted, sessionId]);
 
-  const selected = choice ?? workloads[0]?.id ?? AZURE_CHOICE;
+  const restoredScope = useMemo(
+    () => (choice === null && booted && builder.state ? toolbarScopeOf(builder.state, workloads) : null),
+    [choice, booted, builder.state, workloads],
+  );
+  const selected = choice ?? restoredScope?.choice ?? workloads[0]?.id ?? AZURE_CHOICE;
   const needsEntraSignIn = selected === AZURE_CHOICE && entraAuthMode === "entra" && !entraAccount;
   useEffect(() => {
     if (booted && selected === AZURE_CHOICE && !needsEntraSignIn && !azureResourceGroupsLoaded && !azureResourceGroupsLoading && !azureResourceGroupsError) {
@@ -144,8 +184,8 @@ export function A2uiBuilderWorkspace() {
     return azureResourceGroups[0];
   }, [azureResourceGroups, defaultAzureScope]);
 
-  const subscriptionId = azure.subscriptionId ?? defaultMatchedGroup?.subscriptionId ?? defaultAzureScope?.subscriptionId ?? "";
-  const resourceGroup = azure.resourceGroup ?? defaultMatchedGroup?.resourceGroup ?? defaultAzureScope?.resourceGroup ?? "";
+  const subscriptionId = azure.subscriptionId ?? restoredScope?.azure?.subscriptionId ?? defaultMatchedGroup?.subscriptionId ?? defaultAzureScope?.subscriptionId ?? "";
+  const resourceGroup = azure.resourceGroup ?? restoredScope?.azure?.resourceGroup ?? defaultMatchedGroup?.resourceGroup ?? defaultAzureScope?.resourceGroup ?? "";
   const selectedGroupKey = subscriptionId.trim() && resourceGroup.trim() ? groupKeyOf(subscriptionId, resourceGroup) : "";
   const matchedGroup = useMemo(
     () => (selectedGroupKey ? azureResourceGroups.find(group => groupKeyOf(group.subscriptionId, group.resourceGroup) === selectedGroupKey) ?? null : null),
@@ -194,12 +234,13 @@ export function A2uiBuilderWorkspace() {
     const rg = resourceGroup.trim();
     if (!sub || !rg) return;
     const key = groupKeyOf(sub, rg);
-    if (azurePreview.key === key && (azurePreview.loading || azurePreview.resources !== null)) return;
+    if (loadedPreviewKeyRef.current === key) return;
     const abort = new AbortController();
     setAzurePreview({ key, loading: true, error: null, resources: null });
     fetchAzureResources(sub, rg, abort.signal)
       .then(result => {
         if (!abort.signal.aborted) {
+          loadedPreviewKeyRef.current = key;
           setAzurePreview({ key, loading: false, error: null, resources: result.resources });
         }
       })
@@ -209,7 +250,7 @@ export function A2uiBuilderWorkspace() {
         }
       });
     return () => abort.abort();
-  }, [showScenario, selected, needsEntraSignIn, subscriptionId, resourceGroup, azurePreview.key, azurePreview.loading, azurePreview.resources]);
+  }, [showScenario, selected, needsEntraSignIn, subscriptionId, resourceGroup]);
 
   const scenarioPayload = useMemo(() => {
     if (!showScenario) return null;
@@ -419,12 +460,8 @@ export function A2uiBuilderWorkspace() {
           <button
             type="button"
             className="button button-quiet"
-            aria-pressed={inspect}
-            onClick={() => {
-              const next = !inspect;
-              setInspect(next);
-              setRequestedTab(prev => ({ tab: next ? "trace" : "chat", nonce: (prev?.nonce ?? 0) + 1 }));
-            }}
+            aria-pressed={railTab !== "chat"}
+            onClick={() => setRailTab(current => (current === "chat" ? "trace" : "chat"))}
           >
             Inspect A2UI
           </button>
@@ -488,6 +525,10 @@ export function A2uiBuilderWorkspace() {
               hypotheses={hypotheses}
               questions={questions}
               stage={builder.surface?.dataModel.stage ?? builder.state?.stage}
+              surfaceId={builder.surface?.surfaceId}
+              revisionKey={`${sessionId ?? ""}:${builder.revision}`}
+              busy={busy}
+              onUpdate={builder.dispatchAction}
             />
             <A2uiSurfaceBody fallback={<StartPanel booted={builder.booted} hasSession={Boolean(sessionId)} />} />
             {plan || spec ? <PlanDocuments key={sessionId} plan={plan} spec={spec} /> : null}
@@ -510,32 +551,16 @@ export function A2uiBuilderWorkspace() {
               stage: builder.streamProgress?.stage ?? "starting",
               message: builder.streamProgress?.message ?? "Connecting to the builder agent",
               elapsedMs: builder.streamProgress?.elapsedMs,
-              frameCount: builder.streamProgressFrames + builder.liveMessages.length,
-              extraMetric: `A2UI ${builder.liveMessages.length}`,
+              frameCount: builder.streamProgressFrames + builder.liveMessageCount,
+              extraMetric: `A2UI ${builder.liveMessageCount}`,
             } : null}
             lastUsage={builder.lastUsage}
             usageTestId="a2ui-last-usage"
             panelLabel="Builder agent"
             testId="a2ui-trace"
-            requestedTab={requestedTab}
-            onTabChange={tab => setInspect(tab !== "chat")}
-            chatTab={{
-              label: "Chat",
-              count: builder.chatHistory.length,
-              content: (
-                <BuilderChatRail
-                  entries={builder.chatHistory}
-                  busy={busy}
-                  progress={builder.streamProgress}
-                  progressFrames={builder.streamProgressFrames}
-                  a2uiMessageCount={builder.liveMessages.length}
-                  draft={builder.chatDraft}
-                  canSend={Boolean(builder.surface)}
-                  onDraftChange={builder.setChatDraft}
-                  onSend={text => { void builder.sendChat(text); }}
-                />
-              ),
-            }}
+            activeTab={railTab}
+            onTabChange={setRailTab}
+            chatTab={chatTab}
           />
         </div>
       </A2uiSurfaceProvider>

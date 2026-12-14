@@ -352,9 +352,11 @@ class TaskRunner:
         else:
             started = f"{task['type'].capitalize()} task started"
         await self._emit(sid, run, activity.draft("status", started))
-        if builder.get("phase") == "analyze" and not builder.get("revision"):
-            resources = builder["resources"]
-            checks, observations = [], []
+        if builder.get("phase") == "analyze" and (not builder.get("revision") or builder.get("version") in ("v2", "v3")):
+            checks = list(builder.get("signalChecks", [])) if builder.get("revision") else []
+            observations = list(builder.get("observedMetrics", [])) if builder.get("revision") else []
+            checked = {item["resourceId"].casefold() for item in checks}
+            resources = [resource for resource in builder["resources"] if resource["id"].casefold() not in checked]
             for first in range(0, len(resources), 4):
                 batch = resources[first:first + 4]
                 for resource in batch:
@@ -365,8 +367,9 @@ class TaskRunner:
                         observations.append(sample)
                     checks.append(check)
                     await self._emit(sid, run, activity.draft("status", f"{resource['name']}: {check['detail']}"))
-            run.task = {**run.task, "builder": {**builder, "observedMetrics": observations, "signalChecks": checks}}
-            await self._store.save_task(run.owner, sid, run.task)
+            if resources:
+                run.task = {**run.task, "builder": {**builder, "observedMetrics": observations, "signalChecks": checks}}
+                await self._store.save_task(run.owner, sid, run.task)
         base = await self._snapshot(sid, run) if task["type"] in ("review", "design") and not task.get("builder") else None
         # Each analysis carries its own evidence and selection. Retries also start
         # on the current agent, with only the references for this inventory.
@@ -532,7 +535,8 @@ class TaskRunner:
         await self._emit(sid, run, activity.draft("status", "Result verified"))
         if result["kind"] == "builderAnalysis":
             # Resource Graph owns the display casing and order of the IDs the review form submits.
-            rows = {row["resourceId"].casefold(): row for row in builder.get("rows", result["rows"])}
+            selected_rows = result["rows"] if builder.get("version") in ("v2", "v3") else builder.get("rows", result["rows"])
+            rows = {row["resourceId"].casefold(): row for row in selected_rows}
             result = {**result, "rows": [
                 {**rows[r["id"].casefold()], "resourceId": r["id"], "displayName": r["name"]} for r in builder["resources"]
             ]}

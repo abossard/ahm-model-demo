@@ -1,5 +1,8 @@
 import { parseQuestionGraph, questionGraph } from "./data";
-import { outcomeMatches, pathNodeIds, questionPlan, scenarioMatches, scopedGraph } from "./model";
+import {
+  outcomeMatches, pathNodeIds, questionPlan, scenarioMatches, scopedGraph,
+  suggestOutcomes, suggestResources, suggestWorkloads,
+} from "./model";
 import type { QuestionGraph } from "./types";
 
 test("the graph has one stable identity and one valid endpoint for every piece", () => {
@@ -9,6 +12,58 @@ test("the graph has one stable identity and one valid endpoint for every piece",
     expect(ids, edge.id + " source").toContain(edge.source);
     expect(ids, edge.id + " target").toContain(edge.target);
   }
+});
+
+test("the graph accepts additive 2.x versions and declared flavor applicability", () => {
+  const updated = parseQuestionGraph({ ...questionGraph, schema_version: "2.1.0" });
+  const retrieval = updated.nodes.find(node => node.id === "Q_AI_RETRIEVAL");
+  expect(retrieval?.architectureFlavors).toEqual({ ai: ["grounded"] });
+  expect(() => parseQuestionGraph({ ...questionGraph, schema_version: "3.0.0" })).toThrow();
+});
+
+test("the shipped question catalog has no bare-text widgets", () => {
+  expect(questionGraph.nodes
+    .filter(node => node.kind === "question" && node.question.widget.type === "text")
+    .map(node => node.id)).toEqual([]);
+});
+
+test.each([
+  ["Q_CRITICAL_ROUTE", "single_select", ["page-view", "api-operation", "user-transaction", "tool-invocation", "background-output"]],
+  ["Q_REGIONS", "single_select", ["single-region", "active-active", "active-passive", "primary-read-only-secondary", "not-sure-yet"]],
+  ["Q_DEPENDENCY_TOPOLOGY", "multi_select", ["entry-routing", "compute", "authoritative-data", "cache-session", "queue-broker", "model-inference", "external-service"]],
+  ["Q_WORK_COMPLETION", "single_select", ["accepted-enqueued", "durable-state-stored", "downstream-processing-finished", "caller-visible-output-produced", "notification-delivered"]],
+  ["Q_CONTINUITY_RESULT", "single_select", ["read-requests", "write-transaction-requests", "reads-and-writes", "background-processing", "named-user-operation"]],
+  ["Q_INGESTION_POINT", "single_select", ["raw-landing", "transformation-complete", "serving-destination", "consumer-visible-read", "report-dashboard"]],
+  ["Q_AI_RETRIEVAL", "single_select", ["azure-ai-search", "azure-sql", "storage-blob", "external-knowledge-source", "direct-model"]],
+] as const)("%s uses a structured %s widget", (id, type, values) => {
+  const node = questionGraph.nodes.find(item => item.id === id);
+  expect(node?.kind).toBe("question");
+  if (node?.kind !== "question") return;
+  expect(node.question.widget.type).toBe(type);
+  if (node.question.widget.type !== "single_select" && node.question.widget.type !== "multi_select") return;
+  expect(node.question.widget.options.map(option => option.value)).toEqual(values);
+  expect(node.question.widget.allow_other).toBe(true);
+});
+
+test.each([
+  ["Q_BATCH_DEADLINE", "min", 1, 10080],
+  ["Q_AI_FRESHNESS", "min", 0, 10080],
+] as const)("%s is bounded in %s", (id, unit, min, max) => {
+  const node = questionGraph.nodes.find(item => item.id === id);
+  expect(node?.kind).toBe("question");
+  if (node?.kind !== "question") return;
+  expect(node.question.widget).toMatchObject({ type: "number", unit, min, max });
+});
+
+test("the alert recipient and AI throttle questions are contract-specific", () => {
+  const recipient = questionGraph.nodes.find(node => node.id === "Q_ALERT_RECIPIENT");
+  expect(recipient?.kind === "question" && recipient.question.widget).toEqual({
+    type: "select_resource",
+    resource_types: ["Microsoft.Insights/actionGroups"],
+  });
+  const throttle = questionGraph.nodes.find(node => node.id === "Q_AI_THROTTLE");
+  expect(throttle?.kind === "question" && throttle.question.question).toContain("percentage");
+  expect(throttle?.kind === "question" && throttle.question.question).not.toContain("retry delay");
 });
 
 test.each(questionGraph.resources.map(resource => [resource.name, resource.type] as const))(
@@ -39,20 +94,50 @@ test("the graph contains the six resource-combination scenarios", () => {
 });
 
 test.each([
-  ["interactive", [], true, false, true],
-  ["api", [], false, false, true],
-  ["data", ["Microsoft.Sql/servers/databases"], false, true, true],
-  ["batch", ["Microsoft.Storage/storageAccounts"], false, false, true],
+  ["interactive", [], ["O_WEBSITE_AVAILABLE", "O_COMPLETE_TRANSACTION"], ["O_AZURE_SQL_AVAILABILITY", "O_FINISH_BATCH"]],
+  ["api", [], ["O_WEBSITE_AVAILABLE"], ["O_COMPLETE_TRANSACTION", "O_AZURE_SQL_AVAILABILITY"]],
+  ["data", ["Microsoft.Sql/servers/databases"], ["O_AZURE_SQL_AVAILABILITY", "O_FRESH_DATA"], ["O_GROUNDED_AI"]],
+  ["batch", ["Microsoft.Storage/storageAccounts"], ["O_FINISH_BATCH"], ["O_AZURE_SQL_AVAILABILITY"]],
 ] as const)(
-  "keeps generic outcomes and applies workload and Azure compatibility for %s",
-  (workload, types, checkout, sql, freshData) => {
-    const ids = outcomeMatches(questionGraph.nodes, new Set(types), workload).map(node => node.id);
-    expect(ids).toContain("O_WEBSITE_AVAILABLE");
-    expect(ids.includes("O_COMPLETE_CHECKOUT")).toBe(checkout);
-    expect(ids.includes("O_AZURE_SQL_AVAILABILITY")).toBe(sql);
-    expect(ids.includes("O_FRESH_DATA")).toBe(freshData);
+  "keeps every outcome selectable and marks preferred outcomes for %s and %j",
+  (workload, types, preferredIds, nonPreferredIds) => {
+    const suggestions = suggestOutcomes(questionGraph, new Set(types), [workload]);
+    const allOutcomeIds = questionGraph.nodes.filter(node => node.kind === "outcome").map(node => node.id);
+    expect(suggestions.map(entry => entry.outcome.id).sort()).toEqual([...allOutcomeIds].sort());
+    const preferred = new Set(suggestions.filter(entry => entry.preferred).map(entry => entry.outcome.id));
+    for (const id of preferredIds) expect(preferred.has(id), `${id} preferred`).toBe(true);
+    for (const id of nonPreferredIds) expect(preferred.has(id), `${id} not preferred`).toBe(false);
   },
 );
+
+test.each([
+  ["Microsoft.Compute/virtualMachines", ["interactive", "api", "workflow", "batch", "data"]],
+  ["Microsoft.CognitiveServices/accounts", ["ai"]],
+  ["Microsoft.ServiceBus/namespaces", ["workflow", "api", "middleware"]],
+] as const)("selecting %s suggests matching workload types", (resourceType, expectedWorkloads) => {
+  const suggested = suggestWorkloads(questionGraph, new Set([resourceType]))
+    .filter(entry => entry.suggested)
+    .map(entry => entry.workload.id);
+  for (const id of expectedWorkloads) expect(suggested).toContain(id);
+});
+
+test.each([
+  [["ai"], ["Microsoft.CognitiveServices/accounts", "Microsoft.Search/searchServices"]],
+  [["workflow"], ["Microsoft.ServiceBus/namespaces", "Microsoft.Web/sites/functions"]],
+  [["interactive", "ai"], ["Microsoft.Cdn/profiles/afdEndpoints", "Microsoft.CognitiveServices/accounts"]],
+] as const)("selecting workloads %j suggests expected Azure resource types", (workloads, expectedTypes) => {
+  const suggested = suggestResources(questionGraph, workloads)
+    .filter(entry => entry.suggested)
+    .map(entry => entry.resource.type);
+  for (const type of expectedTypes) expect(suggested).toContain(type);
+});
+
+test("selecting the SQL outcome without pre-selecting Azure SQL still reaches SQL decisions", () => {
+  const path = pathNodeIds(questionGraph, "O_AZURE_SQL_AVAILABILITY", new Set());
+  const plan = questionPlan(questionGraph, path);
+  expect(plan.activeRound.map(node => node.id)).toContain("Q_SQL_RESOURCE");
+  expect(plan.blockedBy.Q_SQL_VISIBILITY).toContain("Q_SQL_RESOURCE");
+});
 
 test.each([
   ["interactive", [], []],
@@ -88,17 +173,17 @@ test.each(suggestionCases)("the %s suggestion %s is compatible with %s", (outcom
 });
 
 test.each([
-  ["ai", "F_RUN_BATCH"],
-  ["batch", "F_AI_ANSWER"],
-] as const)("the %s scoped map excludes %s", (workload, unrelated) => {
+  ["ai", "O_GROUNDED_AI", "F_RUN_BATCH"],
+  ["batch", "O_FINISH_BATCH", "F_AI_ANSWER"],
+] as const)("the %s scoped map for %s excludes %s", (workload, outcomeId, unrelated) => {
   const types = new Set(questionGraph.resources.map(resource => resource.type));
-  const roots = [...outcomeMatches(questionGraph.nodes, types, workload), ...scenarioMatches(questionGraph.nodes, types, workload)];
-  expect(scopedGraph(questionGraph, roots.map(node => node.id), types).nodes.some(node => node.id === unrelated)).toBe(false);
+  const roots = [outcomeId, ...scenarioMatches(questionGraph.nodes, types, workload).map(node => node.id)];
+  expect(scopedGraph(questionGraph, roots, types).nodes.some(node => node.id === unrelated)).toBe(false);
 });
 
-test("checkout reaches its abstract flow without requiring a scenario", () => {
-  const path = pathNodeIds(questionGraph, "O_COMPLETE_CHECKOUT", new Set());
-  expect(path.has("F_CHECKOUT")).toBe(true);
+test("key user transactions reach their abstract flow without requiring a scenario", () => {
+  const path = pathNodeIds(questionGraph, "O_COMPLETE_TRANSACTION", new Set());
+  expect(path.has("F_COMPLETE_TRANSACTION")).toBe(true);
   expect(questionGraph.nodes.some(node => node.kind === "scenario" && path.has(node.id))).toBe(false);
 });
 
@@ -291,8 +376,8 @@ test("every scenario path contains its question prerequisites", () => {
 });
 
 test.each([
-  ["O_COMPLETE_CHECKOUT", "website"],
-  ["S_REGIONAL_FAILOVER", "checkout"],
+  ["O_COMPLETE_TRANSACTION", "website"],
+  ["S_REGIONAL_FAILOVER", "transaction"],
 ] as const)("the %s active frontier has no %s-specific wording", (rootId, unrelatedScope) => {
   const plan = questionPlan(questionGraph, pathNodeIds(questionGraph, rootId));
   expect(plan.activeRound.map(node => node.question.question).join(" ").toLowerCase()).not.toContain(unrelatedScope);
@@ -328,7 +413,11 @@ test("alert placement waits for named flow, topology and impact", () => {
   const answered: QuestionGraph = {
     ...questionGraph,
     nodes: questionGraph.nodes.map(node => node.kind === "question" && ["Q_CRITICAL_ROUTE", "Q_DEPENDENCY_TOPOLOGY"].includes(node.id)
-      ? { ...node, answerState: "answered", answerValue: "confirmed" }
+      ? {
+        ...node,
+        answerState: "answered",
+        answerValue: node.id === "Q_CRITICAL_ROUTE" ? "user-transaction" : ["compute"],
+      }
       : node),
   };
   const plan = questionPlan(answered, path);

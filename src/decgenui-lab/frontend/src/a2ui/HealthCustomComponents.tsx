@@ -2,11 +2,25 @@ import { Fragment, lazy, Suspense, useId, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import type { z } from "zod";
 import { planGraphAction, planSelectAction } from "./actions";
-import type { DataBinding, DiffChange, HealthComponentName, HealthDiff, intentHypothesisSchema, JsonValue, Milestone, planningQuestionItemSchema, PreviewModel, Readiness } from "./contracts";
+import type { ActionEnvelope, DataBinding, DiffChange, HealthComponentName, HealthDiff, JsonValue, Milestone, PreviewModel, Readiness } from "./contracts";
 import { healthDiffSchema, milestoneSchema, previewModelSchema, readinessSchema } from "./contracts";
 import { nextTabIndex } from "./controls";
 import { countDiff, entityNameOfChange } from "./healthGraph";
 import type { DiffOp, LayoutMode } from "./healthGraph";
+import {
+  buildIntentUpdateAction,
+  diffIntentPlanningDraft,
+  effectiveHypothesisStatus,
+  effectiveQuestionView,
+  EMPTY_INTENT_DRAFT,
+  isHypothesisDirty,
+  pendingIntentChangeCount,
+  setQuestionFreeform,
+  toggleHypothesisDecision,
+  toggleQuestionOption,
+  toggleQuestionSkip,
+} from "./intentDraft";
+import type { IntentHypothesisItem, PlanningQuestionItem } from "./intentDraft";
 import { useRuntime } from "./renderContext";
 import type { NodeRenderer } from "./renderContext";
 import { toText } from "./surfaceEngine";
@@ -33,25 +47,91 @@ function Unbound({ path, what }: { path: string; what: string }) {
   return <div className="a2b-unbound" role="note">No {what} at <code>{path || "(unbound)"}</code> yet.</div>;
 }
 
-export function IntentSummary({ hypotheses, questions = [], stage }: {
-  hypotheses?: readonly z.infer<typeof intentHypothesisSchema>[];
-  questions?: readonly z.infer<typeof planningQuestionItemSchema>[];
+export function IntentSummary({
+  hypotheses = [],
+  questions = [],
+  stage,
+  surfaceId,
+  revisionKey,
+  busy = false,
+  onUpdate,
+}: {
+  hypotheses?: readonly IntentHypothesisItem[];
+  questions?: readonly PlanningQuestionItem[];
   stage?: JsonValue;
+  surfaceId?: string;
+  revisionKey?: string;
+  busy?: boolean;
+  onUpdate?(message: ActionEnvelope): void;
 }) {
-  if (!hypotheses?.length && !questions.length) return null;
+  const [draft, setDraft] = useState(EMPTY_INTENT_DRAFT);
+  const [seenRevisionKey, setSeenRevisionKey] = useState(revisionKey);
+  if (seenRevisionKey !== revisionKey) {
+    setSeenRevisionKey(revisionKey);
+    setDraft(EMPTY_INTENT_DRAFT);
+  }
+
+  const diff = useMemo(
+    () => diffIntentPlanningDraft(hypotheses, questions, draft),
+    [hypotheses, questions, draft],
+  );
+  const pendingCount = pendingIntentChangeCount(diff);
+
+  if (!hypotheses.length && !questions.length) return null;
+
+  const interactive = Boolean(surfaceId && onUpdate);
 
   const sections = (
     <>
-      {hypotheses?.length ? (
+      {hypotheses.length ? (
         <section className="a2b-planning" aria-label="Candidate hypotheses" data-testid="a2ui-intent-hypotheses">
           <h3>Candidate hypotheses</h3>
           <ul className="a2b-hypotheses" role="list">
-            {hypotheses.map(({ id, title, status }) => (
-              <li key={id}>
-                <span>{title}</span>
-                <span className="a2b-planning-status" data-status={status}>{status}</span>
-              </li>
-            ))}
+            {hypotheses.map(hypothesis => {
+              const status = effectiveHypothesisStatus(hypothesis, draft);
+              const dirty = isHypothesisDirty(hypothesis, draft);
+              const accepted = status === "accepted" || status === "edited";
+              const rejected = status === "rejected";
+              if (!interactive) {
+                return (
+                  <li key={hypothesis.id} data-status={status}>
+                    <span>{hypothesis.title}</span>
+                    <span className="a2b-planning-status" data-status={status}>{status}</span>
+                  </li>
+                );
+              }
+              return (
+                <li
+                  key={hypothesis.id}
+                  className="a2b-hypothesis-item"
+                  data-status={status}
+                  data-dirty={dirty || undefined}
+                >
+                  <button
+                    type="button"
+                    className="a2b-hypothesis-toggle"
+                    aria-pressed={accepted}
+                    title={hypothesis.rationale ?? hypothesis.title}
+                    disabled={busy}
+                    onClick={() => setDraft(current => toggleHypothesisDecision(current, hypothesis, "accepted"))}
+                  >
+                    <span>{hypothesis.title}</span>
+                    <span className="a2b-planning-status" data-status={status}>{status}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="a2b-hypothesis-reject"
+                    aria-pressed={rejected}
+                    aria-label={`Reject hypothesis: ${hypothesis.title}`}
+                    title={rejected ? "Undo reject" : "Reject hypothesis"}
+                    disabled={busy}
+                    onClick={() => setDraft(current => toggleHypothesisDecision(current, hypothesis, "rejected"))}
+                  >
+                    ×
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         </section>
       ) : null}
@@ -59,16 +139,105 @@ export function IntentSummary({ hypotheses, questions = [], stage }: {
         <section className="a2b-planning" aria-label="Question list" data-testid="a2ui-question-list">
           <h3>Question list</h3>
           <ol className="a2b-questions">
-            {questions.map(({ id, prompt, status }) => (
-              <li key={id}>
-                <div>
-                  <span>{prompt}</span>
-                  <span className="a2b-planning-status" data-status={status}>{status}</span>
-                </div>
-              </li>
-            ))}
+            {questions.map(question => {
+              const view = effectiveQuestionView(question, draft);
+              const showFreeform = question.allowFreeform || question.options.length === 0;
+              return (
+                <li key={question.id} className="a2b-question-item" data-status={view.status} data-dirty={view.dirty || undefined}>
+                  <div className="a2b-question-head">
+                    <span>{question.prompt}</span>
+                    <span className="a2b-planning-status" data-status={view.status}>{view.status}</span>
+                  </div>
+                  {interactive && question.rationale ? (
+                    <p className="a2b-question-rationale">{question.rationale}</p>
+                  ) : null}
+                  {interactive ? (
+                    <div className="a2b-question-controls">
+                      {question.options.length > 0 ? (
+                        <div className="a2b-chips" role="group" aria-label={`Choices for: ${question.prompt}`}>
+                          {question.options.map(option => {
+                            const selected = view.selectedOptions.includes(option);
+                            return (
+                              <button
+                                key={option}
+                                type="button"
+                                className="a2b-chip a2b-chip--toggle"
+                                aria-pressed={selected}
+                                disabled={busy}
+                                onClick={() => setDraft(current => toggleQuestionOption(current, question, option))}
+                              >
+                                {option}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      ) : null}
+                      <div className="a2b-question-input-row">
+                        {showFreeform ? (
+                          <input
+                            type="text"
+                            className="a2b-input a2b-question-freeform"
+                            aria-label={`Answer for: ${question.prompt}`}
+                            placeholder={question.options.length > 0 ? "Optional custom answer or note" : "Type your answer"}
+                            value={view.freeformText}
+                            disabled={busy}
+                            onChange={event => {
+                              const value = event.target.value;
+                              setDraft(current => setQuestionFreeform(current, question, value));
+                            }}
+                          />
+                        ) : null}
+                        <button
+                          type="button"
+                          className="a2b-chip a2b-chip--skip"
+                          aria-pressed={view.status === "skipped"}
+                          disabled={busy}
+                          onClick={() => setDraft(current => toggleQuestionSkip(current, question))}
+                        >
+                          Skip (assumption)
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
+                </li>
+              );
+            })}
           </ol>
         </section>
+      ) : null}
+      {interactive ? (
+        <div className="a2b-planning a2b-planning-actions" data-testid="a2ui-intent-actions">
+          <span className="a2b-muted" role="status">
+            {pendingCount === 0
+              ? "Select hypotheses or answer questions, then press Update."
+              : `${pendingCount} pending ${pendingCount === 1 ? "change" : "changes"}`}
+          </span>
+          <div className="a2b-planning-buttons">
+            {pendingCount > 0 ? (
+              <button
+                type="button"
+                className="button button-quiet"
+                disabled={busy}
+                onClick={() => setDraft(EMPTY_INTENT_DRAFT)}
+              >
+                Clear
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="a2b-button a2b-button--primary"
+              data-testid="a2ui-intent-update"
+              disabled={busy || pendingCount === 0}
+              onClick={() => {
+                if (!surfaceId || !onUpdate) return;
+                const action = buildIntentUpdateAction(surfaceId, diff);
+                if (action) onUpdate(action);
+              }}
+            >
+              Update
+            </button>
+          </div>
+        </div>
       ) : null}
     </>
   );
@@ -85,55 +254,83 @@ export function IntentSummary({ hypotheses, questions = [], stage }: {
   return sections;
 }
 
+const LazyMarkdownDocument = lazy(() => import("./MarkdownDocument"));
+
 export function PlanDocuments({ plan, spec }: { plan?: string; spec?: string }) {
   const baseId = useId();
   const [selected, setSelected] = useState("plan");
+  const [mode, setMode] = useState<"rendered" | "raw">("rendered");
   const documents = [
     { id: "plan", name: "Plan (plan.md)", text: plan },
     { id: "modelspec", name: "Spec (modelspec.md)", text: spec },
-  ].filter(document => document.text);
+  ].filter((document): document is { id: string; name: string; text: string } => Boolean(document.text));
   if (!documents.length) return null;
   const current = Math.max(0, documents.findIndex(document => document.id === selected));
 
   return (
     <section className="a2b-planning a2b-plan-documents" aria-label="Plan documents">
-      <div className="a2b-tablist" role="tablist" aria-label="Plan documents">
-        {documents.map(({ id, name }, index) => (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            id={`${baseId}-${id}-tab`}
-            aria-selected={index === current}
-            aria-controls={`${baseId}-${id}`}
-            tabIndex={index === current ? 0 : -1}
-            className="a2b-tab"
-            onClick={() => setSelected(id)}
-            onKeyDown={event => {
-              const next = nextTabIndex(index, event.key, documents.length);
-              if (next === null) return;
-              event.preventDefault();
-              setSelected(documents[next].id);
-              (event.currentTarget.parentElement?.children[next] as HTMLButtonElement | undefined)?.focus();
-            }}
-          >
-            {name}
-          </button>
-        ))}
-      </div>
-      {documents.map(({ id, text }, index) => (
-        <div
-          key={id}
-          role="tabpanel"
-          id={`${baseId}-${id}`}
-          aria-labelledby={`${baseId}-${id}-tab`}
-          data-testid={`a2ui-${id}-md`}
-          tabIndex={index === current ? 0 : -1}
-          hidden={index !== current}
-        >
-          <pre className="a2b-plan-text">{text}</pre>
+      <div className="a2b-plan-bar">
+        <div className="a2b-tablist" role="tablist" aria-label="Plan documents">
+          {documents.map(({ id, name }, index) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              id={`${baseId}-${id}-tab`}
+              aria-selected={index === current}
+              aria-controls={`${baseId}-${id}`}
+              tabIndex={index === current ? 0 : -1}
+              className="a2b-tab"
+              onClick={() => setSelected(id)}
+              onKeyDown={event => {
+                const next = nextTabIndex(index, event.key, documents.length);
+                if (next === null) return;
+                event.preventDefault();
+                setSelected(documents[next].id);
+                (event.currentTarget.parentElement?.children[next] as HTMLButtonElement | undefined)?.focus();
+              }}
+            >
+              {name}
+            </button>
+          ))}
         </div>
-      ))}
+        <div className="a2b-segmented a2b-plan-mode" role="group" aria-label="Document view mode">
+          {(["rendered", "raw"] as const).map(option => (
+            <button
+              key={option}
+              type="button"
+              aria-pressed={mode === option}
+              onClick={() => setMode(option)}
+            >
+              {option === "rendered" ? "Rendered" : "Raw"}
+            </button>
+          ))}
+        </div>
+      </div>
+      {documents.map(({ id, text }, index) => {
+        const active = index === current;
+        return (
+          <div
+            key={id}
+            role="tabpanel"
+            id={`${baseId}-${id}`}
+            aria-labelledby={`${baseId}-${id}-tab`}
+            data-testid={`a2ui-${id}-md`}
+            tabIndex={active ? 0 : -1}
+            hidden={!active}
+          >
+            {active ? (
+              mode === "raw" ? (
+                <pre className="a2b-plan-text">{text}</pre>
+              ) : (
+                <Suspense fallback={<pre className="a2b-plan-text">{text}</pre>}>
+                  <LazyMarkdownDocument markdown={text} />
+                </Suspense>
+              )
+            ) : null}
+          </div>
+        );
+      })}
     </section>
   );
 }

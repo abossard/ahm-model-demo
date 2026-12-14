@@ -1,3 +1,4 @@
+import "../mcpSchemaConfig";
 import { App } from "@modelcontextprotocol/ext-apps";
 import { FluentProvider, webDarkTheme, webLightTheme } from "@fluentui/react-components";
 import { createRoot } from "react-dom/client";

@@ -16,15 +16,26 @@ export type Relation = "requires" | "measures" | "answers" | "enables" | "detail
 export type UnlockState = "ready" | "candidate" | "explore";
 export type EvidenceState = "observed" | "absent" | "denied" | "unsupported" | "unknown";
 export type AnswerState = "unanswered" | "answered" | "unknown" | "declined";
-export type ResolutionChannel = "inventory" | "reader" | "measurement" | "assumption" | "user";
+export type Provenance = "inventory" | "reader" | "measurement" | "assumption" | "user";
+export type ResolutionChannel = Provenance;
 export type ProposalMode = "none" | "prefill" | "assumption";
 export type QuestionValue = boolean | number | string | readonly string[];
+export type ArchitectureFlavorMap = Readonly<Record<string, readonly string[]>>;
 
-export type DryRunAnswer =
+export type DryRunAnswer = (
   | { readonly state: "answered"; readonly value: QuestionValue }
-  | { readonly state: "unknown" | "declined" };
+  | { readonly state: "unknown" | "declined" }
+) & {
+  readonly scopeHash?: string;
+  readonly provenance?: Provenance;
+  readonly updatedAt?: string;
+  readonly questionId?: string;
+  readonly stale?: boolean;
+};
 
-export type DryRunAnswers = Readonly<Record<string, DryRunAnswer>>;
+export type RecordedAnswer = DryRunAnswer;
+export type RecordedAnswers = Readonly<Record<string, RecordedAnswer>>;
+export type DryRunAnswers = RecordedAnswers;
 export type QuestionViewState = "ask-next" | "ready" | "waiting" | "not-asked" | "outside";
 
 export interface QuestionViewStatus {
@@ -32,6 +43,73 @@ export interface QuestionViewStatus {
   readonly label: string;
   readonly activeOrder?: number;
   readonly blockers: readonly string[];
+  readonly escalatedFrom?: readonly string[];
+  readonly stale?: boolean;
+  readonly branchIds?: readonly string[];
+}
+
+export interface LiveAzureResource {
+  readonly id: string;
+  readonly name: string;
+  readonly type: string;
+  readonly location?: string;
+  readonly availabilityState?: string;
+}
+
+export interface AnswerLedgerEvent {
+  readonly seq: number;
+  readonly ts: string;
+  readonly decisionKey: string;
+  readonly questionId: string;
+  readonly state: "answered" | "unknown" | "declined" | "cleared";
+  readonly value?: QuestionValue;
+  readonly provenance: Provenance;
+  readonly scopeHash: string;
+}
+
+export interface PlanningSelection {
+  readonly workloadId?: string;
+  readonly workloadIds?: readonly string[];
+  readonly architectureId?: string;
+  readonly architectureFlavors?: Readonly<Record<string, string>>;
+  readonly outcomeId?: string;
+  readonly outcomeIds?: readonly string[];
+  readonly focusId?: string;
+  readonly focusIds?: readonly string[];
+  readonly selectedResourceTypes: readonly string[];
+}
+
+export interface PlanningScope {
+  readonly workloadClass: string;
+  readonly workloadClasses?: readonly string[];
+  readonly architectureFlavor: string;
+  readonly architectureFlavors?: Readonly<Record<string, string>>;
+  readonly outcomeId?: string;
+  readonly outcomeIds?: readonly string[];
+  readonly focusId?: string;
+  readonly focusIds?: readonly string[];
+  readonly selectedTypes?: readonly string[];
+}
+
+export interface PlanningState {
+  readonly sessionId: string;
+  readonly analysisSeq?: number;
+  readonly graph: QuestionGraph;
+  readonly scope: PlanningScope;
+  readonly scopeHash: string;
+  readonly answers: RecordedAnswers;
+  readonly ledgerCount: number;
+  readonly resources: readonly LiveAzureResource[];
+  readonly requestForAnswers: RequestForAnswers;
+  readonly selection?: PlanningSelection;
+  readonly gaps?: readonly (string | { readonly id?: string; readonly summary?: string })[];
+  readonly suggestedWorkloads?: readonly unknown[];
+  readonly suggestedOutcomes?: readonly unknown[];
+  readonly pressingGaps?: readonly unknown[];
+  readonly shuffleCursor?: number;
+  readonly steering?: readonly unknown[];
+  readonly activityEvents?: readonly unknown[];
+  readonly reopenedQuestionId?: string | null;
 }
 
 export interface PriorityFactors {
@@ -56,12 +134,55 @@ export interface ResourceOption {
   readonly name: string;
   readonly type: string;
   readonly sampleName: string;
+  readonly workloadClasses?: readonly string[];
 }
+
+export type ResourceChoice = Pick<ResourceOption, "id" | "name" | "type"> & {
+  readonly sampleName?: string;
+};
 
 export interface WorkloadClass {
   readonly id: string;
   readonly label: string;
   readonly architectures: readonly { readonly id: string; readonly label: string }[];
+  readonly recommendedResourceTypes?: readonly string[];
+  readonly rationale?: string;
+  readonly backed?: boolean;
+  readonly matchedResourceIds?: readonly string[];
+  readonly provenance?: string;
+  readonly dynamic?: boolean;
+}
+
+export interface WorkloadSuggestion {
+  readonly workload: WorkloadClass;
+  readonly suggested: boolean;
+  readonly matchedResourceTypes: readonly string[];
+  readonly matchedResourceNames: readonly string[];
+}
+
+export interface ResourceSuggestion {
+  readonly resource: ResourceOption;
+  readonly suggested: boolean;
+  readonly matchedWorkloads: readonly WorkloadClass[];
+  readonly matchedOutcomes: readonly OutcomeNode[];
+}
+
+export interface OutcomeSuggestion {
+  readonly outcome: OutcomeNode;
+  readonly preferred: boolean;
+  readonly score: number;
+  readonly matchedWorkloads: readonly WorkloadClass[];
+  readonly matchedResourceNames: readonly string[];
+}
+
+export interface BranchCoverage {
+  readonly rootId: string;
+  readonly title: string;
+  readonly kind: "outcome" | "scenario";
+  readonly answeredCount: number;
+  readonly readyCount: number;
+  readonly blockedCount: number;
+  readonly totalQuestions: number;
 }
 
 interface QuestionOption {
@@ -100,6 +221,19 @@ export interface PlannerQuestion {
   readonly widget: QuestionWidget;
 }
 
+export type QuestionResponse =
+  | { readonly state: "answered"; readonly value: QuestionValue; readonly by?: string; readonly at?: string }
+  | { readonly state: "unknown" | "declined"; readonly by?: string; readonly at?: string };
+
+export interface RequestQuestion extends PlannerQuestion {
+  readonly response?: QuestionResponse;
+}
+
+export interface RequestForAnswers {
+  readonly schema_version: "1.0.0";
+  readonly questions: readonly RequestQuestion[];
+}
+
 interface NodeBase {
   readonly id: string;
   readonly kind: NodeKind;
@@ -112,6 +246,9 @@ interface NodeBase {
   readonly priority: number;
   readonly tags: readonly string[];
   readonly resourceTypes?: readonly string[];
+  readonly resourceIds?: readonly string[];
+  readonly architectureFlavors?: ArchitectureFlavorMap;
+  readonly origin?: "catalog" | "agent";
   readonly evidence?: readonly EvidenceRef[];
   readonly children?: readonly string[];
   readonly evidenceState?: EvidenceState;
@@ -122,6 +259,8 @@ export interface OutcomeNode extends NodeBase {
   readonly kind: "outcome";
   readonly workloadClasses?: readonly string[];
   readonly resourceRequirements?: readonly ResourceRequirement[];
+  readonly preferredWorkloadClasses?: readonly string[];
+  readonly preferredResourceTypes?: readonly string[];
 }
 
 export interface ScenarioNode extends NodeBase {
@@ -141,6 +280,7 @@ export interface QuestionNode extends NodeBase {
   readonly answerState: AnswerState;
   readonly answerValue?: QuestionValue;
   readonly proposalMode: ProposalMode;
+  readonly proposalSource?: "agent";
   readonly priorityFactors: PriorityFactors;
 }
 
@@ -166,7 +306,7 @@ export interface ResearchLens {
 }
 
 export interface QuestionGraph {
-  readonly schema_version: "2.0.0";
+  readonly schema_version: string;
   readonly title: string;
   readonly summary: string;
   readonly workloadClasses: readonly WorkloadClass[];
@@ -182,7 +322,12 @@ export interface QuestionPlan {
   readonly activeRound: readonly QuestionNode[];
   readonly blocked: readonly QuestionNode[];
   readonly suppressed: readonly QuestionNode[];
+  readonly escalated: readonly QuestionNode[];
+  readonly stale: readonly QuestionNode[];
   readonly blockedBy: Readonly<Record<string, readonly string[]>>;
+  readonly escalatedBy: Readonly<Record<string, readonly string[]>>;
+  readonly questionBranches: Readonly<Record<string, readonly string[]>>;
+  readonly branchCoverage: readonly BranchCoverage[];
 }
 
 export interface NodeRating {

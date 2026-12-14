@@ -12,9 +12,15 @@ from auth import Caller
 from builder import Builder, BuilderInput
 import builder_apply
 import builder_design
-from fake_agent import builder_result
+from fake_agent import FakeAgent, builder_result
 from fixture_models import FixtureHealthModels
-from task_runner import TaskRunner
+from task_runner import AgentsBusy, TaskRunner
+
+
+async def wait_for_builder(runner, owner, sid):
+    async with asyncio.timeout(10):
+        while runner.is_running(owner, sid):
+            await asyncio.sleep(0.01)
 
 
 class BuilderDiscoveryTests(unittest.TestCase):
@@ -160,6 +166,413 @@ class BuilderCreationTests(StoreCase):
 
 
 class BuilderAccessTests(StoreCase):
+    async def test_v2_resource_model_can_be_reviewed_and_applied_without_an_agent(self):
+        for label, store in self.make_stores()[0].items():
+            with self.subTest(store=label):
+                caller = Caller(OID, "Owner", "signed-in-user")
+                health = FixtureHealthModels((SUB, GROUP, "live"), (SUB, GROUP, "design"))
+                runner = TaskRunner(store, None, health)
+                service = Builder(caller, store, runner, health)
+                group = health.builder_groups()[0]["id"]
+                resource = health.builder_resources(group)[0]
+                with mock.patch.object(runner, "start", side_effect=AssertionError("Agent was invoked")):
+                    state = await service.v2_start([], [resource["id"]], group, "workload")
+                sid = state["sessionId"]
+                self.assertEqual(state["version"], "v2")
+                self.assertTrue(state["v2"]["baseline"])
+                self.assertEqual(state["planning"]["scope"]["workloadClasses"], [])
+                self.assertEqual(state["planning"]["scope"]["outcomeIds"], [])
+                self.assertEqual(len(state["v2"]["preview"]["entities"]), 2)
+                self.assertEqual(await store.unfinished_tasks(), [])
+                self.assertIsNone((await store.list_sessions(caller.owner))[0]["openTask"])
+                with self.assertRaises(BuilderInput):
+                    await service.state(sid, "v1")
+                with self.assertRaises(BuilderInput):
+                    await service.create(sid, 1, "v2-model", True, 0)
+                await service.v2_navigate(sid, "review", "resource-model")
+                with self.assertRaises(BuilderInput):
+                    await service.preview(sessionId=sid, proposalSeq=1, proposalId="v2-model", ledgerCount=1)
+                preview = await service.preview(sessionId=sid, proposalSeq=1, proposalId="v2-model", ledgerCount=0)
+                self.assertEqual(preview["structure"], "direct")
+                self.assertEqual(preview["entities"][-1]["resourceId"], resource["id"])
+                created = await service.create(sid, 1, "v2-model", True, 0)
+                self.assertEqual(created["creation"]["status"], "created")
+                self.assertEqual((await service.open_model(sid, 1))["target"], created["creation"]["target"])
+
+    async def test_v2_updates_save_answers_and_refresh_the_agent_plan(self):
+        for answer in ({"state": "answered", "value": "stored"}, {"state": "unknown"}, {"state": "declined"}):
+            with self.subTest(answer=answer["state"]):
+                store = self.make_stores()[0]["memory"]
+                caller = Caller(OID, "Owner", "signed-in-user")
+                health = FixtureHealthModels((SUB, GROUP, "live"), (SUB, GROUP, "design"))
+                runner = TaskRunner(store, FakeAgent(delay=0), health)
+                service = Builder(caller, store, runner, health)
+                group = health.builder_groups()[0]["id"]
+                resource = health.builder_resources(group)[0]
+                state = await service.v2_start([], [resource["id"]], group, "workload")
+                sid = state["sessionId"]
+                selected_types = state["planning"]["scope"]["selectedTypes"]
+                selection = {"workloadIds": ["api"], "outcomeIds": ["O_WEBSITE_AVAILABLE"],
+                             "focusIds": ["O_WEBSITE_AVAILABLE"], "selectedResourceTypes": selected_types}
+                state = await service.v2_update(sid, selection, [], "first", 0)
+                await wait_for_builder(runner, caller.owner, sid)
+                state = await service.state(sid)
+                self.assertNotIn("failedRevision", state, state.get("failedRevision"))
+                self.assertFalse(state["v2"]["needsUpdate"])
+                self.assertFalse(state["v2"]["baseline"])
+                question = next(node for node in state["planning"]["graph"]["nodes"]
+                                if node.get("id") == "Q_WORKLOAD_COMPLETION")
+                self.assertEqual(question["question"]["widget"]["proposed"], "accepted")
+                catalog_question = next(node for node in state["planning"]["graph"]["nodes"]
+                                        if node.get("id") == "Q_CRITICAL_ROUTE")
+                self.assertEqual(catalog_question["question"]["widget"]["proposed"], "api-operation")
+                self.assertEqual(catalog_question["proposalSource"], "agent")
+                self.assertEqual(state["planning"]["answers"], {})
+                self.assertEqual(state["v2"]["preview"]["plannedAlerts"][0]["status"], "proposed")
+                self.assertIn("Q_WORKLOAD_COMPLETION", {
+                    item["id"] for item in state["v2"]["preview"]["requestForAnswers"]["questions"]
+                })
+                await service.v2_update(sid, selection, [{"questionId": question["id"], "response": answer}], "second", 1)
+                await wait_for_builder(runner, caller.owner, sid)
+                state = await service.state(sid)
+                self.assertNotIn("failedRevision", state, state.get("failedRevision"))
+                recorded = state["planning"]["answers"]["agent.q_workload_completion"]
+                self.assertEqual(recorded["state"], answer["state"])
+                self.assertFalse(state["v2"]["needsUpdate"])
+                question_ids = {node["id"] for node in state["planning"]["graph"]["nodes"]}
+                self.assertEqual("Q_RESULT_LATENCY" in question_ids, answer["state"] == "answered")
+                if answer["state"] != "answered":
+                    self.assertTrue(any(gap.get("id") == question["id"]
+                                        for gap in state["planning"]["gaps"] if isinstance(gap, dict)))
+                else:
+                    self.assertFalse(any(gap.get("questionId") == question["id"]
+                                         for gap in state["planning"]["gaps"] if isinstance(gap, dict)))
+                await service.v2_navigate(sid, "review", "customize")
+                preview = await service.preview(sessionId=sid, proposalSeq=state["proposal"]["seq"],
+                                                proposalId="v2-model", ledgerCount=2)
+                self.assertEqual(preview["structure"], "planned")
+                self.assertEqual(preview["requestForAnswers"]["schema_version"], "1.0.0")
+                self.assertEqual(
+                    "Q_RESULT_LATENCY" in {item["id"] for item in preview["requestForAnswers"]["questions"]},
+                    answer["state"] == "answered",
+                )
+                if answer["state"] == "answered":
+                    self.assertIn("Confirm the time allowed", preview["plan"])
+                await runner.shutdown()
+
+    async def test_v2_failed_start_retries_the_same_atomic_batch(self):
+        store = self.make_stores()[0]["memory"]
+        caller = Caller(OID, "Owner", "signed-in-user")
+        health = FixtureHealthModels((SUB, GROUP, "live"), (SUB, GROUP, "design"))
+        runner = TaskRunner(store, FakeAgent(delay=0), health)
+        service = Builder(caller, store, runner, health)
+        group = health.builder_groups()[0]["id"]
+        resource = health.builder_resources(group)[0]
+        state = await service.v2_start([], [resource["id"]], group, "workload")
+        sid = state["sessionId"]
+        selection = {"workloadIds": ["api"], "outcomeIds": ["O_WEBSITE_AVAILABLE"],
+                     "focusIds": ["O_WEBSITE_AVAILABLE"],
+                     "selectedResourceTypes": state["planning"]["scope"]["selectedTypes"]}
+        with self.assertRaises(BuilderInput):
+            await service.v2_update(sid, {**selection, "selectedResourceTypes": []}, [], "bad-types", 0)
+        invalid = [{"questionId": "Q_CRITICAL_ROUTE", "response": {"state": "unknown"}},
+                   {"questionId": "Q_NOT_PRESENT", "response": {"state": "unknown"}}]
+        with self.assertRaises(BuilderInput):
+            await service.v2_update(sid, selection, invalid, "invalid", 0)
+        self.assertEqual(await store.read_planning_events(caller.owner, sid), [])
+        edits = [{"questionId": "Q_CRITICAL_ROUTE", "response": {"state": "unknown"}}]
+        with mock.patch.object(runner, "start", side_effect=AgentsBusy):
+            with self.assertRaises(AgentsBusy):
+                await service.v2_update(sid, selection, edits, "retry", 0, "Keep the request visible.")
+        pending = await service.state(sid)
+        self.assertTrue(pending["v2"]["needsUpdate"])
+        self.assertEqual(pending["v2"]["pendingUpdate"]["refinement"], "Keep the request visible.")
+        self.assertEqual(pending["v2"]["pendingUpdate"]["requestId"], "retry")
+        self.assertEqual(pending["planning"]["answers"]["workload.criticalResult"]["state"], "unknown")
+        self.assertEqual(len(await store.read_planning_events(caller.owner, sid)), 1)
+        await service.v2_update(sid, selection, edits, "retry", 0, "Keep the request visible.")
+        await wait_for_builder(runner, caller.owner, sid)
+        restored = await service.state(sid)
+        self.assertNotIn("failedRevision", restored, restored.get("failedRevision"))
+        self.assertFalse(restored["v2"]["needsUpdate"])
+        self.assertEqual(restored["planning"]["ledgerCount"], 1)
+        self.assertIn("Keep the request visible.", str(restored["analysis"]["result"]))
+        await runner.shutdown()
+
+    async def test_v2_review_rejects_changed_answers_and_freezes_after_creation(self):
+        store = self.make_stores()[0]["memory"]
+        caller = Caller(OID, "Owner", "signed-in-user")
+        health = FixtureHealthModels((SUB, GROUP, "live"), (SUB, GROUP, "design"))
+        runner = TaskRunner(store, FakeAgent(delay=0), health)
+        service = Builder(caller, store, runner, health)
+        group = health.builder_groups()[0]["id"]
+        state = await service.v2_start([], [health.builder_resources(group)[0]["id"]], group, "workload")
+        sid = state["sessionId"]
+        await service.v2_navigate(sid, "review", "resource-model")
+        await service.planning_answer(sid, "Q_CRITICAL_ROUTE", {"state": "unknown"})
+        with self.assertRaises(BuilderInput):
+            await service.create(sid, 1, "v2-model", True, 0)
+        pending = await service.state(sid)
+        selection = pending["planning"]["selection"]
+        await service.v2_update(sid, selection, [], "refresh", 1)
+        await wait_for_builder(runner, caller.owner, sid)
+        current = await service.state(sid)
+        await service.v2_navigate(sid, "review", "customize")
+        created = await service.create(sid, current["proposal"]["seq"], "v2-model", True, 2)
+        self.assertEqual(created["creation"]["status"], "created")
+        for action in (
+            lambda: service.planning_answer(sid, "Q_CRITICAL_ROUTE", {"state": "declined"}),
+            lambda: service.planning_scope(sid, selection),
+            lambda: service.v2_start([], [health.builder_resources(group)[0]["id"]], group, "workload", sid),
+        ):
+            with self.subTest(action=action), self.assertRaises(BuilderInput):
+                await action()
+        await runner.shutdown()
+
+    async def test_v2_context_never_verifies_a_signal_without_a_reading(self):
+        store = self.make_stores()[0]["memory"]
+        caller = Caller(OID, "Owner", "signed-in-user")
+        health = FixtureHealthModels((SUB, GROUP, "live"), (SUB, GROUP, "design"))
+        runner = TaskRunner(store, FakeAgent(delay=0), health)
+        service = Builder(caller, store, runner, health)
+        group = health.builder_groups()[0]["id"]
+        inventory = health.builder_resources(group)
+        resource = inventory[0]
+        without_health = [{key: value for key, value in item.items() if key != "availabilityState"} for item in inventory]
+        with mock.patch.object(health, "builder_resources", return_value=without_health):
+            state = await service.v2_start([], [resource["id"]], group, "workload")
+        self.assertEqual(state["v2"]["preview"]["diff"]["verification"][0]["status"], "not_run")
+        selection = {"workloadIds": ["api"], "outcomeIds": ["O_WEBSITE_AVAILABLE"],
+                     "focusIds": ["O_WEBSITE_AVAILABLE"],
+                     "selectedResourceTypes": state["planning"]["scope"]["selectedTypes"]}
+        with mock.patch.object(health, "check_builder_signal", return_value={
+            "resourceId": resource["id"], "status": "no_data", "detail": "No numeric reading."
+        }):
+            await service.v2_update(state["sessionId"], selection, [], "context", 0)
+            await wait_for_builder(runner, caller.owner, state["sessionId"])
+        updated = await service.state(state["sessionId"])
+        self.assertFalse(updated["v2"]["needsUpdate"])
+        self.assertTrue(all(item["status"] == "not_run" for item in updated["v2"]["preview"]["diff"]["verification"]))
+        evidence = next(node for node in updated["planning"]["graph"]["nodes"] if node["id"] == "E_SIGNAL_VERIFICATION")
+        self.assertEqual(evidence["evidenceState"], "unknown")
+        await runner.shutdown()
+
+    async def test_v2_unknown_and_declined_gaps_name_each_decision(self):
+        store = self.make_stores()[0]["memory"]
+        caller = Caller(OID, "Owner", "signed-in-user")
+        health = FixtureHealthModels((SUB, GROUP, "live"), (SUB, GROUP, "design"))
+        service = Builder(caller, store, TaskRunner(store, None, health), health)
+        group = health.builder_groups()[0]["id"]
+        state = await service.v2_start([], [health.builder_resources(group)[0]["id"]], group, "workload")
+        sid = state["sessionId"]
+        for question, answer in (("Q_CRITICAL_ROUTE", "unknown"), ("Q_SQL_RESOURCE", "declined")):
+            with self.subTest(question=question):
+                await service.planning_answer(sid, question, {"state": answer})
+        gaps = [item["summary"] for item in (await service.state(sid))["planning"]["gaps"] if isinstance(item, dict)]
+        self.assertIn("Unknown: Which operation or result shows the workload is usable?", gaps)
+        self.assertIn("Declined: Which Azure SQL database should be monitored?", gaps)
+
+    async def test_v2_agent_applies_recorded_threshold_and_proposed_alert_placement(self):
+        for unit, sample, threshold, applied in (
+            ("Seconds", 1.5, 3, True), ("Milliseconds", 1500, 3000, True), ("Count", 1, 80, False),
+        ):
+            with self.subTest(unit=unit):
+                store = self.make_stores()[0]["memory"]
+                caller = Caller(OID, "Owner", "signed-in-user")
+                health = FixtureHealthModels((SUB, GROUP, "live"), (SUB, GROUP, "design"))
+                runner = TaskRunner(store, FakeAgent(delay=0), health)
+                service = Builder(caller, store, runner, health)
+                group = health.builder_groups()[0]["id"]
+                resource = health.builder_resources(group)[0]
+                state = await service.v2_start([], [resource["id"]], group, "workload")
+                sid = state["sessionId"]
+                selection = {"workloadIds": ["api"], "outcomeIds": ["O_WEBSITE_AVAILABLE"],
+                             "focusIds": ["O_WEBSITE_AVAILABLE"],
+                             "selectedResourceTypes": state["planning"]["scope"]["selectedTypes"]}
+                await service.planning_scope(sid, selection)
+                for question, value in (
+                    ("Q_CRITICAL_ROUTE", "api-operation"),
+                    ("Q_LATENCY", 3),
+                    ("Q_DEPENDENCY_TOPOLOGY", ["compute"]),
+                    ("Q_IMPACT", "limited"),
+                    ("Q_ALERT_PLACEMENT", "flow"),
+                    ("Q_ALERT_STATES", ["degraded", "unhealthy"]),
+                ):
+                    await service.planning_answer(sid, question, {"state": "answered", "value": value})
+                observation = {"resourceId": resource["id"], "metricName": "RequestLatency",
+                               "metricNamespace": resource["type"], "aggregation": "Average",
+                               "sample": sample, "unit": unit, "observedAt": "2026-12-01T00:00:00Z"}
+                with mock.patch.object(health, "check_builder_signal", return_value={
+                    "resourceId": resource["id"], "status": "verified", "detail": "A numeric reading.",
+                    "observation": observation,
+                }):
+                    await service.v2_update(sid, selection, [], "model-update", 7)
+                    await wait_for_builder(runner, caller.owner, sid)
+                updated = await service.state(sid)
+                self.assertNotIn("failedRevision", updated, updated.get("failedRevision"))
+                preview = updated["v2"]["preview"]
+                signal = next(change["after"]["signalGroups"]["azureResource"]["signals"][0]
+                              for change in preview["diff"]["changes"]
+                              if change["kind"] == "entity"
+                              and change["after"].get("signalGroups", {}).get("azureResource", {}).get("signals"))
+                self.assertEqual(signal["evaluationRules"]["unhealthyRule"]["threshold"], threshold)
+                self.assertEqual(preview["plannedAlerts"][0]["entityDisplayName"], "Alert when the workload is unavailable")
+                self.assertEqual(preview["plannedAlerts"][0]["states"], ["Degraded", "Unhealthy"])
+                self.assertEqual(preview["plannedAlerts"][0]["status"], "proposed")
+                self.assertEqual(any(change["kind"] == "threshold" and change["basis"] == "userInput"
+                                     for change in preview["delta"]), applied)
+                if not applied:
+                    self.assertIn("needs a supported time unit", preview["plan"])
+                self.assertTrue(any(change["kind"] == "alert" and change["basis"] == "userInput"
+                                    for change in preview["delta"]))
+                await runner.shutdown()
+
+    async def test_v2_resource_changes_keep_the_name_and_mark_old_answers_stale(self):
+        store = self.make_stores()[0]["memory"]
+        caller = Caller(OID, "Owner", "signed-in-user")
+        health = FixtureHealthModels((SUB, GROUP, "live"), (SUB, GROUP, "design"))
+        runner = TaskRunner(store, FakeAgent(delay=0), health)
+        service = Builder(caller, store, runner, health)
+        group = health.builder_groups()[0]["id"]
+        first, second = health.builder_resources(group)[:2]
+        state = await service.v2_start([], [first["id"]], group, "workload")
+        sid = state["sessionId"]
+        selection = {"workloadIds": ["api"], "outcomeIds": ["O_WEBSITE_AVAILABLE"],
+                     "focusIds": ["O_WEBSITE_AVAILABLE"],
+                     "selectedResourceTypes": state["planning"]["scope"]["selectedTypes"]}
+        await service.v2_update(sid, selection, [{"questionId": "Q_CRITICAL_ROUTE",
+                                                 "response": {"state": "answered", "value": "api-operation"}}], "one", 0)
+        await wait_for_builder(runner, caller.owner, sid)
+        before = await service.state(sid)
+        replaced = await service.v2_start([], [second["id"]], group, "workload", sid)
+        self.assertEqual(replaced["target"]["name"], before["target"]["name"])
+        self.assertTrue(replaced["v2"]["baseline"])
+        self.assertTrue(replaced["planning"]["answers"]["workload.criticalResult"]["stale"])
+        self.assertNotIn("Q_WORKLOAD_COMPLETION", {node["id"] for node in replaced["planning"]["graph"]["nodes"]})
+        self.assertTrue(any("previous answer" in gap.get("summary", "").lower()
+                            for gap in replaced["planning"]["gaps"] if isinstance(gap, dict)))
+        self.assertEqual(replaced["v2"]["preview"]["entities"][-1]["resourceId"], second["id"])
+        await service.v2_navigate(sid, "review", "resource-model")
+        preview = await service.preview(sessionId=sid, proposalSeq=replaced["proposal"]["seq"],
+                                        proposalId="v2-model", ledgerCount=1)
+        self.assertEqual(preview["structure"], "direct")
+        self.assertIn("api-operation", preview["plan"])
+        self.assertIn("stale", preview["plan"])
+        await runner.shutdown()
+
+    async def test_v2_accepts_escalated_evidence_and_clears_stale_dependent_answers(self):
+        store = self.make_stores()[0]["memory"]
+        caller = Caller(OID, "Owner", "signed-in-user")
+        health = FixtureHealthModels((SUB, GROUP, "live"), (SUB, GROUP, "design"))
+        runner = TaskRunner(store, FakeAgent(delay=0), health)
+        service = Builder(caller, store, runner, health)
+        group = health.builder_groups()[0]["id"]
+        first, second = health.builder_resources(group)[:2]
+        state = await service.v2_start([], [first["id"]], group, "workload")
+        sid = state["sessionId"]
+        task = await store.get_task(caller.owner, sid, state["analysis"]["seq"])
+        task["result"]["questions"] = [{
+            "id": "Q_EVIDENCE", "gap_refs": ["G_EVIDENCE"], "question": "Can the signal be checked?",
+            "rationale": "It controls the signal.", "widget": {"type": "boolean"},
+            "dependsOn": ["E_SIGNAL_VERIFICATION"],
+        }]
+        await store.save_task(caller.owner, sid, task)
+        state = await service.state(sid)
+        selection = state["planning"]["selection"]
+        await service.v2_update(sid, selection, [{"questionId": "Q_EVIDENCE",
+                                                  "response": {"state": "answered", "value": True}}], "evidence", 0)
+        await wait_for_builder(runner, caller.owner, sid)
+        await service.planning_answer(sid, "Q_LATENCY", {"state": "answered", "value": 3})
+        replaced = await service.v2_start([], [second["id"]], group, "workload", sid)
+        self.assertTrue(replaced["planning"]["answers"]["request.latencyLimit"]["stale"])
+        await service.v2_update(sid, replaced["planning"]["selection"], [
+            {"questionId": "Q_LATENCY", "response": {"state": "cleared"}}
+        ], "clear", 2)
+        await wait_for_builder(runner, caller.owner, sid)
+        self.assertNotIn("request.latencyLimit", (await service.state(sid))["planning"]["answers"])
+        await runner.shutdown()
+
+    async def test_v2_keeps_a_previous_agent_answer_as_stale_without_asking_it_as_current(self):
+        store = self.make_stores()[0]["memory"]
+        caller = Caller(OID, "Owner", "signed-in-user")
+        health = FixtureHealthModels((SUB, GROUP, "live"), (SUB, GROUP, "design"))
+        runner = TaskRunner(store, FakeAgent(delay=0), health)
+        service = Builder(caller, store, runner, health)
+        group = health.builder_groups()[0]["id"]
+        first, second = health.builder_resources(group)[:2]
+        state = await service.v2_start([], [first["id"]], group, "workload")
+        sid = state["sessionId"]
+        selection = {"workloadIds": ["api"], "outcomeIds": ["O_WEBSITE_AVAILABLE"],
+                     "focusIds": ["O_WEBSITE_AVAILABLE"],
+                     "selectedResourceTypes": state["planning"]["scope"]["selectedTypes"]}
+        await service.v2_update(sid, selection, [], "first", 0)
+        await wait_for_builder(runner, caller.owner, sid)
+        await service.planning_answer(sid, "Q_WORKLOAD_COMPLETION", {"state": "unknown"})
+        replaced = await service.v2_start([], [second["id"]], group, "workload", sid)
+        node = next(node for node in replaced["planning"]["graph"]["nodes"] if node["id"] == "Q_WORKLOAD_COMPLETION")
+        self.assertIn("stale-scope", node["tags"])
+        self.assertTrue(replaced["planning"]["answers"]["agent.q_workload_completion"]["stale"])
+        self.assertFalse(any(edge["target"] == node["id"] for edge in replaced["planning"]["graph"]["edges"]))
+        self.assertNotIn("O_WORKLOAD_QUESTIONS", {item["id"] for item in replaced["planning"]["graph"]["nodes"]})
+        self.assertNotIn(node["id"], {item["id"] for item in replaced["v2"]["preview"]["requestForAnswers"]["questions"]})
+        with self.assertRaises(BuilderInput):
+            await service.v2_navigate(sid, "customize")
+        with self.assertRaises(BuilderInput):
+            await service.planning_answer(sid, node["id"], {"state": "answered", "value": "stored"})
+        with self.assertRaises(BuilderInput):
+            await service.v2_update(sid, replaced["planning"]["selection"], [
+                {"questionId": node["id"], "response": {"state": "answered", "value": "stored"}}
+            ], "stale-answer", 2)
+        await service.v2_update(sid, replaced["planning"]["selection"], [
+            {"questionId": node["id"], "response": {"state": "cleared"}}
+        ], "clear-stale", 2)
+        await wait_for_builder(runner, caller.owner, sid)
+        self.assertNotIn("agent.q_workload_completion", (await service.state(sid))["planning"]["answers"])
+        await runner.shutdown()
+
+    async def test_v2_import_records_questions_and_responses_in_one_ledger_event(self):
+        for label, store in self.make_stores()[0].items():
+            with self.subTest(store=label):
+                caller = Caller(OID, "Owner", "signed-in-user")
+                health = FixtureHealthModels((SUB, GROUP, "live"), (SUB, GROUP, "design"))
+                runner = TaskRunner(store, None, health)
+                service = Builder(caller, store, runner, health)
+                group = health.builder_groups()[0]["id"]
+                state = await service.v2_start([], [health.builder_resources(group)[0]["id"]], group, "workload")
+                sid = state["sessionId"]
+                document = {"schema_version": "1.0.0", "questions": [{
+                    "id": "Q_CUSTOM", "gap_refs": ["G_CUSTOM"], "question": "Is the result time-sensitive?",
+                    "rationale": "It affects the signal.", "widget": {"type": "boolean"},
+                    "response": {"state": "unknown"},
+                }]}
+                await service.planning_import(sid, document)
+                events = await store.read_planning_events(caller.owner, sid)
+                self.assertEqual(len(events), 1)
+                self.assertEqual(events[0]["kind"], "import")
+                self.assertEqual(await store.load_planning_imports(caller.owner, sid), [])
+                restored = await Builder(caller, store, runner, health).state(sid)
+                self.assertTrue(restored["v2"]["needsUpdate"])
+                self.assertEqual(restored["planning"]["answers"]["imported.q_custom"]["state"], "unknown")
+                self.assertTrue(any(node["id"] == "Q_CUSTOM" for node in restored["planning"]["graph"]["nodes"]))
+
+    async def test_v2_creation_reports_whether_an_incomplete_write_is_active(self):
+        store = self.make_stores()[0]["memory"]
+        caller = Caller(OID, "Owner", "signed-in-user")
+        health = FixtureHealthModels((SUB, GROUP, "live"), (SUB, GROUP, "design"))
+        service = Builder(caller, store, TaskRunner(store, None, health), health)
+        group = health.builder_groups()[0]["id"]
+        state = await service.v2_start([], [health.builder_resources(group)[0]["id"]], group, "workload")
+        sid = state["sessionId"]
+        await store.claim_creation(caller.owner, sid, 1, {
+            "marker": "test", "proposalId": "v2-model", "target": state["target"],
+            "digest": "test", "at": "2026-12-01T00:00:00Z", "monitoringScopes": [],
+        })
+        for active in (True, False):
+            with self.subTest(active=active), mock.patch.object(builder_apply, "creation_running", return_value=active):
+                creation = (await service.state(sid))["creation"]
+                self.assertEqual(creation["status"], "creating")
+                self.assertEqual(creation["inProgress"], active)
+
     async def prepared(self, store):
         caller = Caller(OID, "Owner", "signed-in-user")
         sid = (await store.create_session(caller.owner, "Workload"))["id"]
@@ -291,3 +704,114 @@ class BuilderAccessTests(StoreCase):
         for tour, extra in [(None, {}), ("created", {"tour": "created"})]:
             with self.subTest(tour=tour):
                 self.assertEqual(await restored.open_model(sid, 2, tour), {"target": receipt["target"], **extra})
+
+    async def test_v3_unified_lifecycle_dynamic_workloads_steering_shuffle_reopen_and_apply(self):
+        for group_name, composition, lens in (
+            ("rg-web-stack", "r4-1", "graph75"),
+            ("rg-event-pipeline", "r4-3", "balanced"),
+            ("rg-ai-stack", "r4-6", "inputs70"),
+        ):
+            with self.subTest(stack=group_name, composition=composition):
+                store = self.make_stores()[0]["memory"]
+                caller = Caller(OID, "Owner", "signed-in-user")
+                health = FixtureHealthModels((SUB, GROUP, "live"), (SUB, GROUP, "design"))
+                runner = TaskRunner(store, FakeAgent(delay=0), health)
+                service = Builder(caller, store, runner, health)
+                group = next(g["id"] for g in health.builder_groups() if g["name"] == group_name)
+                resources = health.builder_resources(group)
+                state = await service.v3_start(
+                    [], [r["id"] for r in resources], group, f"hm-{group_name}", autoAnalyze=True,
+                )
+                sid = state["sessionId"]
+                await wait_for_builder(runner, caller.owner, sid)
+                state = await service.state(sid, "v3")
+                self.assertEqual(state["version"], "v3")
+                self.assertFalse(state["v3"]["baseline"])
+                self.assertTrue(state["v3"]["suggestedWorkloads"])
+                self.assertTrue(state["v3"]["suggestedOutcomes"])
+                self.assertGreaterEqual(len(state["v3"]["executionSteps"]), 3)
+                self.assertTrue(state["v3"]["questionTargets"])
+                self.assertTrue(state["v3"]["openQuestionIdsByNode"])
+                self.assertGreater(state["v3"]["readiness"]["score"], 0)
+                for entity in state["v3"]["preview"]["entities"]:
+                    self.assertIn(entity["provenance"], ("azure_verified", "inferred", "user_provided", "uncertain", "needs_input"))
+
+                # Steer with dynamic workload/outcome IDs, free-text instruction, and a batch edit.
+                first_workload = state["v3"]["suggestedWorkloads"][0]["id"]
+                first_outcome = state["v3"]["suggestedOutcomes"][0]["id"]
+                target_node = state["v3"]["preview"]["entities"][-1]["name"]
+                steered = await service.steer(
+                    sessionId=sid,
+                    instruction="Prioritize strict latency and keep alerts concise.",
+                    intent="latency",
+                    targetNodeIds=[target_node],
+                    selection={"workloadIds": [first_workload], "outcomeIds": [first_outcome]},
+                    edits=[{"questionId": "Q_WORKLOAD_COMPLETION", "response": {"state": "answered", "value": "stored"}}],
+                    requestId="steer-1",
+                    expectedLedgerCount=state["planning"]["ledgerCount"],
+                )
+                await wait_for_builder(runner, caller.owner, sid)
+                state = await service.state(sid, "v3")
+                self.assertFalse(state["v3"]["needsUpdate"])
+                self.assertEqual(state["planning"]["selection"]["workloadIds"], [first_workload])
+                self.assertEqual(state["planning"]["selection"]["outcomeIds"], [first_outcome])
+                self.assertEqual(state["planning"]["answers"]["agent.q_workload_completion"]["value"], "stored")
+                self.assertTrue(state["v3"]["steering"])
+                decision_entry = next(
+                    evt for evt in state["v3"]["activityEvents"]
+                    if evt["kind"] == "decision" and evt["questionId"] == "Q_WORKLOAD_COMPLETION"
+                )
+                self.assertTrue(decision_entry["editable"])
+                self.assertFalse(decision_entry["replaced"])
+
+                # Shuffle pressing gaps without triggering an unnecessary agent run or blocking review.
+                before_order = [gap["questionId"] for gap in state["v3"]["pressingGaps"]]
+                shuffled = await service.steer(sessionId=sid, shuffle=True, requestId="steer-shuffle")
+                self.assertFalse(shuffled["v3"]["needsUpdate"])
+                self.assertEqual(shuffled["v3"]["shuffleCursor"], 1)
+                if len(before_order) > 1:
+                    self.assertNotEqual([gap["questionId"] for gap in shuffled["v3"]["pressingGaps"]], before_order)
+
+                # Reopen prior decision by decisionId, then replace it and verify history tracking.
+                reopened = await service.steer(
+                    sessionId=sid, editDecisionId=decision_entry["decisionId"], requestId="steer-reopen",
+                )
+                self.assertFalse(reopened["v3"]["needsUpdate"])
+                self.assertEqual(reopened["v3"]["reopenedQuestionId"], "Q_WORKLOAD_COMPLETION")
+                await service.steer(
+                    sessionId=sid,
+                    editDecisionId=decision_entry["decisionId"],
+                    edits=[{"questionId": "Q_WORKLOAD_COMPLETION", "response": {"state": "answered", "value": "downstream"}}],
+                    requestId="steer-replace",
+                )
+                await wait_for_builder(runner, caller.owner, sid)
+                state = await service.state(sid, "v3")
+                decisions = [
+                    evt for evt in state["v3"]["activityEvents"]
+                    if evt["kind"] == "decision" and evt["questionId"] == "Q_WORKLOAD_COMPLETION"
+                ]
+                self.assertEqual(len(decisions), 2)
+                self.assertEqual(decisions[0]["value"], "downstream")
+                self.assertEqual(decisions[0]["previousValue"], "stored")
+                self.assertFalse(decisions[0]["replaced"])
+                self.assertTrue(decisions[1]["replaced"])
+
+                # Navigate to review with lens + composition persisted, preview, and apply cleanly.
+                reviewed = await service.v2_navigate(
+                    sid, "review", reviewFrom="active", lens=lens, composition=composition,
+                )
+                self.assertEqual(reviewed["v3"]["lens"], lens)
+                self.assertEqual(reviewed["v3"]["composition"], composition)
+                ledger_count = reviewed["planning"]["ledgerCount"]
+                preview = await service.preview(
+                    sessionId=sid, proposalSeq=reviewed["proposal"]["seq"],
+                    proposalId="v2-model", ledgerCount=ledger_count,
+                )
+                self.assertEqual(preview["structure"], "planned")
+                created = await service.create(
+                    sid, reviewed["proposal"]["seq"], "v2-model", True, ledger_count,
+                )
+                self.assertEqual(created["creation"]["status"], "created")
+                self.assertEqual(created["v3"]["readiness"]["score"], 10)
+                self.assertEqual(created["v3"]["readiness"]["maturity"], "applied")
+                await runner.shutdown()

@@ -21,7 +21,12 @@ function currentStep(state: BuilderState): Step {
   return "resources";
 }
 
-export function Builder({ initial, tools }: { initial: BuilderState; tools: BuilderTools }) {
+export function Builder({ initial, tools, onBusyChange, onSessionChange }: {
+  initial: BuilderState;
+  tools: BuilderTools;
+  onBusyChange?: (busy: boolean) => void;
+  onSessionChange?: (sessionId: string | null) => void;
+}) {
   const [state, setState] = useState(initial);
   const [manualStep, setManualStep] = useState<Step | null>(null);
   const [selected, setSelected] = useState("");
@@ -40,6 +45,9 @@ export function Builder({ initial, tools }: { initial: BuilderState; tools: Buil
   const created = state.creation?.status === "created";
   const pending = isRunning(analysis) || isRunning(proposal) || state.creation?.status === "creating";
   const reviewedPlanSeq = step === "workload" && analysis?.result ? analysis.seq : null;
+
+  useEffect(() => onBusyChange?.(Boolean(operation) || pending), [operation, pending, onBusyChange]);
+  useEffect(() => onSessionChange?.(state.sessionId), [state.sessionId, onSessionChange]);
 
   useEffect(() => {
     setState(initial);
@@ -179,6 +187,10 @@ export function Builder({ initial, tools }: { initial: BuilderState; tools: Buil
               }}
               initialRows={state.failedRevision?.builder.rows ?? proposal?.builder.rows ?? analysis.builder.rows ?? analysis.result.rows}
               busy={busy}
+              sessionId={state.sessionId}
+              planning={state.planning}
+              planningTools={tools}
+              onPlanning={planning => setState(current => ({ ...current, planning }))}
               onRevise={(rows, prompt) => {
                 const id = state.sessionId;
                 if (id) void act("Submitting your plan revision…", async () =>

@@ -241,7 +241,7 @@ class InstructionsTests(unittest.TestCase):
         design = full_instructions("design")
         for expected in [
             "`submit_result` enforces",
-            "lower-case kebab-case, never copied from the skills' examples",
+            "lower-case kebab-case, derived strictly from listed resources or repository files, never copied from the skills' examples",
             "`azureResourceId` is an id exactly as `group_resource_list` returned it",
             "resource entity below it",
             "names the listed resource or the repository file it rests on",
@@ -256,10 +256,24 @@ class InstructionsTests(unittest.TestCase):
             with self.subTest(expected):
                 self.assertIn(expected, design)
 
-    def test_the_instructions_name_every_word_the_examples_are_refused_for(self):
-        for word in EXAMPLE_WORDS:
-            with self.subTest(word):
-                self.assertIn(word, instructions_for("design").lower())
+    def test_instructions_and_skills_contain_no_vertical_use_case_bias(self):
+        bias = re.compile(
+            r"\b(?:shop|shopper|checkout|orders|orders-db|orders-api|storefront|purchase|purchases|ecommerce|document chat)\b",
+            re.IGNORECASE,
+        )
+        for task_type in TYPES:
+            with self.subTest(task_type=task_type):
+                self.assertIsNone(bias.search(full_instructions(task_type)))
+        for phase in ("analyze", "propose"):
+            for version in (None, "v2", "v3"):
+                with self.subTest(phase=phase, version=version):
+                    cfg = {"phase": phase, **({"version": version} if version else {})}
+                    self.assertIsNone(bias.search(instructions_for("design", builder=cfg)))
+        for path in sorted(SKILLS_DIR.rglob("*")):
+            if path.is_file() and path.name != "LICENSE":
+                with self.subTest(skill_file=path.relative_to(SKILLS_DIR).as_posix()):
+                    text = path.read_text(encoding="utf-8")
+                    self.assertIsNone(bias.search(text), f"vertical bias in {path}")
 
     def test_the_sentence_the_instructions_ask_for_is_one_the_rule_accepts(self):
         self.assertIn(f'"{INFERRED_SENTENCE}"', instructions_for("design"))

@@ -123,6 +123,10 @@ class MemorySessionsStore:
         self._events = {}
         self._applies = {}
         self._creations = {}
+        self._planning_events = {}
+        self._planning_snapshots = {}
+        self._planning_imports = {}
+        self._builder_v2 = {}
 
     def _seqs(self, owner, sid):
         return sorted(seq for (o, s, seq) in self._tasks if (o, s) == (owner, sid))
@@ -216,6 +220,45 @@ class MemorySessionsStore:
 
     async def read_applies(self, owner, sid, seq):
         return [json.loads(line) for line in self._applies.get((owner, sid, seq), [])]
+
+    async def append_planning_event(self, owner, sid, event):
+        if (owner, sid) not in self._sessions:
+            raise SessionNotFound(sid)
+        stored = self._planning_events.setdefault((owner, sid), [])
+        value = {"seq": len(stored) + 1, **event}
+        stored.append(dumps(value))
+        return json.loads(stored[-1])
+
+    async def read_planning_events(self, owner, sid, after=0):
+        events = [json.loads(line) for line in self._planning_events.get((owner, sid), [])]
+        return [event for event in events if event["seq"] > after]
+
+    async def save_planning_snapshot(self, owner, sid, snapshot):
+        if (owner, sid) not in self._sessions:
+            raise SessionNotFound(sid)
+        self._planning_snapshots[(owner, sid)] = dumps(snapshot)
+
+    async def load_planning_snapshot(self, owner, sid):
+        text = self._planning_snapshots.get((owner, sid))
+        return json.loads(text) if text else None
+
+    async def save_planning_imports(self, owner, sid, imports):
+        if (owner, sid) not in self._sessions:
+            raise SessionNotFound(sid)
+        self._planning_imports[(owner, sid)] = dumps(imports)
+
+    async def load_planning_imports(self, owner, sid):
+        text = self._planning_imports.get((owner, sid))
+        return json.loads(text) if text else []
+
+    async def save_builder_v2(self, owner, sid, state):
+        if (owner, sid) not in self._sessions:
+            raise SessionNotFound(sid)
+        self._builder_v2[(owner, sid)] = dumps(state)
+
+    async def load_builder_v2(self, owner, sid):
+        text = self._builder_v2.get((owner, sid))
+        return json.loads(text) if text else None
 
 
 @traced
@@ -425,3 +468,53 @@ class BlobSessionsStore:
 
     async def read_applies(self, owner, sid, seq):
         return await asyncio.to_thread(self._lines, f"{home(owner)}/{sid}/tasks/{seq}/applies.jsonl")
+
+    async def append_planning_event(self, owner, sid, event):
+        name = f"{home(owner)}/{sid}/planning/answers.jsonl"
+
+        def append():
+            self._summary_of(owner, sid)
+            existing = self._lines(name)
+            value = {"seq": len(existing) + 1, **event}
+            self._append(name, value)
+            return value
+
+        return await asyncio.to_thread(append)
+
+    async def read_planning_events(self, owner, sid, after=0):
+        lines = await asyncio.to_thread(self._lines, f"{home(owner)}/{sid}/planning/answers.jsonl")
+        return [event for event in lines if event["seq"] > after]
+
+    async def save_planning_snapshot(self, owner, sid, snapshot):
+        def save():
+            self._summary_of(owner, sid)
+            self._write(f"{home(owner)}/{sid}/planning/snapshot.json", snapshot)
+        await asyncio.to_thread(save)
+
+    async def load_planning_snapshot(self, owner, sid):
+        return await asyncio.to_thread(
+            self._read_json, f"{home(owner)}/{sid}/planning/snapshot.json"
+        )
+
+    async def save_planning_imports(self, owner, sid, imports):
+        def save():
+            self._summary_of(owner, sid)
+            self._write(f"{home(owner)}/{sid}/planning/imports.json", imports)
+        await asyncio.to_thread(save)
+
+    async def load_planning_imports(self, owner, sid):
+        value = await asyncio.to_thread(
+            self._read_json, f"{home(owner)}/{sid}/planning/imports.json"
+        )
+        return value if isinstance(value, list) else []
+
+    async def save_builder_v2(self, owner, sid, state):
+        def save():
+            self._summary_of(owner, sid)
+            self._write(f"{home(owner)}/{sid}/builder/v2.json", state)
+        await asyncio.to_thread(save)
+
+    async def load_builder_v2(self, owner, sid):
+        return await asyncio.to_thread(
+            self._read_json, f"{home(owner)}/{sid}/builder/v2.json"
+        )

@@ -1,9 +1,8 @@
 """What ties a result to this workload: names, resources and queries must come from what the run saw.
 
-The skill templates teach structure with a fictional storefront, and a model copies what it was shown. So a result may
-not reuse the examples' words unless this workload has them, every added resource entity points at a resource the run
-listed, every flow or component has a resource below it and names its evidence, and a new signal is proposed only when
-its exact query ran. Everything here is a calculation over a result and what the run recorded."""
+A result may not invent unprompted vertical or template example words unless this workload has them, every added resource
+entity points at a resource the run listed, every flow or component has a resource below it and names its evidence, and a
+new signal is proposed only when its exact query ran. Everything here is a calculation over a result and what the run recorded."""
 
 from __future__ import annotations
 
@@ -33,15 +32,27 @@ def stem(word: str) -> str:
     return word[:-1] if len(word) > 3 and word.endswith("s") and not word.endswith("ss") else word
 
 
-# Words of the examples that name infrastructure or ordinary activity rather than the fictional storefront: blocking
-# them would reject ordinary designs.
+# Words of the templates that name generic infrastructure or neutral structure rather than a domain bias: blocking
+# them would reject ordinary neutral designs.
 GENERIC_WORDS = frozenset(
     stem(word)
     for word in (
-        "5xx api app assigned azure browse browsing cache complete cpu database definition error failed health http "
-        "illustrative load model optional percent processing redis request root server service shared sql system usage web"
+        "5xx alert api app assigned average azure browse browsing cache complete component count cpu data database "
+        "definition degraded error failed flow health http illustrative index ingress latency load maximum metric "
+        "minute model optional percent primary processing query read record redis request resource response root "
+        "secondary server service shared signal sql store submit system target total unhealthy usage web work "
+        "worker workload write"
     ).split()
 )
+
+# Unprompted business-vertical words that must never leak into a neutral workload unless its own resources,
+# instruction or cloned repository use them.
+VERTICAL_BIAS_WORDS = {
+    stem(word): "vertical domain example"
+    for word in (
+        "catalog", "checkout", "ecommerce", "order", "product", "purchase", "shop", "shopper", "storefront",
+    )
+}
 
 
 def words_of(text: str) -> list[str]:
@@ -80,8 +91,8 @@ def load_templates(skills_dir: Path) -> list[str]:
     return [path.read_text(encoding="utf-8") for path in sorted(skills_dir.glob("*/templates/*")) if path.is_file()]
 
 
-EXAMPLE_WORDS = example_words(load_templates(SKILLS_DIR))
-if not EXAMPLE_WORDS:
+EXAMPLE_WORDS = {**VERTICAL_BIAS_WORDS, **example_words(load_templates(SKILLS_DIR))}
+if not load_templates(SKILLS_DIR):
     raise RuntimeError(f"no skill templates found under {SKILLS_DIR}: the example names cannot be told from this workload's")
 
 
@@ -312,7 +323,7 @@ def example_problems(result: Mapping[str, Any], record: RunRecord, repo: RepoSca
     if not hits:
         return []
     return [
-        f"{listing(hits)}: these words come from the examples of the skill templates (a fictional storefront), not from "
+        f"{listing(hits)}: these words come from examples of the skill templates or an unprompted business vertical, not from "
         f"this workload. Name flows, components and signals from the resources the run listed ({listing(record.listed.values())}) "
         "or from files of the cloned repository; an example word is allowed only where a resource name, the instruction or "
         "the repository uses it"

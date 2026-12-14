@@ -62,6 +62,9 @@ param decgenuiAccessKey string = ''
 @description('Object ID of the hosted agent identity. Empty until the agent exists: the agent deploy script sets it as an azd environment value, and the web app uses it to recognise the agent\'s token requests.')
 param foundryAgentPrincipalId string = ''
 
+@description('Name of an existing Monitoring Metrics Publisher assignment for the Foundry project. Empty uses the deterministic assignment name.')
+param foundryAppInsightsRoleAssignmentName string = ''
+
 var tags = {
   'azd-env-name': environmentName
   workload: 'azure-health-model-demo'
@@ -143,6 +146,7 @@ module foundry 'modules/foundry.bicep' = {
     modelDeploymentCapacity: modelDeploymentCapacity
     registryName: foundation.outputs.registryName
     applicationInsightsName: foundation.outputs.applicationInsightsName
+    appInsightsRoleAssignmentName: foundryAppInsightsRoleAssignmentName
     identityId: foundation.outputs.identityId
     identityPrincipalId: foundation.outputs.identityPrincipalId
     deployerPrincipalId: principalId
@@ -501,12 +505,42 @@ module eventHubDiagnostics 'modules/event-hub-diagnostics.bicep' = {
     storageAccountName: storage.outputs.storageName
     vnetName: 'vnet-${namePrefix}'
     privateEndpointName: 'pe-${namePrefix}-blob'
-    privateDnsZoneName: 'privatelink.blob.${environment().suffixes.storage}'
     subnetNetworkSecurityGroupIds: foundation.outputs.subnetNetworkSecurityGroupIds
     workspaceName: 'law-${namePrefix}'
     applicationInsightsName: foundation.outputs.applicationInsightsName
     healthModelName: healthModel.outputs.modelName
     designHealthModelName: designHealthModel.outputs.modelName
+  }
+}
+
+module logAnalyticsMetricsDiagnostics 'modules/log-analytics-metrics-diagnostics.bicep' = {
+  scope: rg
+  name: 'log-analytics-metrics-diagnostics'
+  params: {
+    workspaceId: foundation.outputs.workspaceId
+    webContainerAppName: web.outputs.containerAppName
+    mcpContainerAppName: mcp.outputs.containerAppName
+    foundryAccountName: foundry.outputs.accountName
+  }
+}
+
+module grafanaHealthDashboard 'modules/grafana-health-dashboard.bicep' = {
+  scope: rg
+  name: 'grafana-health-dashboard'
+  params: {
+    location: location
+    dashboardName: 'dash-${namePrefix}-health-model'
+    tags: tags
+    logAnalyticsWorkspaceId: foundation.outputs.workspaceId
+    webContainerAppName: web.outputs.containerAppName
+    mcpContainerAppName: mcp.outputs.containerAppName
+    foundryProjectName: foundry.outputs.projectName
+    foundryAccountName: foundry.outputs.accountName
+    sessionsStorageAccountName: storage.outputs.storageName
+    healthModelName: healthModel.outputs.modelName
+    appRoleName: namePrefix
+    availabilityTestName: availabilityTests.outputs.availabilityTestName
+    mcpAvailabilityTestName: availabilityTests.outputs.mcpAvailabilityTestName
   }
 }
 
@@ -554,3 +588,5 @@ output MCP_URL string = 'https://${mcp.outputs.fqdn}/'
 output FOUNDRY_AGENT_PRINCIPAL_ID string = foundryAgentPrincipalId
 output EVENT_HUB_NAMESPACE_NAME string = eventHub.outputs.namespaceName
 output EVENT_HUB_NAME string = eventHub.outputs.eventHubName
+output GRAFANA_DASHBOARD_NAME string = grafanaHealthDashboard.outputs.dashboardName
+output GRAFANA_DASHBOARD_ID string = grafanaHealthDashboard.outputs.dashboardId

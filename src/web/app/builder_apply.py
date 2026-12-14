@@ -20,6 +20,11 @@ PREFIX = re.compile(r"[a-zA-Z](?:[a-zA-Z0-9-]{0,25}[a-zA-Z0-9])?")
 locks = weakref.WeakValueDictionary()
 
 
+def creation_running(owner, sid, seq):
+    lock = locks.get((owner, sid, seq))
+    return bool(lock and lock.locked())
+
+
 class BuilderConflict(ValueError):
     pass
 

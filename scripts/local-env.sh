@@ -10,6 +10,21 @@ set -euo pipefail
 # Emits nothing unless every value resolves, so a half-provisioned environment can never
 # produce a partially configured process.
 
+if [[ "${1:-}" == "--offline" ]]; then
+  cat <<'EOF'
+export AUTH_MODE=local
+export AZURE_SUBSCRIPTION_ID=00000000-0000-0000-0000-000000000000
+export AZURE_RESOURCE_GROUP=rg-local
+export HEALTH_MODEL_NAME=hm-local
+export HEALTH_MODEL_DESIGN_NAME=hm-local-design
+export FOUNDRY_AGENT_NAME=health-model-agent
+export SESSIONS_CONTAINER_URL=memory:
+export FOUNDRY_PROJECT_ENDPOINT=fake:
+export APPLICATIONINSIGHTS_CONNECTION_STRING='InstrumentationKey=00000000-0000-0000-0000-000000000000;IngestionEndpoint=http://127.0.0.1:9/'
+EOF
+  exit 0
+fi
+
 require_command() {
   command -v "$1" >/dev/null 2>&1 || {
     printf 'LOCAL_ENV_FAIL required command not found: %s\n' "$1" >&2

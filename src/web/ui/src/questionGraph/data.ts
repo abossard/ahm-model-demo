@@ -24,6 +24,8 @@ const EVIDENCE_STATES = new Set(["observed", "absent", "denied", "unsupported", 
 const ANSWER_STATES = new Set(["unanswered", "answered", "unknown", "declined"]);
 const RESOLUTION_CHANNELS = new Set(["inventory", "reader", "measurement", "assumption", "user"]);
 const PROPOSAL_MODES = new Set(["none", "prefill", "assumption"]);
+const ORIGINS = new Set(["catalog", "agent"]);
+const SCHEMA_MAJOR_2 = /^2\.\d+\.\d+$/;
 
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -154,6 +156,14 @@ function requirement(value: unknown): value is ResourceRequirement {
     value.anyOf.length > 0 && value.anyOf.every(nonEmptyString);
 }
 
+function architectureFlavors(value: unknown): boolean {
+  if (!record(value)) return false;
+  const entries = Object.entries(value);
+  return entries.length > 0 && entries.every(([key, list]) =>
+    nonEmptyString(key) && Array.isArray(list) && list.length > 0 &&
+    strings(list) && list.every(nonEmptyString));
+}
+
 function node(value: unknown): value is GraphNode {
   if (!record(value)) return false;
   const noQuestionMetadata =
@@ -165,12 +175,16 @@ function node(value: unknown): value is GraphNode {
     value.answerState === undefined &&
     value.answerValue === undefined &&
     value.proposalMode === undefined &&
+    value.proposalSource === undefined &&
     value.priorityFactors === undefined;
   const base = hasOnlyKeys(value, [
     "id", "kind", "title", "summary", "description", "sourceClass", "resolution", "confidence",
-    "priority", "tags", "resourceTypes", "evidence", "children", "evidenceState", "observedAt",
-    "resourceRequirements", "workloadClasses", "triggerTypes", "question", "decisionKey", "dependsOn", "suppressedByAbsentEvidence",
-    "resolutionChannel", "answerState", "answerValue", "proposalMode", "priorityFactors",
+    "priority", "tags", "resourceTypes", "resourceIds", "architectureFlavors", "origin",
+    "evidence", "children", "evidenceState", "observedAt",
+    "resourceRequirements", "workloadClasses", "triggerTypes",
+    "preferredWorkloadClasses", "preferredResourceTypes",
+    "question", "decisionKey", "dependsOn", "suppressedByAbsentEvidence",
+    "resolutionChannel", "answerState", "answerValue", "proposalMode", "proposalSource", "priorityFactors",
   ]) &&
     nonEmptyString(value.id) &&
     typeof value.kind === "string" && KINDS.has(value.kind) &&
@@ -183,6 +197,9 @@ function node(value: unknown): value is GraphNode {
     finiteNumber(value.priority) &&
     strings(value.tags) &&
     (value.resourceTypes === undefined || strings(value.resourceTypes) && value.resourceTypes.every(nonEmptyString)) &&
+    (value.resourceIds === undefined || strings(value.resourceIds) && value.resourceIds.every(nonEmptyString)) &&
+    (value.architectureFlavors === undefined || architectureFlavors(value.architectureFlavors)) &&
+    (value.origin === undefined || typeof value.origin === "string" && ORIGINS.has(value.origin)) &&
     (value.evidence === undefined || (Array.isArray(value.evidence) && value.evidence.every(evidence))) &&
     (value.children === undefined || strings(value.children)) &&
     (value.evidenceState === undefined || typeof value.evidenceState === "string" && EVIDENCE_STATES.has(value.evidenceState)) &&
@@ -192,6 +209,8 @@ function node(value: unknown): value is GraphNode {
     if (!(value.resourceRequirements === undefined &&
       value.workloadClasses === undefined &&
       value.triggerTypes === undefined &&
+      value.preferredWorkloadClasses === undefined &&
+      value.preferredResourceTypes === undefined &&
       question(value.question) &&
       nonEmptyString(value.decisionKey) &&
       strings(value.dependsOn) &&
@@ -199,8 +218,10 @@ function node(value: unknown): value is GraphNode {
       typeof value.resolutionChannel === "string" && RESOLUTION_CHANNELS.has(value.resolutionChannel) &&
       typeof value.answerState === "string" && ANSWER_STATES.has(value.answerState) &&
       typeof value.proposalMode === "string" && PROPOSAL_MODES.has(value.proposalMode) &&
+      (value.proposalSource === undefined || value.proposalSource === "agent") &&
       priorityFactors(value.priorityFactors))) return false;
     if ((value.proposalMode === "none") !== (value.question.widget.proposed === undefined)) return false;
+    if (value.proposalSource === "agent" && value.question.widget.proposed === undefined) return false;
     if (value.proposalMode === "assumption" && value.resolutionChannel !== "assumption") return false;
     return value.answerState === "answered"
       ? questionValueFits(value.question.widget, value.answerValue)
@@ -212,11 +233,19 @@ function node(value: unknown): value is GraphNode {
       (value.resourceRequirements === undefined ||
         Array.isArray(value.resourceRequirements) && value.resourceRequirements.every(requirement)) &&
       (value.workloadClasses === undefined ||
-        Array.isArray(value.workloadClasses) && value.workloadClasses.length > 0 && strings(value.workloadClasses));
+        Array.isArray(value.workloadClasses) && value.workloadClasses.length > 0 && strings(value.workloadClasses)) &&
+      (value.preferredWorkloadClasses === undefined ||
+        Array.isArray(value.preferredWorkloadClasses) && value.preferredWorkloadClasses.length > 0 &&
+        strings(value.preferredWorkloadClasses)) &&
+      (value.preferredResourceTypes === undefined ||
+        Array.isArray(value.preferredResourceTypes) && value.preferredResourceTypes.length > 0 &&
+        strings(value.preferredResourceTypes));
   }
   if (value.kind === "scenario") {
     const requirements = value.resourceRequirements;
-    return Array.isArray(requirements) &&
+    return value.preferredWorkloadClasses === undefined &&
+      value.preferredResourceTypes === undefined &&
+      Array.isArray(requirements) &&
       requirements.length > 0 &&
       requirements.every(requirement) &&
       Array.isArray(value.workloadClasses) &&
@@ -228,7 +257,9 @@ function node(value: unknown): value is GraphNode {
       value.triggerTypes.every(type =>
         requirements.some(group => group.anyOf.includes(type)));
   }
-  if (value.resourceRequirements !== undefined || value.workloadClasses !== undefined || value.triggerTypes !== undefined) return false;
+  if (value.resourceRequirements !== undefined || value.workloadClasses !== undefined ||
+      value.triggerTypes !== undefined || value.preferredWorkloadClasses !== undefined ||
+      value.preferredResourceTypes !== undefined) return false;
   if (value.kind === "evidence") {
     return typeof value.evidenceState === "string" && EVIDENCE_STATES.has(value.evidenceState);
   }
@@ -237,9 +268,11 @@ function node(value: unknown): value is GraphNode {
 
 function workloadClass(value: unknown): value is WorkloadClass {
   if (!record(value) ||
-      !hasOnlyKeys(value, ["id", "label", "architectures"]) ||
+      !hasOnlyKeys(value, ["id", "label", "architectures", "recommendedResourceTypes"]) ||
       !nonEmptyString(value.id) ||
       !nonEmptyString(value.label) ||
+      (value.recommendedResourceTypes !== undefined &&
+        (!strings(value.recommendedResourceTypes) || !value.recommendedResourceTypes.every(nonEmptyString))) ||
       !Array.isArray(value.architectures) ||
       value.architectures.length === 0 ||
       !value.architectures.every(item =>
@@ -251,11 +284,13 @@ function workloadClass(value: unknown): value is WorkloadClass {
 
 function resource(value: unknown): value is ResourceOption {
   return record(value) &&
-    hasOnlyKeys(value, ["id", "name", "type", "sampleName"]) &&
+    hasOnlyKeys(value, ["id", "name", "type", "sampleName", "workloadClasses"]) &&
     nonEmptyString(value.id) &&
     nonEmptyString(value.name) &&
     nonEmptyString(value.type) &&
-    typeof value.sampleName === "string";
+    typeof value.sampleName === "string" &&
+    (value.workloadClasses === undefined ||
+      strings(value.workloadClasses) && value.workloadClasses.every(nonEmptyString));
 }
 
 function edge(value: unknown): value is GraphEdge {
@@ -298,7 +333,7 @@ function hasQuestionDependencyCycle(nodes: readonly GraphNode[]): boolean {
 function graph(value: unknown): value is QuestionGraph {
   if (!record(value) ||
       !hasOnlyKeys(value, ["schema_version", "title", "summary", "workloadClasses", "resources", "nodes", "edges", "research"]) ||
-      value.schema_version !== "2.0.0" ||
+      typeof value.schema_version !== "string" || !SCHEMA_MAJOR_2.test(value.schema_version) ||
       !nonEmptyString(value.title) ||
       !nonEmptyString(value.summary) ||
       !Array.isArray(value.workloadClasses) || value.workloadClasses.length === 0 ||
@@ -313,14 +348,29 @@ function graph(value: unknown): value is QuestionGraph {
   const nodeKinds = new Map(value.nodes.map(item => [item.id, item.kind]));
   const evidenceIdSet = new Set(value.nodes.filter(item => item.kind === "evidence").map(item => item.id));
   const workloadIds = new Set(value.workloadClasses.map(item => item.id));
+  const architecturesByWorkload = new Map(
+    value.workloadClasses.map(item => [item.id, new Set(item.architectures.map(arch => arch.id))] as const),
+  );
   const resourceTypes = new Set(value.resources.map(item => item.type));
   return new Set(nodeIds).size === nodeIds.length &&
     new Set(edgeIds).size === edgeIds.length &&
     workloadIds.size === value.workloadClasses.length &&
+    value.workloadClasses.every(item =>
+      (item.recommendedResourceTypes ?? []).every(type => resourceTypes.has(type))) &&
+    value.resources.every(item =>
+      (item.workloadClasses ?? []).every(id => workloadIds.has(id))) &&
     value.nodes.every(item => (item.resourceTypes ?? []).every(type => resourceTypes.has(type))) &&
+    value.nodes.every(item => !item.architectureFlavors ||
+      Object.entries(item.architectureFlavors).every(([workloadId, flavors]) => {
+        const known = architecturesByWorkload.get(workloadId);
+        return Boolean(known && flavors.every(flavor => known.has(flavor)));
+      })) &&
     value.nodes.every(item => item.kind !== "scenario" && item.kind !== "outcome" ||
       (item.workloadClasses ?? []).every(id => workloadIds.has(id)) &&
-      (item.resourceRequirements ?? []).every(group => group.anyOf.every(type => resourceTypes.has(type)))) &&
+      (item.resourceRequirements ?? []).every(group => group.anyOf.every(type => resourceTypes.has(type))) &&
+      (item.kind !== "outcome" ||
+        (item.preferredWorkloadClasses ?? []).every(id => workloadIds.has(id)) &&
+        (item.preferredResourceTypes ?? []).every(type => resourceTypes.has(type)))) &&
     value.edges.every(item => nodeIdSet.has(item.source) && nodeIdSet.has(item.target)) &&
     value.edges.every(item => {
       const source = nodeKinds.get(item.source);

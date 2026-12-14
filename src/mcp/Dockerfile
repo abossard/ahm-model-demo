@@ -4,9 +4,9 @@
 ARG AZMCP_SDK=10.0.403
 FROM mcr.microsoft.com/dotnet/sdk:${AZMCP_SDK} AS azmcp
 ARG AZMCP_REPO=https://github.com/abossard/mcp.git
-# A commit, not a branch: a push to the branch abossard/healthmodels-inspect must not change a deployed image. To move
+# A commit, not a branch: a push to the branch andre/cloudhealth-build-lean must not change a deployed image. To move
 # to a newer head, set the new commit here and check AZMCP_SDK against its global.json.
-ARG AZMCP_REF=b844ad32aa998647ede5368e30512d3901e37770
+ARG AZMCP_REF=24c55702a2b31488cdb6e565a2abd97c3fd4fcaa
 WORKDIR /src
 RUN git init -q . \
  && git fetch -q --depth 1 "$AZMCP_REPO" "$AZMCP_REF" \

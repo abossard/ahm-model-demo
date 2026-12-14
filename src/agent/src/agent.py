@@ -51,6 +51,7 @@ from tools import (
     TaskTools,
     find_envelope,
     forced_result,
+    inspect_complete,
     submission_tool,
     target_name,
 )
@@ -250,12 +251,7 @@ class InspectWindow(FunctionMiddleware):
                 context.arguments = arguments
             await call_next()
             if window is not None:
-                # azmcp returns an inspect envelope even when the requested range has no events.
-                try:
-                    entities = json.loads(result_text(context.result))["results"]["entities"]
-                except (ValueError, TypeError, KeyError):
-                    return
-                if isinstance(entities, list):
+                if inspect_complete(result_text(context.result), arguments.get("include")):
                     record.history_window = widened(record.history_window, window)
             return
         await call_next()

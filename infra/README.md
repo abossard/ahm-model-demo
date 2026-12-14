@@ -35,7 +35,7 @@ Health Models.
   destination requires all three rights. The template does not output connection strings or keys.
 - `event-hub-diagnostics.bicep` creates one `to-event-hub` diagnostic setting on both Container Apps, the Container Apps
   environment, ACR, the Foundry account and project, the storage account and blob service, VNet, private endpoint,
-  private DNS zone, subnet network security groups attached in the same resource group, Log Analytics, Application Insights, and both health models.
+  subnet network security groups attached in the same resource group, Log Analytics, Application Insights, and both health models.
 - Each supported resource sends `allLogs` and `AllMetrics`; metrics-only and logs-only resources send what the service
   exposes. Web tests and action groups do not support diagnostic settings.
 - `subscription-monitoring.bicep` sends Administrative, ServiceHealth, ResourceHealth and Alert activity categories to
@@ -104,6 +104,8 @@ Health Models.
   reference fails open.
 - Roles in Bicep: the project identity gets Foundry User on the account and AcrPull on the registry. The web
   identity gets Foundry Agent Consumer on the project. The deployer (`principalId`) gets Foundry Project Manager.
+- For an existing project telemetry grant, set `FOUNDRY_APP_INSIGHTS_ROLE_ASSIGNMENT_NAME` with `azd env set` to its assignment name.
+  Provisioning reuses that grant. Leave this value unset for a new grant.
 - The hosted agent runs under its own Entra agent identity and has no Azure role. Its tools run in the MCP server as
   the signed-in user.
 
@@ -369,9 +371,9 @@ account of a second directory and a personal account that owns an Azure subscrip
 
 - `src/mcp/Dockerfile` builds `azmcp` from `AZMCP_REPO` and `AZMCP_REF` (build arg defaults) on the .NET SDK image
   `AZMCP_SDK`, an exact tag such as `10.0.403`, because the floating `sdk:10.0` tag broke the build. `AZMCP_REF` is a
-  commit of the branch `abossard/healthmodels-inspect`, not the branch, so a push to the branch changes no deployed
+  commit of the branch `andre/cloudhealth-build-lean`, not the branch, so a push to the branch changes no deployed
   image. To move to a newer head, resolve it with `git ls-remote https://github.com/abossard/mcp.git
-  refs/heads/abossard/healthmodels-inspect`, set it as the default and keep `AZMCP_SDK` in step with the `sdk.version`
+  refs/heads/andre/cloudhealth-build-lean`, set it as the default and keep `AZMCP_SDK` in step with the `sdk.version`
   in the `global.json` of that commit. The runtime is the chiseled `runtime-deps` image, with
   invariant globalization (no ICU) and a non-root user. To build another source, change the defaults in the
   Dockerfile: azd passes no build args, and an unset one would blank the default.

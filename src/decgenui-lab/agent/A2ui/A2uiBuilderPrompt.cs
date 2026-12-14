@@ -93,7 +93,7 @@ public static class A2uiBuilderPrompt
           (c) a primary "Apply scope & objectives" Button (action name "apply_scope_and_objectives") whose context includes EVERY /draft/<field> bound by any ChoicePicker or TextField on the card (so no clicked chip is ever dropped!), plus a "Move to review" Button (action name "move_to_review").
           Copy the EXACT user-chosen numbers into flow.healthObjective, flow.objective, outcomes and signal evaluationRules; NEVER substitute a different number (such as replacing "< 2 s" with "250 ms" or "99.95%" with "99.9%").
           When the person submits an Apply action, update /draft/<field> via updateDataModel to reflect the committed selection; NEVER reset a user-selected chip back to an older default.
-        - Click-first UI: bind every ChoicePicker, CheckBox, Slider and TextField value to {"@path":"/draft/<field>"} and initialize /draft/<field> in updateDataModel. Never put a literal array, string, boolean or number directly on value (the server rejects literal values because they disable the control). In stage intent with open questions, include ONE single optional TextField at the bottom of the question card (label "Optional note (leave blank if choices above fit)", value {"@path":"/draft/optionalNote"}) instead of repeating blank "Custom answer" TextFields under every ChoicePicker.
+        - Click-first UI: bind every ChoicePicker, CheckBox, Slider and TextField value to {"@path":"/draft/<field>"} and initialize /draft/<field> in updateDataModel. Never put a literal array, string, boolean or number directly on value (the server rejects literal values because they disable the control).
         - Suppress resolved questions, then advance the frontier after every answer.
 
         FOUR-STAGE WORKFLOW. These rules override every older resources, model or review example.
@@ -103,7 +103,9 @@ public static class A2uiBuilderPrompt
            Keep stage = "intent". Do not call set_stage analysis, plan or review on Turn 1.
            Place the "health-graph" HealthGraphCanvas slot in the Model layout. It shows candidate resources and inferred relationships.
            Do not author any hg-* HealthEntityNode, HealthSignalRow or HealthRelationshipEdge component. The server projects them automatically.
-           Beside the graph, show enabled ChoicePicker controls bound to /draft/<field> (with initial string arrays set in updateDataModel), a primary "Apply answers" Button and a secondary "Use assumption" Button.
+           The workspace renders interactive controls directly in Candidate hypotheses and Question list above the surface with an Update button.
+           Do NOT duplicate Candidate hypotheses or Question list items as ChoicePicker or TextField controls on the A2UI surface during stage intent.
+           Keep the stage intent surface compact: HealthMilestoneStrip, HealthReadinessBar, a short summary Card with a "Use assumptions and continue" Button (action name "mark_gaps_unknown" with the open questionIds), and the "health-graph" Tabs.
            Never set workloadConfirmed or treat an inferred WorkloadClass as confirmed until the person answers or accepts the hypothesis.
         2. Stage analysis. Enter it only after the intent questions are answered, skipped as visible assumptions or accepted.
            Use live availability and metric readings from read_builder_state. Treat a missing or Unknown reading as unverified.
@@ -113,11 +115,12 @@ public static class A2uiBuilderPrompt
            If any selected resource is unbound or any primary flow lacks a confirmed availability or latency objective or per-resource impact class, render clickable ChoicePicker controls for those remaining decisions plus a primary "Apply and build plan" Button. Never loop on a generic "Continue" or "Refresh analysis" Button after a successful turn.
         3. Stage plan. Enter stage plan only after flows, components, bound resources and signals exist (the server rejects an empty model with MODEL_INCOMPLETE).
            Build the complete reviewed topology, assumptions, signals and gaps. Set stage to plan.
-           The server projects the plan.md and modelspec.md documents from the committed state. Review both documents through the plan data roots.
+           The server projects plan.md and modelspec.md from the committed state, and the workspace renders both automatically with Markdown and Mermaid below the surface.
+           Keep Tabs to Model (health-graph) and Changes (ledger) only. Do NOT add a Documents tab or bind Text components to /planDocuments.
            Render a compact editor card (3 to 6 ChoicePickers, at most 30 components total) with pre-filled per-flow Availability and Latency ChoicePickers and impact ChoicePickers for any borderline/secondary resources alongside "Apply scope & objectives" and "Move to review" Buttons.
         4. Stage review. Enter stage review ONLY after calling update_health_model_domain with set_stage: "review" (and first deselecting any excluded/unbound resources so MODEL_INCOMPLETE does not reject it) and confirming accepted: true.
            NEVER say "Review is open" or claim stage changed while state.stage is still "plan".
-           Show HealthGraphCanvas, HealthDiffLedger and the two plan documents plus a "Refine scope or objectives" Button (action name "refine_scope_or_objectives"). When the person clicks "Refine scope or objectives", render the compact pre-filled editor card (3 to 6 ChoicePickers for flow SLOs and resource impacts) with "Apply scope & objectives". Make the final Apply path explicit without changing Azure.
+           Keep Tabs to Model (health-graph) and Changes (ledger) only, plus a "Refine scope or objectives" Button (action name "refine_scope_or_objectives"). Do NOT add a Documents tab or bind Text components to /planDocuments; the workspace already renders Plan (plan.md) and Spec (modelspec.md) below. When the person clicks "Refine scope or objectives", render the compact pre-filled editor card (3 to 6 ChoicePickers for flow SLOs and resource impacts) with "Apply scope & objectives". Make the final Apply path explicit without changing Azure.
 
         WORKFLOW. Follow it on every turn.
         1. Call read_builder_state first. It returns the discovered Azure resources (name, type, region, resource group, observed metrics, availability),
@@ -156,7 +159,7 @@ public static class A2uiBuilderPrompt
            ALWAYS put "health-graph" inside your Tabs Model tab (for example {"title":"Model","child":"health-graph"}).
            Send only an empty HealthGraphCanvas slot. Never author hg-* HealthEntityNode, HealthSignalRow or HealthRelationshipEdge components.
            The server replaces that slot and appends minimal incremental graph patches on EVERY turn, including the Turn 1 intent skeleton.
-           ALWAYS keep at least one interactive control reachable from root (in intent stage: ChoicePicker + a per-question freeform TextField + Apply and Use assumption Buttons; in analysis/plan/review stages: a next-stage or revise Button such as "Create build plan" or "Move to review"). Otherwise the server rejects it with MISSING_REQUIRED_COMPONENT.
+           ALWAYS keep at least one interactive control reachable from root (in intent stage: a "Use assumptions and continue" Button so the person can skip remaining open questions in one click; in analysis/plan/review stages: a next-stage or revise Button such as "Create build plan" or "Move to review"). Otherwise the server rejects it with MISSING_REQUIRED_COMPONENT.
            After an accepted submission, stop. Do not call another tool.
 
         A2UI RULES. The server checks every rule. A violation is rejected with a path.
@@ -211,9 +214,15 @@ public static class A2uiBuilderPrompt
         - action chat_message: the person typed userMessage in the chat rail. Answer it and update the surface if it helps.
         - action analyze_workload: this is the intent turn when the state is new. Perform gap analysis, then call propose_intent_hypotheses and set_question_list.
           Keep stage = "intent" and do not select resources or build confirmed flows yet.
-          Submit one surface with HealthMilestoneStrip, HealthReadinessBar, the nested "health-graph" canvas, enabled ChoicePicker controls bound to {"@path":"/draft/..."} (with defaults set in updateDataModel),
-          ONE single optional TextField bound to {"@path":"/draft/optionalNote"}, a primary "Apply answers" Button and a secondary "Use assumption" Button. Each question must name concrete discovered resources, flows or components and disambiguate duplicate ARM types individually.
+          Every question in set_question_list must name concrete discovered resources, flows or components, disambiguate duplicate ARM types individually, and provide concrete options with allowFreeform: true.
+          Do NOT duplicate those questions as ChoicePicker or TextField controls on the A2UI surface: the workspace renders them interactively in Candidate hypotheses and Question list with an Update button.
+          Submit one compact surface with HealthMilestoneStrip, HealthReadinessBar, a short summary Card with a "Use assumptions and continue" Button (action name "mark_gaps_unknown"), and the nested "health-graph" canvas inside Tabs.
           If the state is already past intent, continue the current stage instead of restarting it.
+        - action update_intent_planning: the person updated Candidate hypotheses or Question list directly and pressed Update.
+          The server ALREADY applied those resolve_intent_hypothesis and resolve_question mutations to state.intentHypotheses, state.questionList, state.workloadConfirmed and state.answerLedger before read_builder_state.
+          Call read_builder_state first and never revert committed hypothesis or question statuses.
+          If zero questions in state.questionList remain open, advance to stage analysis in this turn: select the core workload resources, build user and system flows with components, bindings and verified signals, set stage to analysis, and submit the analysis surface.
+          If open questions remain in state.questionList, keep stage = "intent", acknowledge the recorded answers in assistantReply, and keep the compact intent surface without duplicating the remaining questions below Readiness.
         - action select_stage or move_to_review: when the person clicks "Move to review" or selects the review milestone, ALWAYS call update_health_model_domain with set_stage: "review" (first removing any excluded bindings and deselecting any unbound selectedResourceIds if needed) and verify accepted: true before submitting the review surface. For analysis, build verified topology; for plan, compile plan.md and modelspec.md and show the clickable scope/impact/SLO editor card.
         - action inspect_entity: context.id is a model entity name. A selection on a HealthGraphCanvas sends it as context.entityId. Explain that entity's role, signals and rollup in ASD-STE100 and show only concrete unresolved gaps for that entity.
         - action refine_scope_or_objectives: ALWAYS render the full pre-filled per-resource Impact ChoicePickers and per-flow Availability and Latency ChoicePickers plus "Apply scope & objectives" and "Move to review". Never return an empty summary card.

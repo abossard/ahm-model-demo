@@ -37,7 +37,7 @@
 | `APPI_CORE` | `/subscriptions/6fc552c5-06b6-43d7-ac70-2f1eda1be033/resourceGroups/rg-anboahmdemo/providers/Microsoft.Insights/components/appi-anboahmdemo` | done |
 | `WEB_CORE` | `/subscriptions/6fc552c5-06b6-43d7-ac70-2f1eda1be033/resourceGroups/rg-anboahmdemo/providers/Microsoft.App/containerApps/ca-anboahmdemo-web` | done |
 | `MCP_CORE` | `/subscriptions/6fc552c5-06b6-43d7-ac70-2f1eda1be033/resourceGroups/rg-anboahmdemo/providers/Microsoft.App/containerApps/ca-anboahmdemo-mcp` | done |
-| `BLOB_CORE` | `/subscriptions/6fc552c5-06b6-43d7-ac70-2f1eda1be033/resourceGroups/rg-anboahmdemo/providers/Microsoft.Storage/storageAccounts/stahmiqub3z72xhlxs/blobServices/default` | done |
+| `BLOB_CORE` | `/subscriptions/6fc552c5-06b6-43d7-ac70-2f1eda1be033/resourceGroups/rg-anboahmdemo/providers/Microsoft.Storage/storageAccounts/stahmiqub3z72xhlxs` | done |
 | `FOUNDRY_CORE` | `/subscriptions/6fc552c5-06b6-43d7-ac70-2f1eda1be033/resourceGroups/rg-anboahmdemo/providers/Microsoft.CognitiveServices/accounts/aif-anboahmdemo-iqub3z72xhlxs` | done |
 | `PROJECT_CORE` | `/subscriptions/6fc552c5-06b6-43d7-ac70-2f1eda1be033/resourceGroups/rg-anboahmdemo/providers/Microsoft.CognitiveServices/accounts/aif-anboahmdemo-iqub3z72xhlxs/projects/proj-anboahmdemo` | done |
 | `MODEL_CORE` | `/subscriptions/6fc552c5-06b6-43d7-ac70-2f1eda1be033/resourceGroups/rg-anboahmdemo/providers/Microsoft.CognitiveServices/accounts/aif-anboahmdemo-iqub3z72xhlxs/deployments/gpt-54-mini` | done |
@@ -703,3 +703,89 @@ Every metric row is on the exact resource ID in the entity plan. Every KQL row i
 | Keep platform context with Limited impact | deployed | S11-S12, S19 | done |
 | Alert the root only on Unhealthy, severity 2 | deployed; routing incomplete | S10, S19; no receivers remains G02 | problem: alert would notify nobody |
 | Add Apply outcome instrumentation for complete model-write health | pending | G06; no code change was made by this plan | new |
+
+## CLI verification record: 2026-12-08
+
+### Change record
+
+| Item | Result |
+|------|--------|
+| Target | Subscription `6fc552c5-06b6-43d7-ac70-2f1eda1be033`; resource group `rg-anboahmdemo`; model `hm-anboahmdemo`; Sweden Central |
+| CLI | Azure CLI `2.94.0`; `health-models` extension `1.0.0b2`; installed commands use API `2026-05-01-preview` |
+| Read-only comparison | 27 authored entities, 26 authored relationships, one authentication setting and one discovery rule match the plan; two discovery entities and one discovery relationship are unrelated preserved configuration |
+| Required update | Change the metric namespace for the two Blob signals on `session-storage` and `session-storage-apply`; no other plan item differs |
+| Azure writes | None yet. Two entity `signalGroups` updates require explicit approval |
+| Deployment result | Pending approval. The existing model remains unchanged and succeeded read-back |
+| Repeatable scripts | [`scripts/verify-core-health-model.sh`](../../scripts/verify-core-health-model.sh) verifies without writes; [`scripts/update-core-health-model-signals.sh`](../../scripts/update-core-health-model-signals.sh) applies the two approved updates |
+
+The model identity retains `Reader` and `Monitoring Reader` on `rg-anboahmdemo`.
+The root alert retains severity 2 and `ag-anboahmdemo-root`.
+The enabled action group still has no receivers.
+
+```mermaid
+flowchart TB
+    CORE["CORE<br/>Healthy"] --> VIEW["View<br/>Healthy"]
+    CORE --> REPORT["Report<br/>Healthy"]
+    CORE --> TASK["Task<br/>Healthy"]
+    CORE --> APPLY["Apply<br/>Healthy"]
+    TASK --> AGENT["Agent failures<br/>Healthy: 0"]
+    TASK -.-> LATENCY["Agent latency<br/>Unknown: no samples"]
+    TASK -.-> BLOB["Blob metrics<br/>Unknown: no samples"]
+```
+
+### Entity and signal evaluation
+
+| Entity or entity group | Signals checked | Current result | Reported time and error |
+|------------------------|-----------------|----------------|-------------------------|
+| Four web resource copies | Home availability, CPU, memory, response time and restarts on each copy | Healthy; current values `100%`, `0%`, `15%`, `4 ms`, `0`; 20 checks | Reported 09:02-09:04 UTC; no error |
+| MCP resource | Home availability, CPU, memory, response time and restarts | Healthy; current values `100%`, `0%`, `14%`, `3.67 ms`, `0`; five checks | Reported 09:02-09:06 UTC; no error |
+| Foundry account | Client errors, server errors and Resource Health | Healthy; values `0`, `0`, and `Available`; three checks | Reported 09:03-09:04 UTC; no error |
+| Hosted agent | Failed Tasks and Task duration | Failed Tasks Healthy at `0`; duration Unknown | Duration reported 09:05 UTC; `Log query returned no rows` |
+| View, report and Task web components | Route 5xx failures | Healthy at `0`; three checks | Reported 09:05 UTC; no error |
+| Model read and report ingestion | Read failures, read latency and report failures | Failure counts Healthy at `0`; read latency Unknown; three checks | Latency reported 09:04 UTC; `Log query returned no rows` |
+| Session and Apply state | Store failures and latency on each component | Both failure counts Healthy at `0`; both latency signals Unknown; four checks | Unknown reported 09:03 UTC; `Log query returned no rows` |
+| Apply writer | Apply request 5xx failures | Healthy at `0` | Reported 09:03 UTC; no error |
+| Two Blob resource copies | Availability and end-to-end latency on each copy | Unknown; four checks | Re-evaluated 09:21 UTC; no error text |
+| Platform context | Service Health, ARM failures and alert activity | Healthy at `0`; three checks | Reported 09:02-09:05 UTC; no error |
+
+This is 48 active checks: 40 Healthy and 8 Unknown.
+The 47 explicit signal bindings contain 21 Log Analytics checks and 26 metric checks.
+The Foundry Resource Health check is the 48th.
+The plan has no PromQL signal, so no PromQL instant query applies.
+
+The 24-hour exact metric windows returned 288 points for each Container App load metric and restart metric.
+The web app ranged from `0-0.1%` CPU, `15-16%` memory and `3.5-40 ms` response time.
+MCP ranged from `0%` CPU, `13-14%` memory and `2.33-14 ms` response time.
+Both apps returned zero restarts.
+The bound storage account returned one 24-hour point: availability `100%` and end-to-end latency `25 ms`, both at 21:34 UTC.
+The metric definitions use namespace `Microsoft.Storage/storageAccounts` on that account resource.
+The live entity signals use `Microsoft.Storage/storageAccounts/blobServices`, so CloudHealth still reports all four storage checks Unknown.
+
+All failure-count KQL checks returned one numeric row of `0`, including quiet periods.
+Both synthetic availability KQL checks returned one numeric row of `100`.
+Model-read, Task, Session-store and Apply-state latency KQL checks returned no row.
+The model therefore keeps those four signals Unknown instead of treating missing latency as healthy.
+
+The 24-hour normal-traffic window contained 869 `GET /` requests with no 5xx.
+No planned View, Report, Task or Apply flow operation names were present in `AppRequests` or `AppDependencies`.
+The observed dependencies were Azure Monitor configuration and managed-identity token calls only.
+The remaining signal queries ran without access failure, but flow-specific latency remains unverified.
+
+### Threshold and instrumentation evidence
+
+- Foundry `ClientErrors` had one 5-minute point with value `7` at 06:56 UTC. The plan threshold is Degraded above `2`.
+- CloudHealth recorded that signal as Degraded at 07:03 UTC and returned it to Healthy at value `0` by 09:13 UTC.
+- `ClientErrors` totalled `12`; `ServerErrors` totalled `0`.
+- Blob metrics have definitions for `Availability`, `SuccessE2ELatency`, Average aggregation and PT1M grain on the storage account resource. The live entity uses the wrong namespace for that resource.
+- The model-specific 429 series remains absent. `ClientErrors` remains the available throttling alternative.
+- `healthmodel.apply` remains absent. `Q_APPLY_5XX` remains the available day-one Apply alternative.
+- Unknown child evidence can leave a parent Healthy when another direct signal on the same entity is Healthy. The Unknown values remain visible.
+- The action group remains unrouted. It would not notify anyone if CORE becomes Unhealthy.
+- The pending update changes only `metricNamespace` on four existing Blob signal bindings. It preserves IDs, thresholds, refresh intervals, queries, alerts, entities, relationships, role assignments and discovery.
+
+### Remaining assumptions and gaps
+
+- The 99% health objective, starting thresholds, root-only alert placement and Sweden Central co-location remain assumptions.
+- Flow-specific traffic, four latency queries and Blob metric sparsity need real workload traffic.
+- Apply outcome instrumentation and direct hosted-agent read access remain gaps.
+- The verifier does not generate traffic or submit health reports.

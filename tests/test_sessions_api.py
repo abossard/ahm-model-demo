@@ -30,7 +30,7 @@ DESIGN = "hm-ahm-demo-design"
 TARGET = {"subscriptionId": SUB, "resourceGroup": GROUP, "name": MODEL}
 APP_MODULES = (
     "main", "config", "dto", "inventory", "reports", "errors", "healthmodels", "model_diff", "activity",
-    "sessions_store", "foundry_agent", "fake_agent", "fixture_models", "task_runner", "apply", "auth", "obo",
+    "sessions_store", "planning_graph", "foundry_agent", "fake_agent", "fixture_models", "task_runner", "apply", "auth", "obo",
 )
 TOKEN = "eyJhbGciOiJSUzI1NiJ9.eyJhdWQiOiJ4In0.c2lnbmF0dXJl"
 OWNER = "local"
@@ -185,6 +185,120 @@ class SessionRouteTests(ApiCase):
         self.assertEqual(named.json()["title"], "Quarterly review")
         self.assertEqual(bare.status_code, 201)
         self.assertNotIn("conversationId", json.dumps(body))
+
+    def test_planning_graph_routes_share_the_session_store_and_validate_answers(self):
+        with TestClient(self.module.app) as client:
+            sid = self.new_session(client, title="Planning graph")
+            resource = {
+                "id": f"/subscriptions/{SUB}/resourceGroups/{GROUP}/providers/Microsoft.Web/sites/api",
+                "name": "api",
+                "type": "Microsoft.Web/sites",
+            }
+            question = {
+                "id": "Q_ORDER_COMPLETION",
+                "gap_refs": ["G_ORDER_COMPLETION"],
+                "question": "What proves that this workload completed its critical result?",
+                "rationale": "The answer selects the health evidence.",
+                "widget": {
+                    "type": "single_select",
+                    "options": [
+                        {"value": "stored", "label": "Durable state stored"},
+                        {"value": "downstream", "label": "Downstream processing finished"},
+                    ],
+                },
+            }
+
+            async def seed():
+                await self.store.create_task(OWNER, sid, {
+                    "type": "design",
+                    "status": "done",
+                    "target": TARGET,
+                    "builder": {"phase": "analyze", "resources": [resource]},
+                    "result": {
+                        "kind": "builderAnalysis",
+                        "summary": "Review the API.",
+                        "rows": [{
+                            "resourceId": resource["id"],
+                            "displayName": "api",
+                            "purpose": "Accept orders.",
+                            "impact": "Standard",
+                        }],
+                        "plan": {"objective": "Place orders.", "flows": [], "gaps": []},
+                        "metrics": [],
+                        "questions": [question],
+                    },
+                })
+
+            client.portal.call(seed)
+            opened = client.get(f"/api/sessions/{sid}/planning")
+            self.assertEqual(opened.status_code, 200, opened.text)
+            planning = opened.json()["planning"]
+            self.assertIn("Q_ORDER_COMPLETION", {node["id"] for node in planning["graph"]["nodes"]})
+
+            bad = client.put(
+                f"/api/sessions/{sid}/planning/questions/Q_ORDER_COMPLETION",
+                json={"state": "answered", "value": "invented"},
+            )
+            self.assertEqual(bad.status_code, 400)
+            self.assertEqual(bad.json()["error"]["code"], "invalid_planning_request")
+
+            answered = client.put(
+                f"/api/sessions/{sid}/planning/questions/Q_ORDER_COMPLETION",
+                json={"state": "answered", "value": "stored"},
+            )
+            self.assertEqual(answered.status_code, 200, answered.text)
+            state = answered.json()["planning"]
+            self.assertEqual(state["answers"]["agent.q_order_completion"]["value"], "stored")
+            self.assertEqual(state["ledgerCount"], 1)
+
+            cleared = client.delete(f"/api/sessions/{sid}/planning/questions/Q_ORDER_COMPLETION")
+            self.assertEqual(cleared.status_code, 200, cleared.text)
+            self.assertNotIn("agent.q_order_completion", cleared.json()["planning"]["answers"])
+
+            scope = {**state["selection"], "architectureId": "spa"}
+            scoped = client.put(
+                f"/api/sessions/{sid}/planning/scope", json={"selection": scope}
+            )
+            self.assertEqual(scoped.status_code, 200, scoped.text)
+            self.assertNotEqual(scoped.json()["planning"]["scopeHash"], state["scopeHash"])
+
+            bad_steer = client.post(f"/api/sessions/{sid}/planning/steer", json={"unknownField": True})
+            self.assertEqual(bad_steer.status_code, 400)
+            self.assertEqual(bad_steer.json()["error"]["code"], "invalid_planning_request")
+
+            async def start_v3():
+                group = next(g["id"] for g in self.health.builder_groups() if g["name"] == "rg-web-stack")
+                resources = self.health.builder_resources(group)
+                svc = self.module.builder_service(self.module.LOCAL_CALLER)
+                return (await svc.v3_start([], [r["id"] for r in resources], group, "hm-web"))["sessionId"]
+
+            v3_sid = client.portal.call(start_v3)
+            steered = client.post(
+                f"/api/sessions/{v3_sid}/planning/steer",
+                json={"shuffle": True, "requestId": "http-shuffle-1"},
+            )
+            self.assertEqual(steered.status_code, 200, steered.text)
+            self.assertEqual(steered.json()["v3"]["shuffleCursor"], 1)
+            self.assertFalse(steered.json()["v3"]["needsUpdate"])
+
+            imported = client.post(f"/api/sessions/{sid}/planning/import", json={
+                "schema_version": "1.0.0",
+                "questions": [{
+                    "id": "Q_OWNER_TEAM",
+                    "gap_refs": ["G_OWNER_TEAM"],
+                    "question": "Which team owns the alert?",
+                    "rationale": "An accountable owner must receive the alert.",
+                    "widget": {
+                        "type": "single_select",
+                        "options": [{"value": "orders", "label": "Orders"}],
+                    },
+                    "response": {"state": "answered", "value": "orders"},
+                }],
+            })
+            self.assertEqual(imported.status_code, 200, imported.text)
+            imported_state = imported.json()["planning"]
+            self.assertIn("Q_OWNER_TEAM", {node["id"] for node in imported_state["graph"]["nodes"]})
+            self.assertEqual(imported_state["answers"]["imported.q_owner_team"]["value"], "orders")
 
     def test_invalid_session_requests_are_rejected_without_creating_anything(self):
         cases = [

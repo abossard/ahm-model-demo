@@ -208,7 +208,10 @@ function statusFor(
     const kind = status.state === "ask-next" ? "next"
       : status.state === "waiting" ? "blocked"
         : status.state === "not-asked" || status.state === "outside" ? "settled" : "neutral";
-    return [status.label, kind];
+    const branchNote = status.branchIds && status.branchIds.length > 1
+      ? ` · ${status.branchIds.length} branches`
+      : "";
+    return [`${status.label}${branchNote}`, kind];
   }
   if (node.kind === "scenario") {
     return scenarioState(node, selectedTypes) === "ready"
@@ -340,16 +343,16 @@ function neighbour(
 }
 
 export function GraphCanvas({
-  graph, allowedNodes, rootId, inspectedId, showOnlyPath, questionStatuses, selectedTypes, workloadClass, trace, onSelect, onAnnounce,
+  graph, allowedNodes, rootIds, inspectedId, showOnlyPath, questionStatuses, selectedTypes, workloadIds, trace, onSelect, onAnnounce,
 }: {
   graph: QuestionGraph;
   allowedNodes: readonly GraphNode[];
-  rootId: string;
+  rootIds: readonly string[];
   inspectedId: string;
   showOnlyPath: boolean;
   questionStatuses: ReadonlyMap<string, QuestionViewStatus>;
   selectedTypes: ReadonlySet<string>;
-  workloadClass: string;
+  workloadIds: readonly string[];
   trace: DecisionTrace;
   onSelect: (id: string) => void;
   onAnnounce: (message: string) => void;
@@ -361,7 +364,8 @@ export function GraphCanvas({
   const [layouts, setLayouts] = useState<Record<string, StoredLayout>>({});
   const [dragPreview, setDragPreview] = useState<{ readonly scope: string; readonly id: string; readonly position: XYPosition } | null>(null);
 
-  const scope = `${showOnlyPath ? `trace:${rootId}` : `map:${workloadClass}`}:${[...selectedTypes].sort().join("|")}`;
+  const rootSet = useMemo(() => new Set(rootIds), [rootIds]);
+  const scope = `${showOnlyPath ? `trace:${rootIds.join(",")}` : `map:${[...workloadIds].sort().join(",")}`}:${[...selectedTypes].sort().join("|")}`;
   const scopeRef = useRef(scope);
   scopeRef.current = scope;
   useEffect(() => {
@@ -428,12 +432,16 @@ export function GraphCanvas({
       }),
     ];
     const score = (candidate: typeof referenceArrangement) => {
-      const rootHasCompany = showOnlyPath && visible.some(node => node.id !== rootId &&
-        Math.abs(candidate.positions.get(node.id)!.x - (candidate.positions.get(rootId)?.x ?? Infinity)) < 1);
+      const rootXs = rootIds
+        .map(id => candidate.positions.get(id)?.x)
+        .filter((x): x is number => x !== undefined);
+      const minRootX = rootXs.length ? Math.min(...rootXs) : Infinity;
+      const rootHasCompany = showOnlyPath && rootXs.length > 0 && visible.some(node => !rootSet.has(node.id) &&
+        Math.abs((candidate.positions.get(node.id)?.x ?? -Infinity) - minRootX) < 1);
       const rootShift = rootHasCompany ? -NODE_WIDTH - 72 : 0;
       const routing = routeSteps(visible.map(item => {
         const position = candidate.positions.get(item.id)!;
-        const baseX = item.id === rootId ? position.x + rootShift : position.x;
+        const baseX = rootSet.has(item.id) ? position.x + rootShift : position.x;
         return laneEnvelopeNode(
           item.id,
           baseX,
@@ -460,7 +468,7 @@ export function GraphCanvas({
         ) ? candidate : best;
     });
   }, [
-    referenceArrangement, arrangeNodes, arrangeEdges, relationships, index, rootId,
+    referenceArrangement, arrangeNodes, arrangeEdges, relationships, index, rootIds, rootSet,
     showOnlyPath, visible, heights,
   ]);
   const arrangement = useMemo(
@@ -571,14 +579,17 @@ export function GraphCanvas({
       weight: index.get(edge.target)?.priority ?? 0,
     } satisfies RouteEdge];
   }), [relationships, rankById, index]);
-  const rootHasCompany = showOnlyPath && visible.some(node => node.id !== rootId &&
-    Math.abs((effectivePositions.get(node.id)?.x ?? -Infinity) -
-      (effectivePositions.get(rootId)?.x ?? Infinity)) < 1);
+  const rootXs = rootIds
+    .map(id => effectivePositions.get(id)?.x)
+    .filter((x): x is number => x !== undefined);
+  const minRootX = rootXs.length ? Math.min(...rootXs) : Infinity;
+  const rootHasCompany = showOnlyPath && rootXs.length > 0 && visible.some(node => !rootSet.has(node.id) &&
+    Math.abs((effectivePositions.get(node.id)?.x ?? -Infinity) - minRootX) < 1);
   const rootShift = rootHasCompany ? -NODE_WIDTH - 72 : 0;
   const authoredRouting = useMemo(() => routeSteps(
     visible.map(item => {
       const position = effectivePositions.get(item.id)!;
-      const baseX = item.id === rootId ? position.x + rootShift : position.x;
+      const baseX = rootSet.has(item.id) ? position.x + rootShift : position.x;
       return laneEnvelopeNode(
         item.id,
         baseX,
@@ -587,7 +598,7 @@ export function GraphCanvas({
       );
     }),
     forwardRouteEdges,
-  ), [visible, effectivePositions, heights, forwardRouteEdges, rootId, rootShift]);
+  ), [visible, effectivePositions, heights, forwardRouteEdges, rootSet, rootShift]);
   const authoredPositions = useMemo(() => new Map([...authoredRouting.nodes].map(([id, rect]) =>
     [id, { x: rect.y + LANE_NUDGE, y: rect.x }] as const)), [authoredRouting.nodes]);
   const columns = useMemo(() => {
@@ -1188,10 +1199,11 @@ export function GraphCanvas({
         onAnnounce("Graph layout reset.");
         dragOrigins.current = {};
         dragPositions.current = {};
-        const position = authoredPositionOf(rootId);
+        const primaryRoot = rootIds[0] ?? "";
+        const position = authoredPositionOf(primaryRoot);
         if (position && flow.current) void flow.current.setCenter(
           position.x + NODE_WIDTH / 2,
-          position.y + (heights.get(rootId) ?? NODE_HEIGHT) / 2,
+          position.y + (heights.get(primaryRoot) ?? NODE_HEIGHT) / 2,
           { zoom: Math.max(MIN_ZOOM, flow.current.getZoom()), duration: 0 },
         );
       }}>Reset layout</button>
@@ -1214,7 +1226,8 @@ export function GraphCanvas({
         nodeTypes={NODE_TYPES} edgeTypes={EDGE_TYPES}
         onInit={instance => {
           flow.current = instance;
-          const focalId = positionOf(inspectedId) ? inspectedId : rootId;
+          const primaryRoot = rootIds[0] ?? "";
+          const focalId = positionOf(inspectedId) ? inspectedId : primaryRoot;
           const position = positionOf(focalId);
           if (position) void instance.setCenter(position.x + NODE_WIDTH / 2, position.y + (heights.get(focalId) ?? NODE_HEIGHT) / 2, {
             zoom: 0.9,

@@ -1,6 +1,13 @@
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
+import { mkdir } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { openView } from "./views";
+
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
+const V3_SHOT_DIR = join(REPO_ROOT, ".playwright-mcp", "builder-v3-e2e");
+const VERTICAL_BIAS = /\b(shop|shopper|checkout|storefront|purchase|ecommerce|order)\b/i;
 
 // Runs against the real web app in its offline mode (see playwright.real.config.ts): real Sessions, a real
 // event stream, the scripted agent and the two fixture models. Nothing here is stubbed.
@@ -484,11 +491,11 @@ test("a builder session reviews signal evidence, creates the workload plan and g
   await expect(builder.getByRole("heading", { name: "Select Azure resources" })).toBeVisible();
   const prefix = builder.getByLabel("Model name prefix");
   const suggestions = builder.getByRole("group", {name: "Suggested model names"});
-  await prefix.fill("custom-checkout");
+  await prefix.fill("custom-workload");
   await builder.getByRole("checkbox", {name: /^orders-api /}).check();
   await expect(suggestions.getByRole("button", {name: "hm-orders-api", exact: true})).toBeVisible();
   await builder.getByRole("checkbox", { name: /Include the entire rg-local/ }).check();
-  await expect(prefix).toHaveValue("custom-checkout");
+  await expect(prefix).toHaveValue("custom-workload");
   await suggestions.getByRole("button", {name: "hm-local", exact: true}).click();
   await expect(prefix).toHaveValue("hm-local");
   await builder.getByRole("button", { name: "Analyze resources" }).click();
@@ -496,6 +503,29 @@ test("a builder session reviews signal evidence, creates the workload plan and g
   await expect(builder.getByRole("heading", { name: "Confirm the workload" })).toBeVisible();
   await expect(page).toHaveURL(/\/builder\?session=/);
   const sessionUrl = page.url();
+  const explorer = builder.getByRole("region", { name: "Planning questions" });
+  await expect(explorer).toContainText("Question explorer");
+  await explorer.getByRole("button", { name: "Start question walkthrough" }).click();
+  const questionInspector = explorer.getByRole("complementary", { name: "Selected graph node" });
+  await questionInspector.getByLabel("Answer").fill("stored");
+  await questionInspector.getByRole("button", { name: "Record answer" }).click();
+  await expect(questionInspector).toContainText("orders-db saturation threshold");
+  const explorerSession = new URL(sessionUrl).searchParams.get("session")!;
+  await expect.poll(async () => {
+    const planning = await (await request.get(`/api/sessions/${explorerSession}/planning`)).json();
+    return planning.planning.answers["agent.q_workload_completion"];
+  }).toMatchObject({ state: "answered", value: "stored" });
+  const requestDownload = page.waitForEvent("download");
+  await explorer.getByRole("button", { name: "Export request for answers" }).click();
+  expect((await requestDownload).suggestedFilename()).toBe("request_for_answers.json");
+  await explorer.getByRole("button", { name: "Open full-screen explorer" }).click();
+  await expect(page).toHaveURL(new RegExp(`/question-graph\\?session=${explorerSession}$`));
+  await expect(page.getByRole("heading", { name: "Resolve workload-specific questions", level: 2 })).toBeVisible();
+  const sessionIndex = page.locator(".question-graph-index");
+  await sessionIndex.locator("> summary").click();
+  await sessionIndex.getByRole("button", { name: /Completion boundary/ }).click();
+  await expect(page.getByRole("complementary", { name: "Selected graph node" })).toContainText("Answered");
+  await page.goto(sessionUrl);
   await page.reload();
   const inspector = builder.getByRole("complementary", {name: "Show me details"});
   const resourceButton = builder.locator('[data-show-me-id="resource/R1"]').first();
@@ -518,11 +548,11 @@ test("a builder session reviews signal evidence, creates the workload plan and g
   await page.setViewportSize({width: 1280, height: 720});
   const plan = builder.getByRole("region", { name: "Proposed health model" });
   const structure = plan.getByRole("region", { name: /^Workload structure/ });
-  const flow = structure.getByRole("button", { name: "Complete an order, User flow" });
+  const flow = structure.getByRole("button", { name: "Serve incoming requests reliably, User flow" });
   await flow.focus();
   await flow.press("Enter");
   await expect(flow).toHaveAttribute("aria-pressed", "true");
-  await expect(plan.locator(".plan-node-detail")).toContainText("Depends on Order processing");
+  await expect(plan.locator(".plan-node-detail")).toContainText("Depends on Application compute.");
   const paintedEdges = (diagram: Locator) => diagram.locator("path.react-flow__edge-path").evaluateAll(paths =>
     paths.filter(path => (path as SVGPathElement).getTotalLength() > 0 && getComputedStyle(path).stroke !== "none").length,
   );
@@ -544,18 +574,18 @@ test("a builder session reviews signal evidence, creates the workload plan and g
   await expect(returned).toContainText("Accepted by the result validator.");
   await returned.press("Escape");
   await expect(builder.getByLabel("Display name of orders-api", { exact: true })).toHaveCount(0);
-  await builder.getByLabel("Workload role of orders-api", { exact: true }).fill("Accepts checkout requests");
+  await builder.getByLabel("Workload role of orders-api", { exact: true }).fill("Handles synchronous API requests");
   await builder.getByLabel("Include orders-db", { exact: true }).uncheck();
   await expect(structure.getByRole("button", { name: "orders-db, Azure resource" })).toHaveCount(0);
-  const adjustment = "Prioritize order fulfillment.";
+  const adjustment = "Prioritize primary request latency.";
   await builder.getByRole("textbox", {name: "What should change?"}).fill(adjustment);
   await builder.getByRole("button", {name: "Revise plan", exact: true}).click();
   const revised = builder.getByRole("region", {name: "Latest plan revision"});
   await expect(revised).toContainText(adjustment);
   await page.reload();
   await expect(revised).toContainText(adjustment);
-  await expect(plan.getByRole("region", {name: "Why these choices were made"})).toContainText("Prioritize order fulfillment");
-  await expect(builder.getByLabel("Workload role of orders-api", {exact: true})).toHaveValue("Accepts checkout requests");
+  await expect(plan.getByRole("region", {name: "Why these choices were made"})).toContainText("Prioritize primary request latency");
+  await expect(builder.getByLabel("Workload role of orders-api", {exact: true})).toHaveValue("Handles synchronous API requests");
   await expect(structure.getByRole("button", {name: "orders-db, Azure resource"})).toHaveCount(0);
   await builder.getByRole("button", { name: "Confirm and suggest models" }).click();
   await expect(builder.getByRole("heading", { name: "Compare model designs" })).toBeVisible();
@@ -578,7 +608,7 @@ test("a builder session reviews signal evidence, creates the workload plan and g
   const diagram = builder.getByRole("region", { name: /^Designer layout/ });
   await expect(builder.locator(".diagram-canvas")).toHaveCount(1);
   await diagram.getByRole("button", { name: "orders-api, Azure resource" }).click();
-  await expect(builder.getByRole("figure", { name: /^Designer layout/ }).locator(".plan-node-detail")).toContainText("Accepts checkout requests");
+  await expect(builder.getByRole("figure", { name: /^Designer layout/ }).locator(".plan-node-detail")).toContainText("Handles synchronous API requests");
   const positions = await diagram.locator(".react-flow__node").evaluateAll((nodes) =>
     nodes.map((node) => {
       const transform = new DOMMatrixReadOnly(getComputedStyle(node).transform);
@@ -587,9 +617,13 @@ test("a builder session reviews signal evidence, creates the workload plan and g
   );
   await expect.poll(() => paintedEdges(diagram)).toBe(positions.length - 1);
   expect(positions.some((node) => node.displayName === "orders-api")).toBe(true);
-  expect(positions.map((node) => node.displayName)).toEqual(expect.arrayContaining(["Complete an order", "Order processing"]));
+  expect(positions.map((node) => node.displayName)).toEqual(expect.arrayContaining([
+    "Serve incoming requests reliably",
+    "Application compute",
+    "Durable storage",
+  ]));
   expect(positions.map((node) => node.displayName)).not.toContain("orders-db");
-  for (const filename of ["plan.md", "modelspec.md"]) {
+  for (const filename of ["plan.md", "modelspec.md", "request_for_answers.json"]) {
     const downloaded = page.waitForEvent("download");
     await builder.getByRole("button", { name: "Download " + filename }).click();
     const file = await downloaded;
@@ -598,13 +632,22 @@ test("a builder session reviews signal evidence, creates the workload plan and g
     const chunks: Buffer[] = [];
     for await (const chunk of stream!) chunks.push(Buffer.from(chunk));
     const markdown = Buffer.concat(chunks).toString("utf8");
-    expect(markdown).toContain("orders-api");
-    expect(markdown).toContain(name);
-    expect(markdown).toContain(adjustment);
-    expect(markdown).toContain("Prioritize order fulfillment");
-    expect(markdown).not.toContain("```mermaid");
-    expect(markdown).not.toContain("[[show:");
-    if (filename === "modelspec.md") expect(markdown).toContain("Accepts checkout requests");
+    if (filename === "request_for_answers.json") {
+      const request = JSON.parse(markdown);
+      expect(request.schema_version).toBe("1.0.0");
+      expect(request.questions).toEqual(expect.arrayContaining([
+        expect.objectContaining({ id: "Q_WORKLOAD_COMPLETION" }),
+      ]));
+    } else {
+      expect(markdown).toContain("orders-api");
+      expect(markdown).toContain(name);
+      expect(markdown).toContain(adjustment);
+      expect(markdown).toContain("Prioritize primary request latency");
+      expect(markdown).toContain("Q\\_WORKLOAD\\_COMPLETION");
+      expect(markdown).not.toContain("```mermaid");
+      expect(markdown).not.toContain("[[show:");
+      if (filename === "modelspec.md") expect(markdown).toContain("Handles synchronous API requests");
+    }
   }
   const catalog = async () =>
     (await (await request.get("/api/health-models")).json()).models as { name: string }[];
@@ -658,3 +701,713 @@ test("a builder session reviews signal evidence, creates the workload plan and g
   ).json();
   expect(session.tasks).toHaveLength(3);
 });
+
+async function observeV2(page: Page) {
+  const errors: string[] = [];
+  await page.addInitScript(() => {
+    const target = window as unknown as { __v2Csp: string[] };
+    target.__v2Csp = [];
+    document.addEventListener("securitypolicyviolation", event => target.__v2Csp.push(
+      `${event.violatedDirective} ${event.blockedURI} ${event.sourceFile}:${event.lineNumber} ${event.sample}`,
+    ));
+  });
+  page.on("pageerror", error => errors.push(error.message));
+  page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
+  return async () => {
+    const host = await page.evaluate(() => ({
+      violations: (window as unknown as { __v2Csp: string[] }).__v2Csp,
+      overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    }));
+    expect(host).toEqual({ violations: [], overflow: false });
+    const child = page.frames().find(item => item.url().includes("/builder/view/"));
+    if (child) expect(await child.evaluate(() => ({
+      violations: (window as unknown as { __v2Csp: string[] }).__v2Csp,
+      overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    }))).toEqual({ violations: [], overflow: false });
+    expect(errors).toEqual([]);
+  };
+}
+
+test("V2 keeps both version tabs locked while a builder operation is in flight", async ({ page }) => {
+  const assertClean = await observeV2(page);
+  let release!: () => void;
+  let received!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const requestStarted = new Promise<void>(resolve => { received = resolve; });
+  await page.route("**/api/builder/mcp", async route => {
+    const body = route.request().postDataJSON() as { method?: string; params?: { name?: string } } | null;
+    if (body?.method === "tools/call" && body.params?.name === "builder_v2_start") {
+      received();
+      await held;
+    }
+    await route.continue();
+  });
+  try {
+    await page.goto("/builder");
+    const frame = page.frameLocator('iframe[title="Health model builder"]');
+    await frame.getByRole("tab", { name: "V2" }).click();
+    const builder = frame.getByRole("tabpanel", { name: "V2" });
+    await builder.getByRole("checkbox", { name: /^orders-api / }).check();
+    await builder.getByLabel("Model name prefix").fill("v2-busy");
+    await builder.getByRole("button", { name: "Preview resource model" }).click();
+    await requestStarted;
+    for (const name of ["V1", "V2", "V3"]) await expect(frame.getByRole("tab", { name })).toBeDisabled();
+  } finally {
+    release();
+  }
+  await expect(page.frameLocator('iframe[title="Health model builder"]')
+    .getByRole("heading", { name: "Resource health model" })).toBeVisible();
+  await assertClean();
+});
+
+test("V2 keeps unsaved edits when another view changes the answer ledger", async ({ page, request }) => {
+  const assertClean = await observeV2(page);
+  await page.goto("/builder");
+  const frame = page.frameLocator('iframe[title="Health model builder"]');
+  await frame.getByRole("tab", { name: "V2" }).click();
+  const builder = frame.getByRole("tabpanel", { name: "V2" });
+  await builder.getByRole("checkbox", { name: /^orders-api / }).check();
+  await builder.getByLabel("Model name prefix").fill("v2-concurrent");
+  await builder.getByRole("button", { name: "Preview resource model" }).click();
+  await builder.getByRole("button", { name: "Add Information" }).click();
+  await builder.getByRole("checkbox", { name: "API", exact: true }).check();
+  await builder.getByRole("checkbox", { name: /Alert when the workload is unavailable/ }).check();
+  await builder.getByRole("button", { name: "Update", exact: true }).click();
+  await expect(builder.getByRole("heading", { name: "Outcome-oriented health model" })).toBeVisible({ timeout: 30000 });
+  await builder.getByRole("button", { name: "Customize More", exact: true }).click();
+  const dynamic = builder.locator(".v2-question").filter({
+    hasText: "What confirms that the selected workload completed its result?",
+  });
+  await dynamic.locator("input[list]").fill("stored");
+  const note = builder.getByRole("textbox", { name: "Refinement note (optional)" });
+  await note.fill("Keep the result visible.");
+  const sessionId = new URL(page.url()).searchParams.get("session")!;
+  const changed = await request.put(`/api/sessions/${sessionId}/planning/questions/Q_CRITICAL_ROUTE`,
+    { data: { state: "unknown" } });
+  expect(changed.ok()).toBe(true);
+  await builder.getByRole("button", { name: "Update", exact: true }).click();
+  await expect(builder.getByRole("alert")).toContainText("changed in another view");
+  await expect(dynamic.locator("input[list]")).toHaveValue("stored");
+  await expect(note).toHaveValue("Keep the result visible.");
+  await builder.getByRole("button", { name: "Update", exact: true }).click();
+  await expect(builder.getByRole("button", { name: "Build", exact: true })).toBeEnabled({ timeout: 30000 });
+  const planning = await (await request.get(`/api/sessions/${sessionId}/planning`)).json();
+  expect(planning.planning.answers["agent.q_workload_completion"].value).toBe("stored");
+  expect(planning.planning.answers["workload.criticalResult"].state).toBe("unknown");
+  await assertClean();
+});
+
+test("V2 requires saved workload context to be reapplied after the resources change", async ({ page }) => {
+  const assertClean = await observeV2(page);
+  await page.goto("/builder");
+  const frame = page.frameLocator('iframe[title="Health model builder"]');
+  await frame.getByRole("tab", { name: "V2" }).click();
+  const builder = frame.getByRole("tabpanel", { name: "V2" });
+  await builder.getByRole("checkbox", { name: /^orders-api / }).check();
+  await builder.getByLabel("Model name prefix").fill("v2-rescope");
+  await builder.getByRole("button", { name: "Preview resource model" }).click();
+  await builder.getByRole("button", { name: "Add Information" }).click();
+  await builder.getByRole("checkbox", { name: "API", exact: true }).check();
+  await builder.getByRole("checkbox", { name: /Alert when the workload is unavailable/ }).check();
+  await builder.getByRole("button", { name: "Update", exact: true }).click();
+  await expect(builder.getByRole("heading", { name: "Outcome-oriented health model" })).toBeVisible({ timeout: 30000 });
+  await builder.getByRole("button", { name: "1 Resources" }).click();
+  await builder.getByRole("checkbox", { name: /^orders-api / }).uncheck();
+  await builder.getByRole("checkbox", { name: /^orders-store / }).check();
+  await builder.getByRole("button", { name: "Preview resource model" }).click();
+  await expect(builder.getByRole("heading", { name: "Resource health model" })).toBeVisible();
+  await expect(builder.getByRole("button", { name: "4 Customize More" })).toBeDisabled();
+  await expect(builder.getByRole("button", { name: "Build", exact: true })).toBeEnabled();
+  await builder.getByRole("button", { name: "Add Information" }).click();
+  await expect(builder.getByRole("button", { name: "Build", exact: true })).toBeDisabled();
+  await expect(builder.getByRole("button", { name: "Customize More", exact: true })).toBeDisabled();
+  await expect(builder.getByRole("button", { name: "Update", exact: true })).toBeEnabled();
+  await builder.getByRole("button", { name: "Update", exact: true }).click();
+  await expect(builder.getByRole("heading", { name: "Outcome-oriented health model" })).toBeVisible({ timeout: 30000 });
+  await expect(builder.getByRole("button", { name: "Customize More", exact: true })).toBeEnabled();
+  await assertClean();
+});
+
+for (const width of [1280, 390]) {
+  for (const theme of ["light", "dark"] as const) {
+    test(`V2 builder saves and applies a model at ${width}px in ${theme}`, async ({ page, request }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ colorScheme: theme, reducedMotion: width === 390 ? "reduce" : "no-preference" });
+      const assertClean = await observeV2(page);
+      const shot = async (name: string) => {
+        const directory = process.env.V2_VISUAL_DIR;
+        if (directory) await mkdir(directory, { recursive: true });
+        await assertClean();
+        await page.screenshot({
+          path: directory ? join(directory, `${width}-${theme}-${name}.png`) : test.info().outputPath(`${name}.png`),
+        });
+      };
+
+      await page.goto("/builder");
+      const frame = page.frameLocator('iframe[title="Health model builder"]');
+      const v1 = frame.getByRole("tabpanel", { name: "V1" });
+      await v1.getByLabel("Model name prefix").fill("v1-draft");
+      await frame.getByRole("tab", { name: "V2" }).click();
+      const builder = frame.getByRole("tabpanel", { name: "V2" });
+      await expect(builder.getByRole("heading", { name: "What a health model does" })).toBeVisible();
+      await expect(builder.locator(".v2-explainer li").first()).toHaveCSS(
+        "animation-name", width === 390 ? "none" : "v2-explain",
+      );
+      await builder.getByRole("checkbox", { name: /^orders-api / }).check();
+      await builder.getByLabel("Model name prefix").fill("v2-demo");
+      await shot("resources");
+      await page.emulateMedia({ colorScheme: theme === "light" ? "dark" : "light" });
+      await expect.poll(async () => page.frames().find(item => item.url().includes("/builder/view/"))
+        ?.evaluate(() => document.documentElement.style.colorScheme)).toBe(theme === "light" ? "dark" : "light");
+      await expect(builder.getByLabel("Model name prefix")).toHaveValue("v2-demo");
+      await page.emulateMedia({ colorScheme: theme });
+      await expect.poll(async () => page.frames().find(item => item.url().includes("/builder/view/"))
+        ?.evaluate(() => document.documentElement.style.colorScheme)).toBe(theme);
+      await frame.getByRole("tab", { name: "V1" }).click();
+      await expect(v1.getByLabel("Model name prefix")).toHaveValue("v1-draft");
+      await frame.getByRole("tab", { name: "V2" }).click();
+      await expect(builder.getByLabel("Model name prefix")).toHaveValue("v2-demo");
+      await expect(builder.getByRole("checkbox", { name: /^orders-api / })).toBeChecked();
+      await builder.getByRole("button", { name: "Preview resource model" }).click();
+      await expect(builder.getByRole("heading", { name: "Resource health model" })).toBeVisible();
+      await shot("resource-model");
+      await builder.getByRole("button", { name: "Build", exact: true }).click();
+      await expect(builder.getByRole("heading", { name: "Review before Apply" })).toBeVisible();
+      await expect(builder.getByText("Limited context.", { exact: false })).toBeVisible();
+      await expect(builder.getByText("Resource availability / Selected resources:", { exact: false })).toHaveCount(0);
+      await expect(builder.getByText("Region", { exact: true })).toBeVisible();
+      await builder.getByRole("button", { name: "Back", exact: true }).click();
+      await expect(builder.getByRole("heading", { name: "Resource health model" })).toBeVisible();
+      await builder.getByRole("button", { name: "Change resources" }).click();
+      await builder.getByLabel("Model name prefix").fill("pending-change");
+      await expect(builder.getByRole("button", { name: "2 Resource Model" })).toBeDisabled();
+      await expect(builder.getByRole("button", { name: "5 Review & Apply" })).toBeDisabled();
+      await builder.getByRole("button", { name: "Discard resource edits" }).click();
+      await expect(builder.getByLabel("Model name prefix")).toHaveValue("v2-demo");
+      await builder.getByRole("button", { name: "2 Resource Model" }).click();
+      await builder.getByRole("button", { name: "Add Information" }).click();
+
+      await builder.getByRole("checkbox", { name: "API", exact: true }).check();
+      await builder.getByRole("checkbox", { name: "Data pipeline", exact: true }).check();
+      await builder.getByRole("checkbox", { name: /Alert when the workload is unavailable/ }).check();
+      await builder.getByRole("checkbox", { name: /Know when Azure SQL is unavailable/ }).check();
+      const apiChoice = builder.getByRole("checkbox", { name: "API", exact: true }).locator("xpath=../../..");
+      await expect(apiChoice).toHaveCSS("border-color", theme === "light" ? "rgb(164, 83, 0)" : "rgb(241, 174, 99)");
+      const unbacked = builder.getByRole("checkbox", { name: "Data pipeline", exact: true }).locator("xpath=../../..");
+      await unbacked.getByRole("button", { name: "No match" }).hover();
+      await expect(unbacked.getByRole("tooltip")).toBeVisible();
+      await unbacked.getByRole("button", { name: "No match" }).focus();
+      await expect(unbacked.getByRole("tooltip")).toBeVisible();
+      await unbacked.getByRole("button", { name: "No match" }).click();
+      await expect(unbacked.getByRole("button", { name: "No match" })).toHaveAttribute("aria-expanded", "true");
+      const tooltipBox = await unbacked.getByRole("tooltip").boundingBox();
+      expect(tooltipBox).not.toBeNull();
+      expect(tooltipBox!.x).toBeGreaterThanOrEqual(0);
+      expect(tooltipBox!.y).toBeGreaterThanOrEqual(0);
+      expect(tooltipBox!.x + tooltipBox!.width).toBeLessThanOrEqual(width);
+      expect(tooltipBox!.y + tooltipBox!.height).toBeLessThanOrEqual(900);
+      await shot("tooltip");
+      await expect(builder.getByText("Binding missing", { exact: true })).toBeVisible();
+      await expect(builder.getByRole("button", { name: "Build", exact: true })).toBeDisabled();
+      await expect(builder.getByRole("button", { name: "Customize More", exact: true })).toBeDisabled();
+      await expect(builder.getByRole("button", { name: "2 Resource Model" })).toBeDisabled();
+      await builder.getByRole("heading", { name: "Select workload classes" }).scrollIntoViewIfNeeded();
+      await expect.poll(async () => {
+        const popup = unbacked.locator('[role="tooltip"]');
+        if (!(await popup.isVisible())) return true;
+        const anchor = await unbacked.getByRole("button", { name: "No match" }).boundingBox();
+        const pop = await popup.boundingBox();
+        if (!anchor || !pop) return true;
+        if (anchor.y + anchor.height <= 0 || anchor.y >= 900) return false;
+        return Math.min(Math.abs(pop.y + pop.height - anchor.y), Math.abs(pop.y - anchor.y - anchor.height)) <= 8;
+      }).toBe(true);
+      await shot("workload-dirty");
+      await frame.getByRole("tab", { name: "V1" }).click();
+      await frame.getByRole("tab", { name: "V2" }).click();
+      await expect(builder.getByRole("checkbox", { name: "Data pipeline", exact: true })).toBeChecked();
+      await builder.getByRole("button", { name: "Update", exact: true }).click();
+      await expect(builder.getByRole("heading", { name: "Outcome-oriented health model" })).toBeVisible({ timeout: 30000 });
+      await expect(builder.getByText("The agent is updating the saved model…")).toHaveCount(0, { timeout: 30000 });
+      const activityPanel = builder.getByRole("complementary", { name: "Last agent run" });
+      await expect(activityPanel).toBeVisible();
+      await expect(activityPanel).toContainText("load_skill");
+      await expect(activityPanel).toContainText("healthmodel-plan");
+      await expect(activityPanel).toContainText("healthmodel-build");
+      await expect(activityPanel).toContainText("submit_result");
+      await shot("workload-updated-activity");
+      await expect(builder.locator(".v2-preview-notes").getByText(/Data pipeline has no matching selected resource/)).toBeVisible();
+      await builder.getByRole("button", { name: "Build", exact: true }).click();
+      await expect(builder.getByRole("heading", { name: "Review before Apply" })).toBeVisible();
+      await builder.getByText("Why the model changed", { exact: true }).click();
+      await expect(builder.getByText("Your input", { exact: false }).first()).toBeVisible();
+      await expect(builder.locator(".v2-section").getByText("Review where the actionable alert should be placed.", { exact: false })).toBeVisible();
+      await builder.getByRole("button", { name: "Back", exact: true }).click();
+      await expect(builder.getByRole("heading", { name: "Select workload classes" })).toBeVisible();
+      await builder.getByRole("button", { name: "Customize More", exact: true }).click();
+      await expect(builder.getByText("Proposed patterns", { exact: true })).toBeVisible();
+      const dynamic = builder.locator(".v2-question").filter({
+        hasText: "What confirms that the selected workload completed its result?",
+      });
+      await expect(dynamic).toBeVisible();
+      await expect(dynamic).toContainText("Proposed by agent:");
+      await expect(builder.locator(".v2-question").filter({
+        hasText: "Which operation or result shows the workload is usable?",
+      })).toContainText("Proposed by agent: API operation");
+      const sessionId = new URL(page.url()).searchParams.get("session")!;
+      let planning = await (await request.get(`/api/sessions/${sessionId}/planning`)).json();
+      expect(planning.planning.answers["agent.q_workload_completion"]).toBeUndefined();
+      await dynamic.scrollIntoViewIfNeeded();
+      await shot("customize");
+      await dynamic.locator("input[list]").fill("stored");
+      await builder.locator(".v2-question").filter({ hasText: "Which operation or result shows the workload is usable?" })
+        .getByRole("button", { name: "Unknown", exact: true }).click();
+      await builder.locator(".v2-question").filter({ hasText: "Which Azure SQL database should be monitored?" })
+        .getByRole("button", { name: "Declined", exact: true }).click();
+      await expect(builder.getByRole("button", { name: "Build", exact: true })).toBeDisabled();
+      await builder.getByRole("textbox", { name: "Refinement note (optional)" }).fill("Keep the result observable.");
+      await expect(builder.getByRole("textbox", { name: "Refinement note (optional)" }))
+        .toHaveCSS("border-color", theme === "light" ? "rgb(164, 83, 0)" : "rgb(241, 174, 99)");
+      await builder.getByRole("button", { name: "Update", exact: true }).click();
+      await expect.poll(async () => {
+        planning = await (await request.get(`/api/sessions/${sessionId}/planning`)).json();
+        return planning.planning.answers["agent.q_workload_completion"]?.value;
+      }).toBe("stored");
+      expect(planning.planning.answers["workload.criticalResult"].state).toBe("unknown");
+      expect(planning.planning.answers["sql.database"].state).toBe("declined");
+      await expect(builder.getByRole("button", { name: "Build", exact: true })).toBeEnabled({ timeout: 30000 });
+      const more = builder.getByText(/^More ready decisions \(/);
+      if (await more.isVisible()) await more.click();
+      await expect(builder.locator(".v2-question").getByText("How many seconds may the selected result take?")).toBeVisible({ timeout: 30000 });
+      await assertClean();
+      await page.reload();
+      await expect(builder.getByRole("heading", { name: "Customize More", exact: true })).toBeVisible();
+      await builder.getByRole("button", { name: "Build", exact: true }).click();
+      await expect(builder.getByRole("heading", { name: "Review before Apply" })).toBeVisible();
+      await expect(builder.getByText("Unknown: Which operation or result shows the workload is usable?")).toBeVisible();
+      await expect(builder.getByText("Declined: Which Azure SQL database should be monitored?")).toBeVisible();
+      await builder.getByText("Planned alerts", { exact: true }).scrollIntoViewIfNeeded();
+      await shot("review");
+      await expect(builder.getByText("Apply does not create alert rules.")).toBeVisible();
+      await builder.getByRole("button", { name: "Back", exact: true }).click();
+      await expect(builder.getByRole("heading", { name: "Customize More", exact: true })).toBeVisible();
+      await builder.getByRole("button", { name: "Build", exact: true }).click();
+      await expect(builder.getByRole("heading", { name: "Review before Apply" })).toBeVisible();
+      for (const name of ["plan.md", "modelspec.md", "request_for_answers.json"]) {
+        const downloading = page.waitForEvent("download");
+        await builder.getByRole("button", { name: `Download ${name}` }).click();
+        expect((await downloading).suggestedFilename()).toBe(name);
+      }
+      await builder.getByRole("button", { name: "Apply", exact: true }).click();
+      await expect(builder.getByRole("heading", { name: "Health model created" })).toBeVisible({ timeout: 30000 });
+      await shot("created");
+      await builder.getByRole("button", { name: "Grant Monitoring Reader" }).click();
+      await expect(builder.getByText("Access confirmed", { exact: false })).toBeVisible();
+
+      await assertClean();
+      await builder.getByRole("button", { name: "Open model" }).click();
+      await expect(page.getByTestId("model-picker-selected")).toContainText("v2-demo");
+      await assertClean();
+    });
+  }
+}
+
+async function observeV3(page: Page) {
+  const errors: string[] = [];
+  const failedHttp: string[] = [];
+  await page.addInitScript(() => {
+    const target = window as unknown as { __v3Csp: string[] };
+    target.__v3Csp = [];
+    document.addEventListener("securitypolicyviolation", event => target.__v3Csp.push(
+      `${event.violatedDirective} ${event.blockedURI} ${event.sourceFile}:${event.lineNumber} ${event.sample}`,
+    ));
+  });
+  page.on("pageerror", error => errors.push(`pageerror: ${error.message}`));
+  page.on("console", message => {
+    if (message.type() === "error") errors.push(`console: ${message.text()}`);
+  });
+  page.on("response", response => {
+    if (response.status() >= 400) failedHttp.push(`${response.status()} ${response.url()}`);
+  });
+  return async () => {
+    const host = await page.evaluate(() => ({
+      violations: (window as unknown as { __v3Csp: string[] }).__v3Csp,
+      overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    }));
+    expect(host, "host CSP and horizontal overflow").toEqual({ violations: [], overflow: false });
+    const child = page.frames().find(item => item.url().includes("/builder/view/"));
+    if (child) {
+      const iframeCheck = await child.evaluate(() => ({
+        violations: (window as unknown as { __v3Csp: string[] }).__v3Csp,
+        overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+        scrollWidth: document.documentElement.scrollWidth,
+        clientWidth: document.documentElement.clientWidth,
+      }));
+      expect(
+        { violations: iframeCheck.violations, overflow: iframeCheck.overflow },
+        `iframe overflow (${iframeCheck.scrollWidth} > ${iframeCheck.clientWidth}) or CSP`,
+      ).toEqual({ violations: [], overflow: false });
+    }
+    expect(failedHttp, "failed HTTP responses").toEqual([]);
+    expect(errors, "console and page errors").toEqual([]);
+  };
+}
+
+async function assertV3ActiveLayout(panel: Locator, label: string) {
+  const main = panel.locator(".v3-main");
+  const rail = panel.locator(".v3-rail");
+  const chat = panel.locator(".v3-chat");
+  const log = panel.locator(".v3-log");
+  const svg = panel.locator(".v3-svg");
+  await expect(main, `${label}: main visible`).toBeVisible();
+  await expect(rail, `${label}: rail visible`).toBeVisible();
+  await expect(chat, `${label}: chat visible`).toBeVisible();
+  await expect(svg, `${label}: svg visible`).toBeVisible();
+
+  const [mainBox, railBox, chatBox, logBox, svgBox] = await Promise.all([
+    main.boundingBox(),
+    rail.boundingBox(),
+    chat.boundingBox(),
+    log.boundingBox(),
+    svg.boundingBox(),
+  ]);
+  expect(mainBox, `${label}: main box`).not.toBeNull();
+  expect(railBox, `${label}: rail box`).not.toBeNull();
+  expect(chatBox, `${label}: chat box`).not.toBeNull();
+  expect(logBox, `${label}: log box`).not.toBeNull();
+  expect(svgBox, `${label}: svg box`).not.toBeNull();
+
+  // Right rail sits to the right of main workspace and Chat & Steer sits on top of Activity & Decided.
+  expect(railBox!.x, `${label}: rail on right`).toBeGreaterThanOrEqual(mainBox!.x + mainBox!.width - 4);
+  expect(chatBox!.y, `${label}: chat above log`).toBeLessThanOrEqual(logBox!.y);
+  expect(svgBox!.width, `${label}: svg width`).toBeGreaterThanOrEqual(360);
+  expect(svgBox!.height, `${label}: svg height`).toBeGreaterThanOrEqual(160);
+}
+
+async function startV3Group(panel: Locator, groupName: string, modelPrefix: string) {
+  await expect(panel.getByRole("heading", { name: "Start with Azure resources" })).toBeVisible();
+  await expect(panel.getByText(/sign in|permission|authorize|consent/i)).toHaveCount(0);
+  const browse = panel.getByLabel("Browse resource group");
+  await expect(browse.locator("option", { hasText: groupName })).toHaveCount(1);
+  const groupValue = await browse.locator("option", { hasText: groupName }).first().getAttribute("value");
+  await browse.selectOption(groupValue!);
+  await panel.getByRole("checkbox", { name: new RegExp(`Include the entire ${groupName}`) }).check();
+  await panel.getByLabel("Model name prefix").fill(modelPrefix);
+  await panel.getByRole("button", { name: "Start model" }).click();
+}
+
+test("V1, V2, and V3 tabs preserve independent sessions via builder_switch_version", async ({ page }) => {
+  const assertClean = await observeV3(page);
+  const switched: { version?: string; sessionId?: string | null }[] = [];
+  page.on("request", req => {
+    if (!req.url().includes("/api/builder/mcp") || req.method() !== "POST") return;
+    const body = req.postDataJSON() as { method?: string; params?: { name?: string; arguments?: Record<string, unknown> } } | null;
+    if (body?.method === "tools/call" && body.params?.name === "builder_switch_version") {
+      switched.push(body.params.arguments as { version?: string; sessionId?: string | null });
+    }
+  });
+
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await page.goto("/builder?version=v3");
+  const frame = page.frameLocator('iframe[title="Health model builder"]');
+  const v3Panel = frame.getByRole("tabpanel", { name: "V3" });
+  await startV3Group(v3Panel, "rg-web-stack", "v3-tab-switch");
+  await expect(v3Panel.getByRole("heading", { name: "Chat & Steer" })).toBeVisible();
+  await expect(v3Panel.locator(".v3-exec-overlay")).toHaveCount(0, { timeout: 30000 });
+  await expect(page).toHaveURL(/version=v3/);
+  const v3SessionId = new URL(page.url()).searchParams.get("session");
+  expect(v3SessionId).toBeTruthy();
+
+  await frame.getByRole("tab", { name: "V2" }).click();
+  const v2Panel = frame.getByRole("tabpanel", { name: "V2" });
+  await expect(v2Panel.getByRole("heading", { name: "What a health model does" })).toBeVisible();
+  await v2Panel.getByRole("checkbox", { name: /^orders-api / }).check();
+  await v2Panel.getByLabel("Model name prefix").fill("v2-tab-switch");
+  await v2Panel.getByRole("button", { name: "Preview resource model" }).click();
+  await expect(v2Panel.getByRole("heading", { name: "Resource health model" })).toBeVisible();
+  const v2SessionId = new URL(page.url()).searchParams.get("session");
+  expect(v2SessionId).toBeTruthy();
+  expect(v2SessionId).not.toBe(v3SessionId);
+
+  await frame.getByRole("tab", { name: "V1" }).click();
+  const v1Panel = frame.getByRole("tabpanel", { name: "V1" });
+  await v1Panel.getByLabel("Model name prefix").fill("v1-tab-draft");
+
+  await frame.getByRole("tab", { name: "V3" }).click();
+  await expect(page).toHaveURL(new RegExp(`session=${v3SessionId}`));
+  await expect(v3Panel.getByRole("heading", { name: "Chat & Steer" })).toBeVisible();
+
+  await frame.getByRole("tab", { name: "V2" }).click();
+  await expect(page).toHaveURL(new RegExp(`session=${v2SessionId}`));
+  await expect(v2Panel.getByRole("heading", { name: "Resource health model" })).toBeVisible();
+
+  await frame.getByRole("tab", { name: "V1" }).click();
+  await expect(v1Panel.getByLabel("Model name prefix")).toHaveValue("v1-tab-draft");
+
+  expect(switched.some(item => item.version === "v2")).toBe(true);
+  expect(switched.some(item => item.version === "v3" && item.sessionId === v3SessionId)).toBe(true);
+  expect(switched.some(item => item.version === "v2" && item.sessionId === v2SessionId)).toBe(true);
+  await assertClean();
+});
+
+test("V3 full flow on rg-web-stack verifies trace, zero bias, dirty batch, Edit reopen, shuffle, node steer, all 6 compositions, and Apply", async ({ page }) => {
+  await mkdir(V3_SHOT_DIR, { recursive: true });
+  await page.setViewportSize({ width: 1280, height: 860 });
+  const assertClean = await observeV3(page);
+
+  const steerCalls: Record<string, unknown>[] = [];
+  let holdFirstPoll = true;
+  let releasePoll!: () => void;
+  let pollHeld!: () => void;
+  const pollWait = new Promise<void>(resolve => { releasePoll = resolve; });
+  const pollSeen = new Promise<void>(resolve => { pollHeld = resolve; });
+
+  await page.route("**/api/builder/mcp", async route => {
+    const body = route.request().postDataJSON() as {
+      method?: string;
+      params?: { name?: string; arguments?: Record<string, unknown> };
+    } | null;
+    if (body?.method === "tools/call" && body.params?.name === "builder_steer") {
+      steerCalls.push(body.params.arguments ?? {});
+    }
+    if (body?.method === "tools/call" && body.params?.name === "builder_open" && body.params.arguments?.sessionId && holdFirstPoll) {
+      holdFirstPoll = false;
+      pollHeld();
+      await pollWait;
+    }
+    await route.continue();
+  });
+
+  await page.goto("/builder?version=v3");
+  const frame = page.frameLocator('iframe[title="Health model builder"]');
+  const panel = frame.getByRole("tabpanel", { name: "V3" });
+  const main = panel.locator(".builder-v3");
+
+  try {
+    await startV3Group(panel, "rg-web-stack", "v3-web-stack");
+    await pollSeen;
+    // During initial analysis: blurred preview + executionSteps overlay while right-hand Chat & Steer is already active.
+    await expect(panel.locator(".v3-exec-overlay")).toBeVisible();
+    await expect(panel.locator(".v3-exec-steps li").first()).toBeVisible();
+    await expect(panel.locator('.v3-exec-steps li[data-status="running"], .v3-exec-steps li[data-status="pending"]').first()).toBeVisible();
+    await expect(panel.locator(".v3-graph-base")).toHaveCSS("filter", /blur\(/);
+    await expect(panel.getByText("Active during analysis")).toBeVisible();
+    await panel.getByLabel("Steer the health model").fill("Prioritize edge latency checks.");
+    await panel.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(panel.getByText(/Queued while analysis runs:/)).toBeVisible();
+    await page.screenshot({ path: join(V3_SHOT_DIR, "1280x860-updating-trace.png") });
+  } finally {
+    releasePoll();
+  }
+
+  // Analysis + queued steer complete cleanly.
+  await expect(panel.locator(".v3-exec-overlay")).toHaveCount(0, { timeout: 30000 });
+  await expect(panel.getByText(/Queued while analysis runs:/)).toHaveCount(0, { timeout: 30000 });
+  const logRegion = panel.getByRole("region", { name: "Activity and decided log" });
+  await expect(logRegion).toContainText("Prioritize edge latency checks.");
+  await expect(panel.getByRole("button", { name: "Build model" })).toBeEnabled({ timeout: 30000 });
+
+  // Zero vertical bias and zero irrelevant AI/batch questions across rendered V3 DOM text.
+  const activeDomText = await panel.innerText();
+  expect(activeDomText).not.toMatch(VERTICAL_BIAS);
+  expect(activeDomText).not.toContain("Define the AI caller outcome");
+  expect(activeDomText).not.toContain("Set the batch deadline");
+
+  // Open Workloads & Outcomes drawer in r4-1 to verify dynamic workloads, outcomes, provenance chips, and non-squashed layout.
+  await panel.getByRole("button", { name: /Workloads & Outcomes/ }).click();
+  const woBar = panel.locator(".v3-wo-bar");
+  await expect(woBar).toBeVisible();
+  await expect(woBar).toContainText("Interactive web and API");
+  await expect(woBar).toContainText("Serve incoming requests reliably");
+  await expect(woBar).toContainText("Backed");
+  expect(await panel.innerText()).not.toMatch(VERTICAL_BIAS);
+  await assertV3ActiveLayout(panel, "r4-1 with workloads drawer open");
+
+  // Stage orange dirty edits (toggle workload + answer a node-anchored pressing gap) -> Build model disabled while dirty.
+  await woBar.getByRole("button", { name: /Interactive web and API/ }).click();
+  const firstPill = panel.locator(".v3-dock-pill").first();
+  await firstPill.click();
+  const popover = panel.getByRole("dialog");
+  await expect(popover).toBeVisible();
+  const useSuggestion = popover.getByRole("button", { name: "Use suggestion" });
+  if (await useSuggestion.isVisible()) {
+    await useSuggestion.click();
+  } else {
+    await popover.locator("input, select").first().fill("stored");
+  }
+  await expect(main).toHaveAttribute("data-status", "dirty");
+  await expect(panel.getByRole("region", { name: "Unsaved changes" })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Build model" })).toBeDisabled();
+
+  // Batch Update commits to Activity & Decided, clears dirty state, sharpens preview, and advances readiness.
+  await panel.getByRole("button", { name: /^Update \(/ }).click();
+  await expect(panel.locator(".v3-exec-overlay")).toHaveCount(0, { timeout: 30000 });
+  await expect(main).toHaveAttribute("data-status", "clean", { timeout: 30000 });
+  await expect(panel.getByRole("button", { name: "Build model" })).toBeEnabled({ timeout: 30000 });
+  await expect(panel.locator(".v3-blur-pill")).toHaveAttribute("data-blur", "0");
+  await expect(panel.locator(".v3-blur-pill")).toContainText("Sharp preview");
+  const readinessNow = Number(await panel.getByRole("progressbar", { name: "Model readiness" }).getAttribute("aria-valuenow"));
+  expect(readinessNow).toBeGreaterThan(0);
+
+  // Close workloads drawer before testing Edit reopen.
+  await panel.getByRole("button", { name: /Workloads & Outcomes/ }).click();
+
+  // Inline Edit in the right-hand Activity & Decided log reopens that exact question cleanly in the workspace.
+  const editButton = logRegion.getByRole("button", { name: /^Edit / }).first();
+  await expect(editButton).toBeVisible();
+  await editButton.click();
+  const reopenedPopover = panel.getByRole("dialog");
+  await expect(reopenedPopover).toBeVisible();
+  await expect(reopenedPopover).toContainText("Editing");
+  const combo = reopenedPopover.locator("input[list]");
+  if (await combo.count()) {
+    await combo.fill("stored");
+  } else {
+    const select = reopenedPopover.locator("select");
+    if (await select.count()) {
+      await select.selectOption({ index: 2 });
+    } else {
+      await reopenedPopover.getByRole("button", { name: "Unknown", exact: true }).click();
+    }
+  }
+  await panel.getByRole("button", { name: /^Update \(/ }).click();
+  await expect(panel.locator(".v3-exec-overlay")).toHaveCount(0, { timeout: 30000 });
+  await expect(panel.getByRole("button", { name: "Build model" })).toBeEnabled({ timeout: 30000 });
+  await expect(logRegion.locator('.v3-log-item[data-replaced="true"]').first()).toBeVisible();
+
+  // Dice shuffle calls builder_steer({ shuffle: true }) without marking dirty.
+  const shufflesBefore = steerCalls.filter(call => call.shuffle === true).length;
+  await panel.getByRole("button", { name: "Shuffle pressing gaps" }).click();
+  await expect.poll(() => steerCalls.filter(call => call.shuffle === true).length).toBe(shufflesBefore + 1);
+  await expect(main).toHaveAttribute("data-status", "clean");
+  await expect(panel.getByRole("button", { name: "Build model" })).toBeEnabled();
+
+  // Clicking a graph node scopes Chat & Steer to that node and sends targetNodeIds.
+  const sqlNode = panel.locator(".v3-svg .v3-node").filter({ hasText: "sql-primary" }).first();
+  await expect(sqlNode).toBeVisible();
+  await sqlNode.click();
+  await expect(panel.locator(".v3-scope-banner")).toContainText("Scoped to: sql-primary");
+  const steerCountBefore = steerCalls.length;
+  await panel.getByLabel("Steer the health model").fill("Watch database CPU saturation closely.");
+  await panel.getByRole("button", { name: "Send", exact: true }).click();
+  await expect.poll(() => steerCalls.length).toBeGreaterThan(steerCountBefore);
+  await expect(logRegion).toContainText("Watch database CPU saturation closely.", { timeout: 30000 });
+  await expect(panel.locator(".v3-exec-overlay")).toHaveCount(0, { timeout: 30000 });
+  await expect(panel.getByRole("button", { name: "Build model" })).toBeEnabled({ timeout: 30000 });
+  const scopedCall = steerCalls[steerCalls.length - 1]!;
+  expect(Array.isArray(scopedCall.targetNodeIds) && (scopedCall.targetNodeIds as string[]).length > 0).toBe(true);
+  await panel.getByRole("button", { name: "Clear scope" }).click();
+
+  // Switch live across ALL 6 Round 4 compositions on the SAME session at 1125x820 and 1280x860.
+  const compButtons = [
+    { id: "r4-1", label: "1 · Popovers" },
+    { id: "r4-2", label: "2 · Filmstrip" },
+    { id: "r4-3", label: "3 · Spotlight" },
+    { id: "r4-4", label: "4 · Resizable Split" },
+    { id: "r4-5", label: "5 · Node Controls" },
+    { id: "r4-6", label: "6 · Gap Ribbon" },
+  ] as const;
+
+  for (const viewport of [
+    { width: 1125, height: 820 },
+    { width: 1280, height: 860 },
+  ]) {
+    await page.setViewportSize(viewport);
+    for (const comp of compButtons) {
+      await panel.getByRole("button", { name: comp.label }).click();
+      await expect(main).toHaveAttribute("data-composition", comp.id);
+      await assertV3ActiveLayout(panel, `${viewport.width}x${viewport.height} ${comp.id}`);
+
+      if (comp.id === "r4-2") {
+        await expect(panel.locator(".v3-filmstrip-slot")).toHaveCount(3);
+        await panel.locator(".v3-filmstrip-slot").first().hover();
+        await expect(panel.locator(".v3-tether-line")).toBeVisible();
+      } else if (comp.id === "r4-3") {
+        await expect(panel.locator(".v3-inspector-strip")).toBeVisible();
+      } else if (comp.id === "r4-4") {
+        await panel.getByRole("button", { name: "Graph 75%" }).click();
+        await expect(panel.locator(".v3-split-compact-bar")).toBeVisible();
+        await panel.getByRole("button", { name: "Balanced 50%" }).click();
+        await expect(panel.locator(".v3-split-drawer")).toBeVisible();
+      } else if (comp.id === "r4-5") {
+        await expect(panel.locator(".v3-inline-nodes-strip")).toBeVisible();
+        await expect(panel.locator(".v3-context-bar")).toBeVisible();
+      } else if (comp.id === "r4-6") {
+        await panel.getByRole("button", { name: "Expand all" }).click();
+        await expect(panel.locator(".v3-ribbon-expanded-list")).toBeVisible();
+        await panel.getByRole("button", { name: "Collapse tabs" }).click();
+      }
+
+      expect(await panel.innerText()).not.toMatch(VERTICAL_BIAS);
+      await assertClean();
+      await page.screenshot({
+        path: join(V3_SHOT_DIR, `${viewport.width}x${viewport.height}-${comp.id}.png`),
+      });
+    }
+  }
+
+  // Build model -> compact Review (builder_preview) -> Apply (builder_create) -> Grant Monitoring Reader -> Open model.
+  await panel.getByRole("button", { name: "Build model" }).click();
+  const reviewRegion = panel.getByRole("region", { name: "Review and apply model" });
+  await expect(reviewRegion.getByRole("heading", { name: "Review before Apply" })).toBeVisible();
+  expect(await reviewRegion.innerText()).not.toMatch(VERTICAL_BIAS);
+  await reviewRegion.getByRole("button", { name: "Apply", exact: true }).click();
+  await expect(reviewRegion.getByRole("heading", { name: "Health model created" })).toBeVisible({ timeout: 30000 });
+  await reviewRegion.getByRole("button", { name: "Grant Monitoring Reader" }).click();
+  await expect(reviewRegion).toContainText("Access confirmed");
+  await assertClean();
+  await reviewRegion.getByRole("button", { name: "Open model" }).click();
+  await expect(page.getByTestId("model-picker-selected")).toContainText("v3-web-stack");
+  await assertClean();
+});
+
+for (const stack of [
+  {
+    group: "rg-event-pipeline",
+    prefix: "v3-events",
+    expectedWorkload: "Asynchronous event and queue processing",
+    expectedOutcome: "Process queued and streamed work",
+    expectedGap: /backlog limit/i,
+  },
+  {
+    group: "rg-ai-stack",
+    prefix: "v3-ai-app",
+    expectedWorkload: "AI inference and retrieval",
+    expectedOutcome: "Deliver grounded AI responses",
+    expectedGap: /response limit/i,
+  },
+]) {
+  test(`V3 neutral stack ${stack.group} derives dynamic workloads, node gaps, zero bias, and applies cleanly`, async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 860 });
+    const assertClean = await observeV3(page);
+    await page.goto("/builder?version=v3&composition=r4-2");
+    const frame = page.frameLocator('iframe[title="Health model builder"]');
+    const panel = frame.getByRole("tabpanel", { name: "V3" });
+
+    await startV3Group(panel, stack.group, stack.prefix);
+    await expect(panel.locator(".v3-exec-overlay")).toHaveCount(0, { timeout: 30000 });
+    await assertV3ActiveLayout(panel, `${stack.group} active`);
+
+    await panel.getByRole("button", { name: /Scope chips/ }).click();
+    const woBar = panel.locator(".v3-wo-bar");
+    await expect(woBar).toContainText(stack.expectedWorkload);
+    await expect(woBar).toContainText(stack.expectedOutcome);
+    await expect(panel.locator(".v3-filmstrip-tray")).toContainText(stack.expectedGap);
+
+    // Zero vertical bias and zero cross-domain leakage on the rendered V3 workspace.
+    const stackText = await panel.innerText();
+    expect(stackText).not.toMatch(VERTICAL_BIAS);
+    expect(stackText).not.toContain("Set the batch deadline");
+    if (stack.group === "rg-event-pipeline") {
+      expect(stackText).not.toContain("Define the AI caller outcome");
+    }
+
+    // Build -> Review -> Apply.
+    await panel.getByRole("button", { name: "Build model" }).click();
+    const reviewRegion = panel.getByRole("region", { name: "Review and apply model" });
+    await expect(reviewRegion.getByRole("heading", { name: "Review before Apply" })).toBeVisible();
+    expect(await reviewRegion.innerText()).not.toMatch(VERTICAL_BIAS);
+    await reviewRegion.getByRole("button", { name: "Apply", exact: true }).click();
+    await expect(reviewRegion.getByRole("heading", { name: "Health model created" })).toBeVisible({ timeout: 30000 });
+    await assertClean();
+  });
+}

@@ -125,3 +125,84 @@ class BuilderTests(unittest.TestCase):
         ):
             with self.subTest(label):
                 self.assertEqual(not builder_problems({"kind": "builderProposals", "proposals": [direct, second]}, BUILDER), valid)
+
+    def test_v3_dynamic_workloads_outcomes_provenance_and_node_anchored_questions(self):
+        base = {
+            "kind": "builderAnalysis",
+            "summary": "Review the selected workload.",
+            "rows": [{"resourceId": "R1", "displayName": "web", "purpose": "Serves requests.", "impact": "Standard", "provenance": "azure_verified"}],
+            "plan": {
+                "objective": "Serve incoming requests reliably.",
+                "flows": [{
+                    "id": "flow-1",
+                    "name": "Serve requests",
+                    "objective": "Return timely responses.",
+                    "failureScenario": "Compute failure turns the flow unhealthy.",
+                    "provenance": "inferred",
+                    "components": [{
+                        "id": "comp-1",
+                        "name": "Application compute",
+                        "resourceIds": ["R1"],
+                        "signal": "CPU percentage",
+                        "provenance": "azure_verified",
+                    }],
+                }],
+                "decisions": [{"choice": "Watch compute health", "reason": "Observed CPU metric.", "basis": "measurement", "resourceIds": ["R1"]}],
+                "gaps": [],
+                "plannedAlerts": [{"target": "root", "states": ["Unhealthy"], "reason": "Notify on root failure.", "basis": "assumption", "provenance": "inferred"}],
+            },
+            "metrics": [{**METRIC, "resourceId": "R1", "provenance": "azure_verified"}],
+            "omittedMetrics": [],
+            "suggestedWorkloads": [{
+                "id": "interactive-web",
+                "label": "Interactive web and API",
+                "rationale": "Container app serves requests.",
+                "backed": True,
+                "matchedResourceIds": ["R1"],
+                "expectedResourceTypes": ["Microsoft.App/containerApps"],
+                "provenance": "inferred",
+            }],
+            "suggestedOutcomes": [{
+                "id": "O_REQUEST_AVAILABILITY",
+                "label": "Serve incoming requests reliably",
+                "summary": "Requests return timely responses.",
+                "backed": True,
+                "requiredResourceTypes": ["Microsoft.App/containerApps"],
+                "missingResourceTypes": [],
+                "relatedWorkloadIds": ["interactive-web"],
+                "provenance": "inferred",
+            }],
+            "executionSteps": [
+                {"id": "discover", "label": "Inspect resources", "status": "done", "detail": "Checked 1 resource."},
+            ],
+            "questions": [{
+                "id": "Q_INGRESS_LATENCY",
+                "decisionKey": "node.ingress.latency",
+                "title": "Latency threshold",
+                "gap_refs": ["G_INGRESS_LATENCY"],
+                "question": "How many milliseconds may requests take?",
+                "rationale": "Sets the latency threshold.",
+                "targetNodeId": "R1",
+                "targetResourceIds": ["R1"],
+                "scope": "node",
+                "provenance": "needs_input",
+                "priorityFactors": {"decisionImpact": 4, "downstreamGain": 2, "uncertainty": 3, "answerBurden": 1},
+                "widget": {"type": "number", "unit": "ms", "min": 50, "max": 10000, "proposed": 1000},
+            }],
+            "gapItems": [{"id": "G_INGRESS_LATENCY", "kind": "user input", "summary": "Confirm latency limit.", "questionId": "Q_INGRESS_LATENCY"}],
+        }
+        expanded = expand_resource_refs(base, [RESOURCE])
+        self.assertEqual(expanded["suggestedWorkloads"][0]["matchedResourceIds"], [ARM])
+        self.assertEqual(expanded["questions"][0]["targetNodeId"], ARM)
+        self.assertEqual(expanded["questions"][0]["targetResourceIds"], [ARM])
+        self.assertEqual(validate_task_result(expanded), [])
+        v3_builder = {"phase": "analyze", "version": "v3", "planVersion": 2, "resources": [RESOURCE], "observedMetrics": [METRIC]}
+        self.assertEqual(builder_problems(expanded, v3_builder), [])
+        for label, mutated in (
+            ("duplicate workload id", {**expanded, "suggestedWorkloads": expanded["suggestedWorkloads"] * 2}),
+            ("out-of-scope matchedResourceIds", {**expanded, "suggestedWorkloads": [{**expanded["suggestedWorkloads"][0], "matchedResourceIds": [ARM + "-other"]}]}),
+            ("duplicate outcome id", {**expanded, "suggestedOutcomes": expanded["suggestedOutcomes"] * 2}),
+            ("out-of-scope targetResourceIds", {**expanded, "questions": [{**expanded["questions"][0], "targetResourceIds": [ARM + "-other"]}]}),
+        ):
+            with self.subTest(label=label):
+                self.assertTrue(builder_problems(mutated, v3_builder))

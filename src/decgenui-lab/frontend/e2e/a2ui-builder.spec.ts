@@ -185,6 +185,16 @@ test("the builder tab runs a session: start, analyze, answer, select, chat, relo
   await trace.getByRole("tab", { name: /Conversation/ }).click();
   await screenshot(page, info, "12-builder-trace", true);
 
+  // Returning to Chat after Inspect A2UI keeps Chat active while typing.
+  const chatTab = trace.getByRole("tab", { name: /^Chat\b/ });
+  await chatTab.click();
+  await expect(chatTab).toHaveAttribute("aria-selected", "true");
+  await composer.fill("");
+  await composer.type("Keep chat open while typing");
+  await expect(chatTab).toHaveAttribute("aria-selected", "true");
+  await expect(composer).toHaveValue("Keep chat open while typing");
+  await screenshot(page, info, "13-builder-chat-after-inspect", true);
+
   // The other tabs still open, and leaving the builder clears its address.
   await page.getByRole("button", { name: "1. Foundations" }).click();
   expect(new URL(page.url()).hash).not.toContain("a2ui-builder");
@@ -227,6 +237,19 @@ test("selecting Azure resource group loads a dropdown of readable resource group
       { subscriptionId: sub, resourceGroup: "rg-custom-app", location: "westeurope", subscriptionName: "Demo Sub" },
     ],
   }));
+  await page.route("**/api/a2ui-builder/azure/resources*", route => json(route, {
+    subscriptionId: sub,
+    resourceGroup: "rg-custom-app",
+    resources: [{
+      id: `/subscriptions/${sub}/resourceGroups/rg-custom-app/providers/Microsoft.Web/sites/web-custom-01`,
+      name: "web-custom-01",
+      type: "Microsoft.Web/sites",
+      resourceGroup: "rg-custom-app",
+      location: "westeurope",
+      availabilityState: "Available",
+      metrics: [],
+    }],
+  }));
 
   await page.goto("/");
   await page.getByRole("button", { name: "4. A2UI Model Builder" }).click();
@@ -240,6 +263,10 @@ test("selecting Azure resource group loads a dropdown of readable resource group
   await screenshot(page, info, "15-builder-rg-dropdown");
 
   await rgPicker.selectOption(`${sub}::rg-custom-app`);
+  await builder.getByTestId("a2ui-scenario-toggle").click();
+  await expect(builder.getByTestId("a2ui-scenario-viewer")).toContainText("web-custom-01");
+  await builder.getByTestId("a2ui-scenario-toggle").click();
+
   await builder.getByRole("button", { name: "Manual" }).click();
   await expect(builder.getByLabel("Resource group")).toHaveValue("rg-custom-app");
   await builder.getByRole("button", { name: "List" }).click();

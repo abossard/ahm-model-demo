@@ -2,15 +2,19 @@ import asyncio
 import json
 import logging
 import os
+import socket
+import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from agent_framework import Content, Message
 from agent_framework_foundry_hosting import ResponsesHostServer
-from mcp import types
+from mcp import ClientSession, types
+from mcp.client.streamable_http import streamable_http_client
 from starlette.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "src"))
@@ -368,6 +372,163 @@ class HostedRemoteAzureTests(unittest.TestCase):
         self.assertEqual({authorization for authorization, _ in by_token[:first_of_b]}, {f"Bearer {TOKEN_A}"})
         self.assertEqual({authorization for authorization, _ in by_token[first_of_b:]}, {f"Bearer {TOKEN_B}"})
         self.assertEqual([rpc for _, rpc in by_token].count("tools/call"), 2)
+
+
+@unittest.skipUnless(os.environ.get("AZMCP_PATH"), "Set AZMCP_PATH to verify the built azmcp binary.")
+class RealAzureMcpBinaryTests(unittest.IsolatedAsyncioTestCase):
+    """Verify real azmcp startup, read-only tool exposure, and monitor_healthmodels_inspect options."""
+
+    def test_cli_lists_read_only_monitor_and_group_tools_with_latest_inspect_options(self):
+        binary = os.environ["AZMCP_PATH"]
+        completed = subprocess.run(
+            [binary, "tools", "list", "--namespace", "monitor", "--namespace", "group"],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        payload = json.loads(completed.stdout)
+        by_command = {item["command"]: item for item in payload.get("results", [])}
+        expected_commands = {
+            "group resource list",
+            "monitor activitylog list",
+            "monitor healthmodels get",
+            "monitor healthmodels inspect",
+            "monitor healthmodels list",
+            "monitor metrics definitions",
+            "monitor metrics query",
+            "monitor workspace log query",
+        }
+        for command in sorted(expected_commands):
+            with self.subTest(command=command):
+                self.assertIn(command, by_command)
+                self.assertTrue(by_command[command]["metadata"]["readOnly"]["value"])
+        self.assertFalse(by_command["monitor healthmodels build"]["metadata"]["readOnly"]["value"])
+        inspect_options = {opt["name"] for opt in by_command["monitor healthmodels inspect"].get("option", [])}
+        self.assertIn("--cursor", inspect_options)
+        self.assertIn("--where-health", inspect_options)
+        self.assertNotIn("--next-marker", inspect_options)
+        self.assertNotIn("--fields", inspect_options)
+
+    async def test_streamable_http_server_exposes_exact_read_only_agent_tools(self):
+        binary = os.environ["AZMCP_PATH"]
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        env = {**os.environ, "ASPNETCORE_URLS": f"http://127.0.0.1:{port}"}
+        proc = subprocess.Popen(
+            [
+                binary, "server", "start",
+                "--transport", "http",
+                "--dangerously-disable-http-incoming-auth",
+                "--mode", "all",
+                "--namespace", "monitor",
+                "--namespace", "group",
+                "--read-only",
+            ],
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        try:
+            tokens = FakeTokens({NONCE_A: TOKEN_A})
+            tokens.held[NONCE_A] = TOKEN_A
+            token = CURRENT_RUN.set(RunRecord(nonce=NONCE_A))
+            self.addCleanup(CURRENT_RUN.reset, token)
+            deadline = time.monotonic() + 25
+            discovered = None
+            last_error = None
+            while time.monotonic() < deadline:
+                tool = azure_mcp_tool(f"http://127.0.0.1:{port}/", tokens)
+                try:
+                    async with tool:
+                        discovered = {fn.name: fn for fn in tool.functions}
+                        break
+                except Exception as exc:
+                    last_error = exc
+                    await asyncio.sleep(0.3)
+            self.assertIsNotNone(discovered, f"azmcp did not become ready: {last_error}")
+            self.assertEqual(sorted(discovered), sorted(AZURE_MCP_TOOLS))
+            self.assertNotIn("monitor_healthmodels_build", discovered)
+            inspect_props = set(discovered["monitor_healthmodels_inspect"].parameters().get("properties", {}))
+            self.assertIn("cursor", inspect_props)
+            self.assertIn("where-health", inspect_props)
+            self.assertNotIn("next-marker", inspect_props)
+            self.assertNotIn("fields", inspect_props)
+        finally:
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=5)
+
+    async def test_raw_http_tools_list_exposes_only_read_only_tools(self):
+        binary = os.environ["AZMCP_PATH"]
+        completed = subprocess.run(
+            [binary, "tools", "list", "--namespace", "monitor", "--namespace", "group"],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        listed = json.loads(completed.stdout).get("results", [])
+        write_commands = {
+            item["command"].lower().replace(" ", "_").replace("-", "_")
+            for item in listed
+            if item["metadata"]["readOnly"]["value"] is False
+        }
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        env = {**os.environ, "ASPNETCORE_URLS": f"http://127.0.0.1:{port}"}
+        proc = subprocess.Popen(
+            [
+                binary, "server", "start",
+                "--transport", "http",
+                "--dangerously-disable-http-incoming-auth",
+                "--mode", "all",
+                "--namespace", "monitor",
+                "--namespace", "group",
+                "--read-only",
+            ],
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        try:
+            deadline = time.monotonic() + 25
+            raw = None
+            last_error = None
+            while time.monotonic() < deadline:
+                try:
+                    async with streamable_http_client(f"http://127.0.0.1:{port}/") as (read_stream, write_stream):
+                        async with ClientSession(read_stream, write_stream) as session:
+                            await session.initialize()
+                            raw = await session.list_tools()
+                    break
+                except Exception as exc:
+                    last_error = exc
+                    await asyncio.sleep(0.3)
+            self.assertIsNotNone(raw, f"azmcp did not become ready: {last_error}")
+            tools = {tool.name: tool for tool in raw.tools}
+            self.assertTrue(tools)
+            for name, tool in tools.items():
+                with self.subTest(tool=name):
+                    annotations = tool.model_dump(by_alias=True).get("annotations") or {}
+                    self.assertIs(annotations.get("readOnlyHint"), True)
+            self.assertIn("monitor_healthmodels_build", write_commands)
+            self.assertFalse(write_commands & tools.keys())
+            self.assertLessEqual(set(AZURE_MCP_TOOLS), tools.keys())
+        finally:
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=5)
 
 
 if __name__ == "__main__":

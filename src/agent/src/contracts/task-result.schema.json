@@ -69,6 +69,172 @@
     "builderText": { "type": "string", "minLength": 1, "maxLength": 800, "pattern": "\\S" },
     "builderLabel": { "type": "string", "minLength": 1, "maxLength": 120, "pattern": "\\S" },
     "builderResourceId": { "type": "string", "minLength": 1, "maxLength": 2048 },
+    "provenance": { "enum": ["azure_verified", "inferred", "user_provided", "uncertain", "needs_input"] },
+    "priorityFactors": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "decisionImpact": { "type": "integer", "minimum": 1, "maximum": 5 },
+        "downstreamGain": { "type": "integer", "minimum": 1, "maximum": 5 },
+        "uncertainty": { "type": "integer", "minimum": 1, "maximum": 5 },
+        "answerBurden": { "type": "integer", "minimum": 1, "maximum": 5 }
+      }
+    },
+    "suggestedWorkload": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "label", "rationale", "backed", "matchedResourceIds", "expectedResourceTypes"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$" },
+        "label": { "$ref": "#/$defs/builderLabel" },
+        "rationale": { "$ref": "#/$defs/builderText" },
+        "backed": { "type": "boolean" },
+        "matchedResourceIds": {
+          "type": "array", "maxItems": 32, "uniqueItems": true,
+          "items": { "$ref": "#/$defs/builderResourceId" }
+        },
+        "expectedResourceTypes": {
+          "type": "array", "maxItems": 16, "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1, "maxLength": 240 }
+        },
+        "provenance": { "$ref": "#/$defs/provenance" }
+      }
+    },
+    "suggestedOutcome": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "label", "summary", "backed", "requiredResourceTypes", "missingResourceTypes", "relatedWorkloadIds"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^O_[A-Z0-9_]+$" },
+        "label": { "$ref": "#/$defs/builderLabel" },
+        "summary": { "$ref": "#/$defs/builderText" },
+        "backed": { "type": "boolean" },
+        "requiredResourceTypes": {
+          "type": "array", "maxItems": 16, "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1, "maxLength": 240 }
+        },
+        "missingResourceTypes": {
+          "type": "array", "maxItems": 16, "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1, "maxLength": 240 }
+        },
+        "relatedWorkloadIds": {
+          "type": "array", "maxItems": 12, "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$" }
+        },
+        "provenance": { "$ref": "#/$defs/provenance" }
+      }
+    },
+    "executionStep": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "label", "status"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "label": { "$ref": "#/$defs/builderLabel" },
+        "status": { "enum": ["pending", "running", "done", "skipped", "failed"] },
+        "detail": { "$ref": "#/$defs/builderText" }
+      }
+    },
+    "planningOption": {
+      "type": "object", "additionalProperties": false, "required": ["value", "label"],
+      "properties": {
+        "value": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "label": { "$ref": "#/$defs/builderLabel" }
+      }
+    },
+    "planningOptions": {
+      "type": "array", "minItems": 1, "maxItems": 12,
+      "items": { "$ref": "#/$defs/planningOption" }
+    },
+    "planningWidget": {
+      "oneOf": [
+        {
+          "type": "object", "additionalProperties": false, "required": ["type"],
+          "properties": { "type": { "const": "boolean" }, "proposed": { "type": "boolean" } }
+        },
+        {
+          "type": "object", "additionalProperties": false, "required": ["type"],
+          "properties": {
+            "type": { "const": "number" },
+            "unit": { "type": "string", "minLength": 1, "maxLength": 24 },
+            "min": { "type": "number" },
+            "max": { "type": "number" },
+            "proposed": { "type": "number" }
+          }
+        },
+        {
+          "type": "object", "additionalProperties": false, "required": ["type"],
+          "properties": { "type": { "const": "text" }, "proposed": { "$ref": "#/$defs/builderText" } }
+        },
+        {
+          "type": "object", "additionalProperties": false, "required": ["type", "options"],
+          "properties": {
+            "type": { "const": "single_select" },
+            "options": { "$ref": "#/$defs/planningOptions" },
+            "allow_other": { "type": "boolean" },
+            "proposed": { "type": "string", "minLength": 1, "maxLength": 160 }
+          }
+        },
+        {
+          "type": "object", "additionalProperties": false, "required": ["type", "options"],
+          "properties": {
+            "type": { "const": "multi_select" },
+            "options": { "$ref": "#/$defs/planningOptions" },
+            "allow_other": { "type": "boolean" },
+            "proposed": {
+              "type": "array", "maxItems": 12,
+              "items": { "type": "string", "minLength": 1, "maxLength": 160 }
+            }
+          }
+        },
+        {
+          "type": "object", "additionalProperties": false, "required": ["type"],
+          "properties": {
+            "type": { "const": "select_resource" },
+            "resource_types": {
+              "type": "array", "minItems": 1, "maxItems": 12,
+              "items": { "type": "string", "minLength": 1, "maxLength": 240 }
+            },
+            "scope": { "type": "string", "pattern": "^/subscriptions/" },
+            "proposed": { "type": "string", "pattern": "^/subscriptions/" }
+          }
+        }
+      ]
+    },
+    "planningQuestion": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "gap_refs", "question", "rationale", "widget"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^Q_[A-Z0-9_]+$" },
+        "decisionKey": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "title": { "$ref": "#/$defs/builderLabel" },
+        "gap_refs": {
+          "type": "array", "minItems": 1, "maxItems": 12,
+          "items": { "type": "string", "minLength": 1, "maxLength": 120 }
+        },
+        "question": { "$ref": "#/$defs/builderText" },
+        "rationale": { "$ref": "#/$defs/builderText" },
+        "targetNodeId": { "type": "string", "minLength": 1, "maxLength": 2048 },
+        "targetResourceIds": {
+          "type": "array", "maxItems": 32, "uniqueItems": true,
+          "items": { "$ref": "#/$defs/builderResourceId" }
+        },
+        "scope": { "enum": ["node", "workload"] },
+        "priorityFactors": { "$ref": "#/$defs/priorityFactors" },
+        "provenance": { "$ref": "#/$defs/provenance" },
+        "widget": { "$ref": "#/$defs/planningWidget" },
+        "dependsOn": {
+          "type": "array", "maxItems": 12, "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[QE]_[A-Z0-9_]+$" }
+        }
+      }
+    },
+    "planningGapItem": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "kind", "summary"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "kind": { "enum": ["research", "lookup", "user input", "assumption"] },
+        "summary": { "$ref": "#/$defs/builderText" },
+        "questionId": { "type": "string", "pattern": "^Q_[A-Z0-9_]+$" }
+      }
+    },
     "builderRow": {
       "type": "object", "additionalProperties": false,
       "required": ["resourceId", "displayName", "purpose", "impact"],
@@ -76,7 +242,8 @@
         "resourceId": { "$ref": "#/$defs/builderResourceId" },
         "displayName": { "$ref": "#/$defs/builderLabel" },
         "purpose": { "$ref": "#/$defs/builderText" },
-        "impact": { "enum": ["Standard", "Limited", "Suppressed"] }
+        "impact": { "enum": ["Standard", "Limited", "Suppressed"] },
+        "provenance": { "$ref": "#/$defs/provenance" }
       }
     },
     "builderPlan": {
@@ -95,19 +262,37 @@
         "flows": { "type": "array", "minItems": 1, "maxItems": 12, "items": {
           "type": "object", "additionalProperties": false, "required": ["name", "objective", "components", "failureScenario"],
           "properties": {
+            "id": { "type": "string", "minLength": 1, "maxLength": 120 },
             "name": { "$ref": "#/$defs/builderLabel" }, "objective": { "$ref": "#/$defs/builderText" },
             "failureScenario": { "$ref": "#/$defs/builderText" },
+            "provenance": { "$ref": "#/$defs/provenance" },
             "components": { "type": "array", "minItems": 1, "maxItems": 32, "items": {
               "type": "object", "additionalProperties": false, "required": ["name", "resourceIds", "signal"],
               "properties": {
+                "id": { "type": "string", "minLength": 1, "maxLength": 120 },
                 "name": { "$ref": "#/$defs/builderLabel" }, "signal": { "$ref": "#/$defs/builderText" },
+                "provenance": { "$ref": "#/$defs/provenance" },
                 "resourceIds": { "type": "array", "minItems": 1, "maxItems": 32, "uniqueItems": true,
                                  "items": { "$ref": "#/$defs/builderResourceId" } }
               }
             } }
           }
         } },
-        "gaps": { "type": "array", "maxItems": 12, "items": { "$ref": "#/$defs/builderText" } }
+        "gaps": { "type": "array", "maxItems": 12, "items": { "$ref": "#/$defs/builderText" } },
+        "plannedAlerts": { "type": "array", "maxItems": 12, "items": {
+          "type": "object", "additionalProperties": false, "required": ["target", "states", "reason", "basis"],
+          "properties": {
+            "target": { "enum": ["root", "flow", "component", "resource"] },
+            "flow": { "$ref": "#/$defs/builderLabel" },
+            "component": { "$ref": "#/$defs/builderLabel" },
+            "resourceId": { "$ref": "#/$defs/builderResourceId" },
+            "states": { "type": "array", "minItems": 1, "maxItems": 2, "uniqueItems": true,
+                        "items": { "enum": ["Degraded", "Unhealthy"] } },
+            "reason": { "$ref": "#/$defs/builderText" },
+            "basis": { "enum": ["assumption", "userInput"] },
+            "provenance": { "$ref": "#/$defs/provenance" }
+          }
+        } }
       }
     },
     "builderAnalysis": {
@@ -117,6 +302,23 @@
         "nextSteps": { "$ref": "#/$defs/nextSteps" },
         "showMe": { "$ref": "#/$defs/showMe" },
         "plan": { "$ref": "#/$defs/builderPlan" },
+        "suggestedWorkloads": { "type": "array", "maxItems": 12, "items": { "$ref": "#/$defs/suggestedWorkload" } },
+        "suggestedOutcomes": { "type": "array", "maxItems": 16, "items": { "$ref": "#/$defs/suggestedOutcome" } },
+        "executionSteps": { "type": "array", "maxItems": 8, "items": { "$ref": "#/$defs/executionStep" } },
+        "questions": { "type": "array", "maxItems": 12, "items": { "$ref": "#/$defs/planningQuestion" } },
+        "gapItems": { "type": "array", "maxItems": 12, "items": { "$ref": "#/$defs/planningGapItem" } },
+        "delta": { "type": "array", "maxItems": 16, "items": {
+          "type": "object", "additionalProperties": false, "required": ["kind", "summary", "basis"],
+          "properties": {
+            "kind": { "enum": ["composition", "signal", "threshold", "alert", "question", "gap"] },
+            "summary": { "$ref": "#/$defs/builderText" },
+            "basis": { "enum": ["inventory", "measurement", "assumption", "userInput"] },
+            "resourceIds": { "type": "array", "maxItems": 32, "uniqueItems": true,
+                             "items": { "$ref": "#/$defs/builderResourceId" } },
+            "questionIds": { "type": "array", "maxItems": 12, "uniqueItems": true,
+                             "items": { "type": "string", "pattern": "^Q_[A-Z0-9_]+$" } }
+          }
+        } },
         "metrics": { "type": "array", "maxItems": 32, "items": { "$ref": "#/$defs/builderMetric" } },
         "omittedMetrics": { "type": "array", "maxItems": 32, "items": {
           "type": "object", "additionalProperties": false, "required": ["resourceId", "reason"],
@@ -155,7 +357,8 @@
         "aggregation": { "enum": ["Average", "Maximum", "Minimum", "Total", "Count"] },
         "operator": { "enum": ["GreaterThan", "LessThan"] },
         "threshold": { "type": "number" },
-        "sample": { "type": "number" }
+        "sample": { "type": "number" },
+        "provenance": { "$ref": "#/$defs/provenance" }
       }
     },
     "builderProposals": {

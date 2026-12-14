@@ -215,6 +215,12 @@ public static class HealthBuilderReducer
             var index = hypotheses.FindIndex(existing => existing.Id == proposed.Id);
             if (index < 0)
                 hypotheses.Add(proposed);
+            else if (hypotheses[index].Status is "accepted" or "edited" or "rejected")
+                hypotheses[index] = proposed with
+                {
+                    Status = hypotheses[index].Status,
+                    SuggestedValue = hypotheses[index].SuggestedValue
+                };
             else
                 hypotheses[index] = proposed;
         }
@@ -240,6 +246,8 @@ public static class HealthBuilderReducer
         hypotheses[index] = updated;
 
         var confirmsWorkload = hypothesis.Kind == "workload_class" && mutation.Status is "accepted" or "edited";
+        var rejectsWorkload = hypothesis.Kind == "workload_class" && mutation.Status == "rejected"
+            && !hypotheses.Any(item => item.Kind == "workload_class" && item.Status is "accepted" or "edited");
         var workloadClass = confirmsWorkload
             ? FirstNonBlank(mutation.EditedValue, updated.SuggestedValue, updated.Title) ?? state.WorkloadClass
             : state.WorkloadClass;
@@ -247,7 +255,7 @@ public static class HealthBuilderReducer
         {
             IntentHypotheses = hypotheses,
             WorkloadClass = workloadClass,
-            WorkloadConfirmed = confirmsWorkload || state.WorkloadConfirmed
+            WorkloadConfirmed = confirmsWorkload || (state.WorkloadConfirmed && !rejectsWorkload)
         }, null);
     }
 

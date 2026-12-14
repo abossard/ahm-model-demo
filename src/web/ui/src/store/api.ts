@@ -19,6 +19,7 @@ import type {
 } from "../model/types";
 import { searchFromSelection } from "../model/selection";
 import type { TimelineResponse } from "../model/timeline";
+import type { DryRunAnswer, PlanningSelection, PlanningState } from "../questionGraph/types";
 
 function fallbackError(message: string): ApiError {
   return {
@@ -191,6 +192,55 @@ export function createSession(title?: string): Promise<SessionSummary> {
 
 export function fetchSession(sid: string): Promise<SessionDetail> {
   return requestJson<SessionDetail>(sessionPath(sid));
+}
+
+export function fetchPlanning(sid: string): Promise<{ planning: PlanningState }> {
+  return requestJson<{ planning: PlanningState }>(`${sessionPath(sid)}/planning`);
+}
+
+export function putPlanningScope(
+  sid: string,
+  selection: PlanningSelection,
+): Promise<{ planning: PlanningState }> {
+  return requestJson<{ planning: PlanningState }>(`${sessionPath(sid)}/planning/scope`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ selection }),
+  });
+}
+
+export function putPlanningAnswer(
+  sid: string,
+  questionId: string,
+  answer: DryRunAnswer,
+): Promise<{ planning: PlanningState }> {
+  return requestJson<{ planning: PlanningState }>(
+    `${sessionPath(sid)}/planning/questions/${encodeURIComponent(questionId)}`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(answer.state === "answered"
+        ? { state: "answered", value: answer.value }
+        : { state: answer.state }),
+    },
+  );
+}
+
+export function deletePlanningAnswer(
+  sid: string,
+  questionId: string,
+): Promise<{ planning: PlanningState }> {
+  return requestJson<{ planning: PlanningState }>(
+    `${sessionPath(sid)}/planning/questions/${encodeURIComponent(questionId)}`,
+    { method: "DELETE" },
+  );
+}
+
+export function importPlanningRequest(
+  sid: string,
+  document: unknown,
+): Promise<{ planning: PlanningState }> {
+  return postJson<{ planning: PlanningState }>(`${sessionPath(sid)}/planning/import`, document);
 }
 
 export function postTask(sid: string, input: TaskInput): Promise<Task> {

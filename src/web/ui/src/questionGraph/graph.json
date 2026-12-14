@@ -7,103 +7,308 @@
       "id": "interactive",
       "label": "Interactive website",
       "architectures": [
-        { "id": "spa", "label": "Single-page application (SPA)" },
-        { "id": "server-rendered", "label": "Server-rendered / MVC" },
-        { "id": "static", "label": "Static site" },
-        { "id": "unknown", "label": "Not sure yet" },
-        { "id": "other", "label": "Other" }
+        {
+          "id": "spa",
+          "label": "Single-page application (SPA)"
+        },
+        {
+          "id": "server-rendered",
+          "label": "Server-rendered / MVC"
+        },
+        {
+          "id": "static",
+          "label": "Static site"
+        },
+        {
+          "id": "unknown",
+          "label": "Not sure yet"
+        },
+        {
+          "id": "other",
+          "label": "Other"
+        }
+      ],
+      "recommendedResourceTypes": [
+        "Microsoft.Cdn/profiles/afdEndpoints",
+        "Microsoft.Web/sites",
+        "Microsoft.App/containerApps",
+        "Microsoft.Sql/servers/databases",
+        "Microsoft.Cache/redis",
+        "Microsoft.Storage/storageAccounts",
+        "Microsoft.Insights/components"
       ]
     },
     {
       "id": "api",
       "label": "API",
       "architectures": [
-        { "id": "rest", "label": "REST / HTTP" },
-        { "id": "graphql", "label": "GraphQL" },
-        { "id": "grpc", "label": "gRPC" },
-        { "id": "unknown", "label": "Not sure yet" },
-        { "id": "other", "label": "Other" }
+        {
+          "id": "rest",
+          "label": "REST / HTTP"
+        },
+        {
+          "id": "graphql",
+          "label": "GraphQL"
+        },
+        {
+          "id": "grpc",
+          "label": "gRPC"
+        },
+        {
+          "id": "unknown",
+          "label": "Not sure yet"
+        },
+        {
+          "id": "other",
+          "label": "Other"
+        }
+      ],
+      "recommendedResourceTypes": [
+        "Microsoft.Cdn/profiles/afdEndpoints",
+        "Microsoft.Web/sites",
+        "Microsoft.App/containerApps",
+        "Microsoft.Web/sites/functions",
+        "Microsoft.Sql/servers/databases",
+        "Microsoft.Cache/redis",
+        "Microsoft.Insights/components"
       ]
     },
     {
       "id": "mcp",
       "label": "MCP server hosting",
       "architectures": [
-        { "id": "remote", "label": "Remote server" },
-        { "id": "local", "label": "Local server" },
-        { "id": "unknown", "label": "Not sure yet" },
-        { "id": "other", "label": "Other" }
+        {
+          "id": "remote",
+          "label": "Remote server"
+        },
+        {
+          "id": "local",
+          "label": "Local server"
+        },
+        {
+          "id": "unknown",
+          "label": "Not sure yet"
+        },
+        {
+          "id": "other",
+          "label": "Other"
+        }
+      ],
+      "recommendedResourceTypes": [
+        "Microsoft.Web/sites",
+        "Microsoft.App/containerApps",
+        "Microsoft.Insights/components"
       ]
     },
     {
       "id": "middleware",
       "label": "Middleware",
       "architectures": [
-        { "id": "gateway", "label": "Gateway or proxy" },
-        { "id": "integration", "label": "Integration layer" },
-        { "id": "unknown", "label": "Not sure yet" },
-        { "id": "other", "label": "Other" }
+        {
+          "id": "gateway",
+          "label": "Gateway or proxy"
+        },
+        {
+          "id": "integration",
+          "label": "Integration layer"
+        },
+        {
+          "id": "unknown",
+          "label": "Not sure yet"
+        },
+        {
+          "id": "other",
+          "label": "Other"
+        }
+      ],
+      "recommendedResourceTypes": [
+        "Microsoft.Cdn/profiles/afdEndpoints",
+        "Microsoft.Web/sites",
+        "Microsoft.App/containerApps",
+        "Microsoft.Web/sites/functions",
+        "Microsoft.ServiceBus/namespaces",
+        "Microsoft.Cache/redis",
+        "Microsoft.Insights/components"
       ]
     },
     {
       "id": "capability",
       "label": "Shared capability",
       "architectures": [
-        { "id": "service", "label": "Shared service" },
-        { "id": "embedded", "label": "Embedded capability" },
-        { "id": "unknown", "label": "Not sure yet" },
-        { "id": "other", "label": "Other" }
+        {
+          "id": "service",
+          "label": "Shared service"
+        },
+        {
+          "id": "embedded",
+          "label": "Embedded capability"
+        },
+        {
+          "id": "unknown",
+          "label": "Not sure yet"
+        },
+        {
+          "id": "other",
+          "label": "Other"
+        }
+      ],
+      "recommendedResourceTypes": [
+        "Microsoft.Web/sites",
+        "Microsoft.App/containerApps",
+        "Microsoft.Sql/servers/databases",
+        "Microsoft.Cache/redis",
+        "Microsoft.Insights/components"
       ]
     },
     {
       "id": "workflow",
       "label": "Workflow / queue",
       "architectures": [
-        { "id": "queue", "label": "Queue and workers" },
-        { "id": "event", "label": "Event-driven workflow" },
-        { "id": "orchestrated", "label": "Orchestrated workflow" },
-        { "id": "unknown", "label": "Not sure yet" },
-        { "id": "other", "label": "Other" }
+        {
+          "id": "queue",
+          "label": "Queue and workers"
+        },
+        {
+          "id": "event",
+          "label": "Event-driven workflow"
+        },
+        {
+          "id": "orchestrated",
+          "label": "Orchestrated workflow"
+        },
+        {
+          "id": "unknown",
+          "label": "Not sure yet"
+        },
+        {
+          "id": "other",
+          "label": "Other"
+        }
+      ],
+      "recommendedResourceTypes": [
+        "Microsoft.ServiceBus/namespaces",
+        "Microsoft.Web/sites/functions",
+        "Microsoft.App/containerApps",
+        "Microsoft.Storage/storageAccounts",
+        "Microsoft.Sql/servers/databases",
+        "Microsoft.Insights/components"
       ]
     },
     {
       "id": "data",
       "label": "Data pipeline",
       "architectures": [
-        { "id": "streaming", "label": "Streaming" },
-        { "id": "etl", "label": "ETL / ELT" },
-        { "id": "batch", "label": "Batch pipeline" },
-        { "id": "unknown", "label": "Not sure yet" },
-        { "id": "other", "label": "Other" }
+        {
+          "id": "streaming",
+          "label": "Streaming"
+        },
+        {
+          "id": "etl",
+          "label": "ETL / ELT"
+        },
+        {
+          "id": "batch",
+          "label": "Batch pipeline"
+        },
+        {
+          "id": "unknown",
+          "label": "Not sure yet"
+        },
+        {
+          "id": "other",
+          "label": "Other"
+        }
+      ],
+      "recommendedResourceTypes": [
+        "Microsoft.EventHub/namespaces",
+        "Microsoft.DataFactory/factories",
+        "Microsoft.Storage/storageAccounts",
+        "Microsoft.Sql/servers/databases"
       ]
     },
     {
       "id": "batch",
       "label": "Scheduled / batch",
       "architectures": [
-        { "id": "scheduled", "label": "Scheduled job" },
-        { "id": "on-demand", "label": "On-demand finite job" },
-        { "id": "unknown", "label": "Not sure yet" },
-        { "id": "other", "label": "Other" }
+        {
+          "id": "scheduled",
+          "label": "Scheduled job"
+        },
+        {
+          "id": "on-demand",
+          "label": "On-demand finite job"
+        },
+        {
+          "id": "unknown",
+          "label": "Not sure yet"
+        },
+        {
+          "id": "other",
+          "label": "Other"
+        }
+      ],
+      "recommendedResourceTypes": [
+        "Microsoft.Batch/batchAccounts",
+        "Microsoft.DataFactory/factories",
+        "Microsoft.Web/sites/functions",
+        "Microsoft.App/containerApps",
+        "Microsoft.Compute/virtualMachines",
+        "Microsoft.Storage/storageAccounts"
       ]
     },
     {
       "id": "ai",
       "label": "Managed AI",
       "architectures": [
-        { "id": "model", "label": "Hosted model" },
-        { "id": "grounded", "label": "Grounded / retrieval augmented" },
-        { "id": "orchestration", "label": "AI orchestration" },
-        { "id": "unknown", "label": "Not sure yet" },
-        { "id": "other", "label": "Other" }
+        {
+          "id": "model",
+          "label": "Hosted model"
+        },
+        {
+          "id": "grounded",
+          "label": "Grounded / retrieval augmented"
+        },
+        {
+          "id": "orchestration",
+          "label": "AI orchestration"
+        },
+        {
+          "id": "unknown",
+          "label": "Not sure yet"
+        },
+        {
+          "id": "other",
+          "label": "Other"
+        }
+      ],
+      "recommendedResourceTypes": [
+        "Microsoft.CognitiveServices/accounts",
+        "Microsoft.Search/searchServices",
+        "Microsoft.App/containerApps",
+        "Microsoft.Web/sites",
+        "Microsoft.Storage/storageAccounts",
+        "Microsoft.Insights/components"
       ]
     },
     {
       "id": "other",
       "label": "Other workload",
       "architectures": [
-        { "id": "unknown", "label": "Not sure yet" },
-        { "id": "other", "label": "Other" }
+        {
+          "id": "unknown",
+          "label": "Not sure yet"
+        },
+        {
+          "id": "other",
+          "label": "Other"
+        }
+      ],
+      "recommendedResourceTypes": [
+        "Microsoft.Web/sites",
+        "Microsoft.App/containerApps",
+        "Microsoft.Compute/virtualMachines",
+        "Microsoft.Storage/storageAccounts",
+        "Microsoft.Insights/components"
       ]
     }
   ],
@@ -112,85 +317,183 @@
       "id": "front-door",
       "name": "Front Door",
       "type": "Microsoft.Cdn/profiles/afdEndpoints",
-      "sampleName": "edge-7f2a"
+      "sampleName": "edge-7f2a",
+      "workloadClasses": [
+        "interactive",
+        "api",
+        "middleware"
+      ]
     },
     {
       "id": "app-service",
       "name": "App Service",
       "type": "Microsoft.Web/sites",
-      "sampleName": "web-a19c"
+      "sampleName": "web-a19c",
+      "workloadClasses": [
+        "interactive",
+        "api",
+        "mcp",
+        "middleware",
+        "capability"
+      ]
     },
     {
       "id": "container-app",
       "name": "Container Apps",
       "type": "Microsoft.App/containerApps",
-      "sampleName": "api-3dc8"
+      "sampleName": "api-3dc8",
+      "workloadClasses": [
+        "interactive",
+        "api",
+        "mcp",
+        "middleware",
+        "capability",
+        "workflow",
+        "batch",
+        "ai"
+      ]
+    },
+    {
+      "id": "virtual-machine",
+      "name": "Virtual machine",
+      "type": "Microsoft.Compute/virtualMachines",
+      "sampleName": "vm-4a8e",
+      "workloadClasses": [
+        "interactive",
+        "api",
+        "mcp",
+        "middleware",
+        "capability",
+        "workflow",
+        "data",
+        "batch",
+        "other"
+      ]
     },
     {
       "id": "azure-sql",
       "name": "Azure SQL database",
       "type": "Microsoft.Sql/servers/databases",
-      "sampleName": "db-84be"
+      "sampleName": "db-84be",
+      "workloadClasses": [
+        "interactive",
+        "api",
+        "capability",
+        "workflow",
+        "data"
+      ]
     },
     {
       "id": "redis",
       "name": "Azure Cache for Redis",
       "type": "Microsoft.Cache/redis",
-      "sampleName": "cache-6ad1"
+      "sampleName": "cache-6ad1",
+      "workloadClasses": [
+        "interactive",
+        "api",
+        "middleware",
+        "capability"
+      ]
     },
     {
       "id": "service-bus",
       "name": "Service Bus",
       "type": "Microsoft.ServiceBus/namespaces",
-      "sampleName": "bus-f31d"
+      "sampleName": "bus-f31d",
+      "workloadClasses": [
+        "workflow",
+        "api",
+        "middleware"
+      ]
     },
     {
       "id": "functions",
       "name": "Functions",
       "type": "Microsoft.Web/sites/functions",
-      "sampleName": "jobs-02e7"
+      "sampleName": "jobs-02e7",
+      "workloadClasses": [
+        "api",
+        "middleware",
+        "workflow",
+        "data",
+        "batch"
+      ]
     },
     {
       "id": "application-insights",
       "name": "Application Insights",
       "type": "Microsoft.Insights/components",
-      "sampleName": "appi-11cd"
+      "sampleName": "appi-11cd",
+      "workloadClasses": [
+        "interactive",
+        "api",
+        "mcp",
+        "middleware",
+        "capability",
+        "workflow",
+        "ai"
+      ]
     },
     {
       "id": "storage",
       "name": "Storage account",
       "type": "Microsoft.Storage/storageAccounts",
-      "sampleName": "data-90ca"
+      "sampleName": "data-90ca",
+      "workloadClasses": [
+        "interactive",
+        "workflow",
+        "data",
+        "batch",
+        "ai"
+      ]
     },
     {
       "id": "event-hubs",
       "name": "Event Hubs",
       "type": "Microsoft.EventHub/namespaces",
-      "sampleName": "stream-c42e"
+      "sampleName": "stream-c42e",
+      "workloadClasses": [
+        "data",
+        "workflow"
+      ]
     },
     {
       "id": "data-factory",
       "name": "Data Factory",
       "type": "Microsoft.DataFactory/factories",
-      "sampleName": "factory-54b1"
+      "sampleName": "factory-54b1",
+      "workloadClasses": [
+        "data",
+        "batch"
+      ]
     },
     {
       "id": "azure-batch",
       "name": "Batch account",
       "type": "Microsoft.Batch/batchAccounts",
-      "sampleName": "batch-27ac"
+      "sampleName": "batch-27ac",
+      "workloadClasses": [
+        "batch",
+        "data"
+      ]
     },
     {
       "id": "ai-services",
       "name": "Azure AI services",
       "type": "Microsoft.CognitiveServices/accounts",
-      "sampleName": "ai-9e12"
+      "sampleName": "ai-9e12",
+      "workloadClasses": [
+        "ai"
+      ]
     },
     {
       "id": "ai-search",
       "name": "Azure AI Search",
       "type": "Microsoft.Search/searchServices",
-      "sampleName": "search-5dc0"
+      "sampleName": "search-5dc0",
+      "workloadClasses": [
+        "ai"
+      ]
     }
   ],
   "nodes": [
@@ -208,6 +511,20 @@
         "availability",
         "alert",
         "workload"
+      ],
+      "preferredWorkloadClasses": [
+        "interactive",
+        "api",
+        "mcp",
+        "middleware",
+        "capability",
+        "other"
+      ],
+      "preferredResourceTypes": [
+        "Microsoft.Cdn/profiles/afdEndpoints",
+        "Microsoft.Web/sites",
+        "Microsoft.App/containerApps",
+        "Microsoft.Compute/virtualMachines"
       ]
     },
     {
@@ -224,23 +541,37 @@
         "resilience",
         "regional",
         "failover"
+      ],
+      "preferredResourceTypes": [
+        "Microsoft.Cdn/profiles/afdEndpoints"
       ]
     },
     {
-      "id": "O_COMPLETE_CHECKOUT",
+      "id": "O_COMPLETE_TRANSACTION",
       "kind": "outcome",
-      "title": "Complete checkout",
-      "summary": "A shopper can submit and persist an order inside the promised time.",
+      "title": "Complete key user transactions",
+      "summary": "A user can complete and persist a primary request inside the promised time.",
       "description": "The desired transaction result does not determine the request path, dependencies or hosting architecture.",
       "sourceClass": "user",
       "resolution": "open",
       "confidence": "proposed",
       "priority": 90,
-      "workloadClasses": ["interactive", "other"],
+      "workloadClasses": [
+        "interactive",
+        "other"
+      ],
       "tags": [
         "transaction",
         "database",
         "latency"
+      ],
+      "preferredWorkloadClasses": [
+        "interactive"
+      ],
+      "preferredResourceTypes": [
+        "Microsoft.Web/sites",
+        "Microsoft.App/containerApps",
+        "Microsoft.Sql/servers/databases"
       ]
     },
     {
@@ -253,10 +584,27 @@
       "resolution": "open",
       "confidence": "proposed",
       "priority": 85,
-      "workloadClasses": ["api", "mcp", "middleware", "capability", "workflow", "data", "batch", "ai", "other"],
+      "workloadClasses": [
+        "api",
+        "mcp",
+        "middleware",
+        "capability",
+        "workflow",
+        "data",
+        "batch",
+        "ai",
+        "other"
+      ],
       "tags": [
         "async",
         "jobs"
+      ],
+      "preferredWorkloadClasses": [
+        "workflow"
+      ],
+      "preferredResourceTypes": [
+        "Microsoft.ServiceBus/namespaces",
+        "Microsoft.Web/sites/functions"
       ]
     },
     {
@@ -269,13 +617,25 @@
       "resolution": "proposed",
       "confidence": "inferred",
       "priority": 99,
-      "workloadClasses": ["interactive", "api", "mcp", "middleware", "capability", "other"],
-      "triggerTypes": ["Microsoft.Cdn/profiles/afdEndpoints", "Microsoft.Web/sites", "Microsoft.App/containerApps"],
+      "workloadClasses": [
+        "interactive",
+        "api",
+        "mcp",
+        "middleware",
+        "capability",
+        "other"
+      ],
+      "triggerTypes": [
+        "Microsoft.Cdn/profiles/afdEndpoints",
+        "Microsoft.Web/sites",
+        "Microsoft.App/containerApps",
+        "Microsoft.Compute/virtualMachines"
+      ],
       "tags": [
         "request",
         "dependency",
         "website",
-        "checkout"
+        "transaction"
       ],
       "resourceRequirements": [
         {
@@ -283,14 +643,16 @@
           "anyOf": [
             "Microsoft.Cdn/profiles/afdEndpoints",
             "Microsoft.Web/sites",
-            "Microsoft.App/containerApps"
+            "Microsoft.App/containerApps",
+            "Microsoft.Compute/virtualMachines"
           ]
         },
         {
           "label": "Request handler",
           "anyOf": [
             "Microsoft.Web/sites",
-            "Microsoft.App/containerApps"
+            "Microsoft.App/containerApps",
+            "Microsoft.Compute/virtualMachines"
           ]
         },
         {
@@ -313,8 +675,21 @@
       "resolution": "proposed",
       "confidence": "inferred",
       "priority": 94,
-      "workloadClasses": ["interactive", "api", "mcp", "middleware", "capability", "workflow", "data", "batch", "ai", "other"],
-      "triggerTypes": ["Microsoft.Cdn/profiles/afdEndpoints"],
+      "workloadClasses": [
+        "interactive",
+        "api",
+        "mcp",
+        "middleware",
+        "capability",
+        "workflow",
+        "data",
+        "batch",
+        "ai",
+        "other"
+      ],
+      "triggerTypes": [
+        "Microsoft.Cdn/profiles/afdEndpoints"
+      ],
       "tags": [
         "regional",
         "failover",
@@ -331,7 +706,8 @@
           "label": "Regional compute",
           "anyOf": [
             "Microsoft.Web/sites",
-            "Microsoft.App/containerApps"
+            "Microsoft.App/containerApps",
+            "Microsoft.Compute/virtualMachines"
           ]
         },
         {
@@ -354,8 +730,20 @@
       "resolution": "proposed",
       "confidence": "inferred",
       "priority": 82,
-      "workloadClasses": ["api", "mcp", "middleware", "capability", "workflow", "data", "batch", "ai", "other"],
-      "triggerTypes": ["Microsoft.ServiceBus/namespaces"],
+      "workloadClasses": [
+        "api",
+        "mcp",
+        "middleware",
+        "capability",
+        "workflow",
+        "data",
+        "batch",
+        "ai",
+        "other"
+      ],
+      "triggerTypes": [
+        "Microsoft.ServiceBus/namespaces"
+      ],
       "tags": [
         "api",
         "queue",
@@ -373,7 +761,8 @@
           "label": "Worker",
           "anyOf": [
             "Microsoft.Web/sites/functions",
-            "Microsoft.App/containerApps"
+            "Microsoft.App/containerApps",
+            "Microsoft.Compute/virtualMachines"
           ]
         }
       ]
@@ -408,9 +797,9 @@
       ]
     },
     {
-      "id": "F_CHECKOUT",
+      "id": "F_COMPLETE_TRANSACTION",
       "kind": "flow",
-      "title": "Submit an order",
+      "title": "Complete a request",
       "summary": "The application accepts the request and persists the result.",
       "description": "A stable flow name survives replacement of the concrete Azure resources underneath it.",
       "sourceClass": "user",
@@ -440,7 +829,9 @@
     {
       "id": "C_EDGE",
       "kind": "component",
-      "resourceTypes": ["Microsoft.Cdn/profiles/afdEndpoints"],
+      "resourceTypes": [
+        "Microsoft.Cdn/profiles/afdEndpoints"
+      ],
       "title": "Global entry point",
       "summary": "Receives traffic and selects a healthy origin.",
       "description": "Measure outside availability and origin health at this functional boundary.",
@@ -455,7 +846,12 @@
     {
       "id": "C_WEB",
       "kind": "component",
-      "resourceTypes": ["Microsoft.Web/sites", "Microsoft.App/containerApps", "Microsoft.Web/sites/functions"],
+      "resourceTypes": [
+        "Microsoft.Web/sites",
+        "Microsoft.App/containerApps",
+        "Microsoft.Web/sites/functions",
+        "Microsoft.Compute/virtualMachines"
+      ],
       "title": "Request handler",
       "summary": "Serves the critical route and calls downstream dependencies.",
       "description": "Use request errors and latency at the component, then platform metrics on the concrete resource leaf.",
@@ -470,7 +866,11 @@
     {
       "id": "C_QUEUE_WORKER",
       "kind": "component",
-      "resourceTypes": ["Microsoft.Web/sites/functions", "Microsoft.App/containerApps"],
+      "resourceTypes": [
+        "Microsoft.Web/sites/functions",
+        "Microsoft.App/containerApps",
+        "Microsoft.Compute/virtualMachines"
+      ],
       "title": "Queue worker",
       "summary": "Consumes accepted work and records durable completion or failure.",
       "description": "Worker health is scoped to the selected queue flow and must not inherit the web request threshold.",
@@ -486,7 +886,11 @@
     {
       "id": "C_DATA",
       "kind": "component",
-      "resourceTypes": ["Microsoft.Sql/servers/databases", "Microsoft.Cache/redis", "Microsoft.Storage/storageAccounts"],
+      "resourceTypes": [
+        "Microsoft.Sql/servers/databases",
+        "Microsoft.Cache/redis",
+        "Microsoft.Storage/storageAccounts"
+      ],
       "title": "Application state",
       "summary": "Persists or reads state required by the flow.",
       "description": "A data service outage can be total, partial or recoverable depending on the workload's behavior.",
@@ -502,7 +906,9 @@
     {
       "id": "C_QUEUE",
       "kind": "component",
-      "resourceTypes": ["Microsoft.ServiceBus/namespaces"],
+      "resourceTypes": [
+        "Microsoft.ServiceBus/namespaces"
+      ],
       "title": "Work queue",
       "summary": "Holds accepted work until a worker completes it.",
       "description": "Depth and oldest-message age reveal accumulation; neither proves that delivery is unavailable without a workload target.",
@@ -554,7 +960,8 @@
       "resourceTypes": [
         "Microsoft.Web/sites",
         "Microsoft.App/containerApps",
-        "Microsoft.Web/sites/functions"
+        "Microsoft.Web/sites/functions",
+        "Microsoft.Compute/virtualMachines"
       ],
       "evidence": [
         {
@@ -803,7 +1210,32 @@
         ],
         "question": "Which operation or result shows the workload is usable?",
         "rationale": "Names the result to evaluate without assuming an endpoint or architecture.",
-        "widget": { "type": "text" }
+        "widget": {
+          "type": "single_select",
+          "options": [
+            {
+              "value": "page-view",
+              "label": "Page or view"
+            },
+            {
+              "value": "api-operation",
+              "label": "API operation"
+            },
+            {
+              "value": "user-transaction",
+              "label": "User transaction"
+            },
+            {
+              "value": "tool-invocation",
+              "label": "Tool invocation"
+            },
+            {
+              "value": "background-output",
+              "label": "Background or durable output"
+            }
+          ],
+          "allow_other": true
+        }
       },
       "decisionKey": "workload.criticalResult",
       "dependsOn": [],
@@ -985,10 +1417,13 @@
         "gap_refs": [
           "G_ALERT_RECIPIENT"
         ],
-        "question": "Which team or person should receive the workload alert?",
-        "rationale": "The alert is actionable only when it reaches an accountable owner.",
+        "question": "Which Azure Action Group receives the workload alert?",
+        "rationale": "The alert is actionable only when it routes to an explicit Azure Action Group.",
         "widget": {
-          "type": "text"
+          "type": "select_resource",
+          "resource_types": [
+            "Microsoft.Insights/actionGroups"
+          ]
         }
       },
       "decisionKey": "workload.alertRecipient",
@@ -1121,10 +1556,33 @@
         "gap_refs": [
           "G_REGIONAL_ROLES"
         ],
-        "question": "Which regions are active, standby or read-only for the selected workload?",
+        "question": "Which regional topology does the selected workload use?",
         "rationale": "Defines whether a regional-failure scenario has an independent target.",
         "widget": {
-          "type": "text"
+          "type": "single_select",
+          "options": [
+            {
+              "value": "single-region",
+              "label": "Single region"
+            },
+            {
+              "value": "active-active",
+              "label": "Active-active"
+            },
+            {
+              "value": "active-passive",
+              "label": "Active-passive"
+            },
+            {
+              "value": "primary-read-only-secondary",
+              "label": "Primary with a read-only secondary"
+            },
+            {
+              "value": "not-sure-yet",
+              "label": "Not sure yet"
+            }
+          ],
+          "allow_other": true
         }
       },
       "decisionKey": "regional.roles",
@@ -1198,7 +1656,11 @@
     {
       "id": "Q_STATE_REPLICATION",
       "kind": "question",
-      "resourceTypes": ["Microsoft.Sql/servers/databases", "Microsoft.Cache/redis", "Microsoft.Storage/storageAccounts"],
+      "resourceTypes": [
+        "Microsoft.Sql/servers/databases",
+        "Microsoft.Cache/redis",
+        "Microsoft.Storage/storageAccounts"
+      ],
       "title": "Confirm state continuity",
       "summary": "Can the destination region read and write the data users need?",
       "description": "A second compute region does not imply that its stateful dependency is failover-ready.",
@@ -1306,11 +1768,29 @@
       "resolution": "open",
       "confidence": "proposed",
       "priority": 80,
-      "workloadClasses": ["interactive", "api", "mcp", "middleware", "capability", "workflow", "data", "batch", "ai", "other"],
+      "workloadClasses": [
+        "interactive",
+        "api",
+        "mcp",
+        "middleware",
+        "capability",
+        "workflow",
+        "data",
+        "batch",
+        "ai",
+        "other"
+      ],
       "tags": [
         "ingestion",
         "freshness",
         "data"
+      ],
+      "preferredWorkloadClasses": [
+        "data"
+      ],
+      "preferredResourceTypes": [
+        "Microsoft.EventHub/namespaces",
+        "Microsoft.DataFactory/factories"
       ]
     },
     {
@@ -1323,11 +1803,23 @@
       "resolution": "open",
       "confidence": "proposed",
       "priority": 78,
-      "workloadClasses": ["workflow", "data", "batch", "other"],
+      "workloadClasses": [
+        "workflow",
+        "data",
+        "batch",
+        "other"
+      ],
       "tags": [
         "batch",
         "schedule",
         "completion"
+      ],
+      "preferredWorkloadClasses": [
+        "batch"
+      ],
+      "preferredResourceTypes": [
+        "Microsoft.Batch/batchAccounts",
+        "Microsoft.DataFactory/factories"
       ]
     },
     {
@@ -1340,11 +1832,26 @@
       "resolution": "open",
       "confidence": "proposed",
       "priority": 76,
-      "workloadClasses": ["interactive", "api", "mcp", "capability", "workflow", "ai", "other"],
+      "workloadClasses": [
+        "interactive",
+        "api",
+        "mcp",
+        "capability",
+        "workflow",
+        "ai",
+        "other"
+      ],
       "tags": [
         "ai",
         "grounding",
         "answer"
+      ],
+      "preferredWorkloadClasses": [
+        "ai"
+      ],
+      "preferredResourceTypes": [
+        "Microsoft.CognitiveServices/accounts",
+        "Microsoft.Search/searchServices"
       ]
     },
     {
@@ -1357,11 +1864,16 @@
       "resolution": "open",
       "confidence": "proposed",
       "priority": 70,
-      "tags": ["availability", "azure-sql"],
+      "tags": [
+        "availability",
+        "azure-sql"
+      ],
       "resourceRequirements": [
         {
           "label": "Azure SQL database",
-          "anyOf": ["Microsoft.Sql/servers/databases"]
+          "anyOf": [
+            "Microsoft.Sql/servers/databases"
+          ]
         }
       ]
     },
@@ -1375,25 +1887,72 @@
       "resolution": "open",
       "confidence": "proposed",
       "priority": 95,
-      "tags": ["topology", "user input"],
+      "tags": [
+        "topology",
+        "user input"
+      ],
       "question": {
         "id": "Q_DEPENDENCY_TOPOLOGY",
-        "gap_refs": ["G_DEPENDENCY_TOPOLOGY"],
+        "gap_refs": [
+          "G_DEPENDENCY_TOPOLOGY"
+        ],
         "question": "Which dependencies are essential to the named flow?",
         "rationale": "Names the topology before choosing dependency impact or alert placement.",
-        "widget": { "type": "text" }
+        "widget": {
+          "type": "multi_select",
+          "options": [
+            {
+              "value": "entry-routing",
+              "label": "Entry and routing"
+            },
+            {
+              "value": "compute",
+              "label": "Compute"
+            },
+            {
+              "value": "authoritative-data",
+              "label": "Authoritative data"
+            },
+            {
+              "value": "cache-session",
+              "label": "Cache or session state"
+            },
+            {
+              "value": "queue-broker",
+              "label": "Queue or broker"
+            },
+            {
+              "value": "model-inference",
+              "label": "Model inference"
+            },
+            {
+              "value": "external-service",
+              "label": "External service"
+            }
+          ],
+          "allow_other": true
+        }
       },
       "decisionKey": "flow.essentialDependencies",
-      "dependsOn": ["Q_CRITICAL_ROUTE"],
+      "dependsOn": [
+        "Q_CRITICAL_ROUTE"
+      ],
       "resolutionChannel": "user",
       "answerState": "unanswered",
       "proposalMode": "none",
-      "priorityFactors": { "decisionImpact": 5, "downstreamGain": 5, "uncertainty": 5, "answerBurden": 2 }
+      "priorityFactors": {
+        "decisionImpact": 5,
+        "downstreamGain": 5,
+        "uncertainty": 5,
+        "answerBurden": 2
+      }
     },
     {
       "id": "Q_SQL_RESOURCE",
       "kind": "question",
-      "resourceTypes": ["Microsoft.Sql/servers/databases"],
+      "resourceTypes": [
+        "Microsoft.Sql/servers/databases"
+      ],
       "title": "Choose the Azure SQL database",
       "summary": "Identify the database whose availability matters.",
       "description": "A selected resource type does not identify a particular database.",
@@ -1401,25 +1960,42 @@
       "resolution": "open",
       "confidence": "proposed",
       "priority": 90,
-      "tags": ["azure-sql", "scope"],
+      "tags": [
+        "azure-sql",
+        "scope"
+      ],
       "question": {
         "id": "Q_SQL_RESOURCE",
-        "gap_refs": ["G_SQL_RESOURCE"],
+        "gap_refs": [
+          "G_SQL_RESOURCE"
+        ],
         "question": "Which Azure SQL database should be monitored?",
         "rationale": "Scopes availability to a selected database rather than the resource type alone.",
-        "widget": { "type": "select_resource", "resource_types": ["Microsoft.Sql/servers/databases"] }
+        "widget": {
+          "type": "select_resource",
+          "resource_types": [
+            "Microsoft.Sql/servers/databases"
+          ]
+        }
       },
       "decisionKey": "sql.database",
       "dependsOn": [],
       "resolutionChannel": "user",
       "answerState": "unanswered",
       "proposalMode": "none",
-      "priorityFactors": { "decisionImpact": 5, "downstreamGain": 5, "uncertainty": 5, "answerBurden": 2 }
+      "priorityFactors": {
+        "decisionImpact": 5,
+        "downstreamGain": 5,
+        "uncertainty": 5,
+        "answerBurden": 2
+      }
     },
     {
       "id": "Q_SQL_VISIBILITY",
       "kind": "question",
-      "resourceTypes": ["Microsoft.Sql/servers/databases"],
+      "resourceTypes": [
+        "Microsoft.Sql/servers/databases"
+      ],
       "title": "Choose how to surface SQL availability",
       "summary": "Choose how the database owner learns about unavailability.",
       "description": "The monitoring policy is an owner decision, not an inventory fact.",
@@ -1427,27 +2003,48 @@
       "resolution": "open",
       "confidence": "proposed",
       "priority": 86,
-      "tags": ["azure-sql", "policy"],
+      "tags": [
+        "azure-sql",
+        "policy"
+      ],
       "question": {
         "id": "Q_SQL_VISIBILITY",
-        "gap_refs": ["G_SQL_VISIBILITY"],
+        "gap_refs": [
+          "G_SQL_VISIBILITY"
+        ],
         "question": "How should owners learn when this database is unavailable?",
         "rationale": "Selects the visibility policy after the database is identified.",
         "widget": {
           "type": "single_select",
           "options": [
-            { "value": "dashboard", "label": "Health view" },
-            { "value": "alert", "label": "Alert" },
-            { "value": "both", "label": "Health view and alert" }
+            {
+              "value": "dashboard",
+              "label": "Health view"
+            },
+            {
+              "value": "alert",
+              "label": "Alert"
+            },
+            {
+              "value": "both",
+              "label": "Health view and alert"
+            }
           ]
         }
       },
       "decisionKey": "sql.availabilityVisibility",
-      "dependsOn": ["Q_SQL_RESOURCE"],
+      "dependsOn": [
+        "Q_SQL_RESOURCE"
+      ],
       "resolutionChannel": "user",
       "answerState": "unanswered",
       "proposalMode": "none",
-      "priorityFactors": { "decisionImpact": 4, "downstreamGain": 4, "uncertainty": 4, "answerBurden": 2 }
+      "priorityFactors": {
+        "decisionImpact": 4,
+        "downstreamGain": 4,
+        "uncertainty": 4,
+        "answerBurden": 2
+      }
     },
     {
       "id": "Q_WORK_COMPLETION",
@@ -1459,20 +2056,55 @@
       "resolution": "open",
       "confidence": "proposed",
       "priority": 90,
-      "tags": ["completion", "work"],
+      "tags": [
+        "completion",
+        "work"
+      ],
       "question": {
         "id": "Q_WORK_COMPLETION",
-        "gap_refs": ["G_WORK_COMPLETION"],
-        "question": "What result makes this background work complete?",
+        "gap_refs": [
+          "G_WORK_COMPLETION"
+        ],
+        "question": "Which result means this background work is complete?",
         "rationale": "Names the outcome before choosing an implementation pattern.",
-        "widget": { "type": "text" }
+        "widget": {
+          "type": "single_select",
+          "options": [
+            {
+              "value": "accepted-enqueued",
+              "label": "Accepted or enqueued"
+            },
+            {
+              "value": "durable-state-stored",
+              "label": "Durable state stored"
+            },
+            {
+              "value": "downstream-processing-finished",
+              "label": "Downstream processing finished"
+            },
+            {
+              "value": "caller-visible-output-produced",
+              "label": "Caller-visible output produced"
+            },
+            {
+              "value": "notification-delivered",
+              "label": "Notification delivered"
+            }
+          ],
+          "allow_other": true
+        }
       },
       "decisionKey": "work.completion",
       "dependsOn": [],
       "resolutionChannel": "user",
       "answerState": "unanswered",
       "proposalMode": "none",
-      "priorityFactors": { "decisionImpact": 5, "downstreamGain": 5, "uncertainty": 5, "answerBurden": 2 }
+      "priorityFactors": {
+        "decisionImpact": 5,
+        "downstreamGain": 5,
+        "uncertainty": 5,
+        "answerBurden": 2
+      }
     },
     {
       "id": "Q_CONTINUITY_RESULT",
@@ -1484,20 +2116,55 @@
       "resolution": "open",
       "confidence": "proposed",
       "priority": 94,
-      "tags": ["continuity", "outcome"],
+      "tags": [
+        "continuity",
+        "outcome"
+      ],
       "question": {
         "id": "Q_CONTINUITY_RESULT",
-        "gap_refs": ["G_CONTINUITY_RESULT"],
-        "question": "What must remain available if a region fails?",
+        "gap_refs": [
+          "G_CONTINUITY_RESULT"
+        ],
+        "question": "Which result must remain available if a region fails?",
         "rationale": "Defines the continuity promise before selecting a failover pattern.",
-        "widget": { "type": "text" }
+        "widget": {
+          "type": "single_select",
+          "options": [
+            {
+              "value": "read-requests",
+              "label": "Read requests"
+            },
+            {
+              "value": "write-transaction-requests",
+              "label": "Write or transaction requests"
+            },
+            {
+              "value": "reads-and-writes",
+              "label": "Reads and writes"
+            },
+            {
+              "value": "background-processing",
+              "label": "Background processing"
+            },
+            {
+              "value": "named-user-operation",
+              "label": "A named user operation"
+            }
+          ],
+          "allow_other": true
+        }
       },
       "decisionKey": "continuity.result",
       "dependsOn": [],
       "resolutionChannel": "user",
       "answerState": "unanswered",
       "proposalMode": "none",
-      "priorityFactors": { "decisionImpact": 5, "downstreamGain": 5, "uncertainty": 5, "answerBurden": 2 }
+      "priorityFactors": {
+        "decisionImpact": 5,
+        "downstreamGain": 5,
+        "uncertainty": 5,
+        "answerBurden": 2
+      }
     },
     {
       "id": "S_DATA_INGESTION",
@@ -1509,8 +2176,22 @@
       "resolution": "proposed",
       "confidence": "inferred",
       "priority": 84,
-      "workloadClasses": ["interactive", "api", "mcp", "middleware", "capability", "workflow", "data", "batch", "ai", "other"],
-      "triggerTypes": ["Microsoft.EventHub/namespaces", "Microsoft.DataFactory/factories"],
+      "workloadClasses": [
+        "interactive",
+        "api",
+        "mcp",
+        "middleware",
+        "capability",
+        "workflow",
+        "data",
+        "batch",
+        "ai",
+        "other"
+      ],
+      "triggerTypes": [
+        "Microsoft.EventHub/namespaces",
+        "Microsoft.DataFactory/factories"
+      ],
       "tags": [
         "ingestion",
         "stream",
@@ -1543,8 +2224,19 @@
       "resolution": "proposed",
       "confidence": "inferred",
       "priority": 79,
-      "workloadClasses": ["workflow", "data", "batch", "other"],
-      "triggerTypes": ["Microsoft.Batch/batchAccounts", "Microsoft.DataFactory/factories", "Microsoft.Web/sites/functions", "Microsoft.App/containerApps"],
+      "workloadClasses": [
+        "workflow",
+        "data",
+        "batch",
+        "other"
+      ],
+      "triggerTypes": [
+        "Microsoft.Batch/batchAccounts",
+        "Microsoft.DataFactory/factories",
+        "Microsoft.Web/sites/functions",
+        "Microsoft.App/containerApps",
+        "Microsoft.Compute/virtualMachines"
+      ],
       "tags": [
         "batch",
         "schedule",
@@ -1557,7 +2249,8 @@
             "Microsoft.Batch/batchAccounts",
             "Microsoft.DataFactory/factories",
             "Microsoft.Web/sites/functions",
-            "Microsoft.App/containerApps"
+            "Microsoft.App/containerApps",
+            "Microsoft.Compute/virtualMachines"
           ]
         },
         {
@@ -1578,8 +2271,19 @@
       "resolution": "proposed",
       "confidence": "inferred",
       "priority": 77,
-      "workloadClasses": ["interactive", "api", "mcp", "capability", "workflow", "ai", "other"],
-      "triggerTypes": ["Microsoft.CognitiveServices/accounts", "Microsoft.Search/searchServices"],
+      "workloadClasses": [
+        "interactive",
+        "api",
+        "mcp",
+        "capability",
+        "workflow",
+        "ai",
+        "other"
+      ],
+      "triggerTypes": [
+        "Microsoft.CognitiveServices/accounts",
+        "Microsoft.Search/searchServices"
+      ],
       "tags": [
         "ai",
         "model",
@@ -1590,7 +2294,8 @@
           "label": "Application caller",
           "anyOf": [
             "Microsoft.Web/sites",
-            "Microsoft.App/containerApps"
+            "Microsoft.App/containerApps",
+            "Microsoft.Compute/virtualMachines"
           ]
         },
         {
@@ -1657,7 +2362,10 @@
     {
       "id": "C_STREAM",
       "kind": "component",
-      "resourceTypes": ["Microsoft.EventHub/namespaces", "Microsoft.DataFactory/factories"],
+      "resourceTypes": [
+        "Microsoft.EventHub/namespaces",
+        "Microsoft.DataFactory/factories"
+      ],
       "title": "Ingestion path",
       "summary": "Consumes source events and advances a freshness contract for one destination.",
       "description": "Resource uptime is insufficient when a job, consumer group, or sink stalls independently.",
@@ -1673,7 +2381,13 @@
     {
       "id": "C_JOB",
       "kind": "component",
-      "resourceTypes": ["Microsoft.Batch/batchAccounts", "Microsoft.DataFactory/factories", "Microsoft.Web/sites/functions", "Microsoft.App/containerApps"],
+      "resourceTypes": [
+        "Microsoft.Batch/batchAccounts",
+        "Microsoft.DataFactory/factories",
+        "Microsoft.Web/sites/functions",
+        "Microsoft.App/containerApps",
+        "Microsoft.Compute/virtualMachines"
+      ],
       "title": "Finite-work execution",
       "summary": "Runs on demand or schedule and stops after producing its required output.",
       "description": "A stopped executor is not a failure until the selected schedule or deadline says work should be active.",
@@ -1689,7 +2403,11 @@
     {
       "id": "C_AI_CALLER",
       "kind": "component",
-      "resourceTypes": ["Microsoft.Web/sites", "Microsoft.App/containerApps"],
+      "resourceTypes": [
+        "Microsoft.Web/sites",
+        "Microsoft.App/containerApps",
+        "Microsoft.Compute/virtualMachines"
+      ],
       "title": "AI application caller",
       "summary": "Starts the selected model interaction and receives the caller-visible result.",
       "description": "The caller's role stays separate from the model endpoint so transport, model, and grounding evidence do not collapse.",
@@ -1705,7 +2423,11 @@
     {
       "id": "C_AI_RETRIEVAL",
       "kind": "component",
-      "resourceTypes": ["Microsoft.Search/searchServices", "Microsoft.Storage/storageAccounts", "Microsoft.Sql/servers/databases"],
+      "resourceTypes": [
+        "Microsoft.Search/searchServices",
+        "Microsoft.Storage/storageAccounts",
+        "Microsoft.Sql/servers/databases"
+      ],
       "title": "Grounding and retrieval",
       "summary": "Supplies current documents or state to the model interaction.",
       "description": "A healthy search endpoint can still answer from stale or wrong data; indexer success and query success are different evidence.",
@@ -1721,7 +2443,9 @@
     {
       "id": "C_AI_MODEL",
       "kind": "component",
-      "resourceTypes": ["Microsoft.CognitiveServices/accounts"],
+      "resourceTypes": [
+        "Microsoft.CognitiveServices/accounts"
+      ],
       "title": "Model interaction",
       "summary": "Calls the selected model and classifies service, throttle, authorization, and content-filter outcomes.",
       "description": "HTTP success does not prove the answer is correct or grounded.",
@@ -1737,7 +2461,9 @@
     {
       "id": "C_OBSERVABILITY",
       "kind": "component",
-      "resourceTypes": ["Microsoft.Insights/components"],
+      "resourceTypes": [
+        "Microsoft.Insights/components"
+      ],
       "title": "Workload telemetry",
       "summary": "Supplies request, dependency, availability, and data-plane evidence for the selected flow.",
       "description": "Reader-visible configuration does not prove that the app emits useful data or that the workspace is queryable for the selected model identity.",
@@ -1789,7 +2515,8 @@
         "Microsoft.DataFactory/factories",
         "Microsoft.Web/sites/functions",
         "Microsoft.App/containerApps",
-        "Microsoft.Storage/storageAccounts"
+        "Microsoft.Storage/storageAccounts",
+        "Microsoft.Compute/virtualMachines"
       ]
     },
     {
@@ -2122,7 +2849,11 @@
         }
       },
       "decisionKey": "workload.alertPlacement",
-      "dependsOn": ["Q_CRITICAL_ROUTE", "Q_DEPENDENCY_TOPOLOGY", "Q_IMPACT"],
+      "dependsOn": [
+        "Q_CRITICAL_ROUTE",
+        "Q_DEPENDENCY_TOPOLOGY",
+        "Q_IMPACT"
+      ],
       "resolutionChannel": "user",
       "answerState": "unanswered",
       "proposalMode": "prefill",
@@ -2232,7 +2963,9 @@
     {
       "id": "Q_CACHE_ROLE",
       "kind": "question",
-      "resourceTypes": ["Microsoft.Cache/redis"],
+      "resourceTypes": [
+        "Microsoft.Cache/redis"
+      ],
       "title": "Name the cache role",
       "summary": "Separate a derived cache, session store, queue-like buffer, or system of record.",
       "description": "An outage in a derived cache need not stop a flow, while lost session state or an authoritative store can be critical.",
@@ -2296,7 +3029,9 @@
     {
       "id": "Q_AUTHORITATIVE_STORE",
       "kind": "question",
-      "resourceTypes": ["Microsoft.Cache/redis"],
+      "resourceTypes": [
+        "Microsoft.Cache/redis"
+      ],
       "title": "Select the authoritative store",
       "summary": "Name the store that proves a write or state transition completed for this flow.",
       "description": "A nearby database, cache, private endpoint, or connection string is not proof that it is the selected flow dependency.",
@@ -2506,9 +3241,34 @@
         "gap_refs": [
           "G_INGESTION_POINT"
         ],
-        "question": "Where must new data be usable for the consumer?",
+        "question": "At which point must new data be usable for the consumer?",
         "rationale": "Names the completion point that freshness, lag, and failure signals must measure.",
-        "widget": { "type": "text" }
+        "widget": {
+          "type": "single_select",
+          "options": [
+            {
+              "value": "raw-landing",
+              "label": "Raw landing"
+            },
+            {
+              "value": "transformation-complete",
+              "label": "Transformation complete"
+            },
+            {
+              "value": "serving-destination",
+              "label": "Serving destination"
+            },
+            {
+              "value": "consumer-visible-read",
+              "label": "Consumer-visible read"
+            },
+            {
+              "value": "report-dashboard",
+              "label": "Report or dashboard"
+            }
+          ],
+          "allow_other": true
+        }
       },
       "decisionKey": "ingestion.completionPoint",
       "dependsOn": [],
@@ -2586,10 +3346,13 @@
         "gap_refs": [
           "G_BATCH_DEADLINE"
         ],
-        "question": "When must each required batch run finish?",
+        "question": "Within how many minutes of scheduled start must the required batch run finish?",
         "rationale": "A deadline is required to interpret idle execution and late output as health.",
         "widget": {
-          "type": "text"
+          "type": "number",
+          "unit": "min",
+          "min": 1,
+          "max": 10080
         }
       },
       "decisionKey": "batch.deadline",
@@ -2770,15 +3533,43 @@
         "retrieval",
         "freshness"
       ],
+      "architectureFlavors": {
+        "ai": [
+          "grounded"
+        ]
+      },
       "question": {
         "id": "Q_AI_RETRIEVAL",
         "gap_refs": [
           "G_AI_RETRIEVAL"
         ],
-        "question": "Which knowledge source must support the answer?",
+        "question": "Which knowledge source must support the grounded answer?",
         "rationale": "Names the source independently of its freshness target.",
         "widget": {
-          "type": "text"
+          "type": "single_select",
+          "options": [
+            {
+              "value": "azure-ai-search",
+              "label": "Azure AI Search"
+            },
+            {
+              "value": "azure-sql",
+              "label": "Azure SQL"
+            },
+            {
+              "value": "storage-blob",
+              "label": "Storage or Blob"
+            },
+            {
+              "value": "external-knowledge-source",
+              "label": "External knowledge source"
+            },
+            {
+              "value": "direct-model",
+              "label": "No retrieval; direct model"
+            }
+          ],
+          "allow_other": true
         }
       },
       "decisionKey": "ai.groundingSource",
@@ -2803,20 +3594,43 @@
       "resolution": "open",
       "confidence": "proposed",
       "priority": 88,
-      "tags": ["ai", "grounding", "freshness"],
+      "tags": [
+        "ai",
+        "grounding",
+        "freshness"
+      ],
+      "architectureFlavors": {
+        "ai": [
+          "grounded"
+        ]
+      },
       "question": {
         "id": "Q_AI_FRESHNESS",
-        "gap_refs": ["G_AI_FRESHNESS"],
+        "gap_refs": [
+          "G_AI_FRESHNESS"
+        ],
         "question": "How many minutes old may the grounding data be?",
         "rationale": "Sets a freshness target after the knowledge source is named.",
-        "widget": { "type": "number", "unit": "min", "min": 0 }
+        "widget": {
+          "type": "number",
+          "unit": "min",
+          "min": 0,
+          "max": 10080
+        }
       },
       "decisionKey": "ai.groundingFreshness",
-      "dependsOn": ["Q_AI_RETRIEVAL"],
+      "dependsOn": [
+        "Q_AI_RETRIEVAL"
+      ],
       "resolutionChannel": "user",
       "answerState": "unanswered",
       "proposalMode": "none",
-      "priorityFactors": { "decisionImpact": 4, "downstreamGain": 4, "uncertainty": 4, "answerBurden": 1 }
+      "priorityFactors": {
+        "decisionImpact": 4,
+        "downstreamGain": 4,
+        "uncertainty": 4,
+        "answerBurden": 1
+      }
     },
     {
       "id": "Q_AI_FILTER",
@@ -2893,8 +3707,8 @@
         "gap_refs": [
           "G_AI_THROTTLE"
         ],
-        "question": "What sustained throttling rate or retry delay is unacceptable for this AI flow?",
-        "rationale": "Converts model quota and 429 behavior into a caller-owned threshold.",
+        "question": "What sustained percentage of AI requests may be throttled before this AI flow is unacceptable?",
+        "rationale": "Converts sustained model quota or 429 behavior into a caller-owned percentage threshold.",
         "widget": {
           "type": "number",
           "unit": "%",
@@ -2983,23 +3797,108 @@
     }
   ],
   "edges": [
-    { "id": "outcome-critical-result", "source": "O_WEBSITE_AVAILABLE", "target": "Q_CRITICAL_ROUTE", "relation": "answers" },
-    { "id": "outcome-alert-policy", "source": "O_WEBSITE_AVAILABLE", "target": "D_ALERT_POLICY", "relation": "requires" },
-    { "id": "outcome-signal-policy", "source": "O_WEBSITE_AVAILABLE", "target": "D_SIGNAL_POLICY", "relation": "requires" },
-    { "id": "outcome-rollup", "source": "O_WEBSITE_AVAILABLE", "target": "D_ROLLUP", "relation": "requires" },
-    { "id": "rollup-topology", "source": "D_ROLLUP", "target": "Q_DEPENDENCY_TOPOLOGY", "relation": "answers" },
-    { "id": "continuity-result", "source": "O_REGIONAL_CONTINUITY", "target": "Q_CONTINUITY_RESULT", "relation": "answers" },
-    { "id": "continuity-objective", "source": "O_REGIONAL_CONTINUITY", "target": "Q_HEALTH_OBJECTIVE", "relation": "answers" },
-    { "id": "checkout-result", "source": "O_COMPLETE_CHECKOUT", "target": "Q_CRITICAL_ROUTE", "relation": "answers" },
-    { "id": "work-result", "source": "O_FINISH_JOBS", "target": "Q_WORK_COMPLETION", "relation": "answers" },
-    { "id": "freshness-result", "source": "O_FRESH_DATA", "target": "Q_INGESTION_POINT", "relation": "answers" },
-    { "id": "batch-deadline-result", "source": "O_FINISH_BATCH", "target": "Q_BATCH_DEADLINE", "relation": "answers" },
-    { "id": "batch-success-result", "source": "O_FINISH_BATCH", "target": "Q_BATCH_SUCCESS", "relation": "answers" },
-    { "id": "ai-grounding-result", "source": "O_GROUNDED_AI", "target": "Q_AI_RETRIEVAL", "relation": "answers" },
-    { "id": "ai-grounding-freshness", "source": "Q_AI_RETRIEVAL", "target": "Q_AI_FRESHNESS", "relation": "details" },
-    { "id": "sql-resource-health", "source": "O_AZURE_SQL_AVAILABILITY", "target": "SG_RESOURCE_HEALTH", "relation": "measures" },
-    { "id": "sql-resource-question", "source": "O_AZURE_SQL_AVAILABILITY", "target": "Q_SQL_RESOURCE", "relation": "answers" },
-    { "id": "sql-visibility-question", "source": "Q_SQL_RESOURCE", "target": "Q_SQL_VISIBILITY", "relation": "details" },
+    {
+      "id": "outcome-critical-result",
+      "source": "O_WEBSITE_AVAILABLE",
+      "target": "Q_CRITICAL_ROUTE",
+      "relation": "answers"
+    },
+    {
+      "id": "outcome-alert-policy",
+      "source": "O_WEBSITE_AVAILABLE",
+      "target": "D_ALERT_POLICY",
+      "relation": "requires"
+    },
+    {
+      "id": "outcome-signal-policy",
+      "source": "O_WEBSITE_AVAILABLE",
+      "target": "D_SIGNAL_POLICY",
+      "relation": "requires"
+    },
+    {
+      "id": "outcome-rollup",
+      "source": "O_WEBSITE_AVAILABLE",
+      "target": "D_ROLLUP",
+      "relation": "requires"
+    },
+    {
+      "id": "rollup-topology",
+      "source": "D_ROLLUP",
+      "target": "Q_DEPENDENCY_TOPOLOGY",
+      "relation": "answers"
+    },
+    {
+      "id": "continuity-result",
+      "source": "O_REGIONAL_CONTINUITY",
+      "target": "Q_CONTINUITY_RESULT",
+      "relation": "answers"
+    },
+    {
+      "id": "continuity-objective",
+      "source": "O_REGIONAL_CONTINUITY",
+      "target": "Q_HEALTH_OBJECTIVE",
+      "relation": "answers"
+    },
+    {
+      "id": "transaction-result",
+      "source": "O_COMPLETE_TRANSACTION",
+      "target": "Q_CRITICAL_ROUTE",
+      "relation": "answers"
+    },
+    {
+      "id": "work-result",
+      "source": "O_FINISH_JOBS",
+      "target": "Q_WORK_COMPLETION",
+      "relation": "answers"
+    },
+    {
+      "id": "freshness-result",
+      "source": "O_FRESH_DATA",
+      "target": "Q_INGESTION_POINT",
+      "relation": "answers"
+    },
+    {
+      "id": "batch-deadline-result",
+      "source": "O_FINISH_BATCH",
+      "target": "Q_BATCH_DEADLINE",
+      "relation": "answers"
+    },
+    {
+      "id": "batch-success-result",
+      "source": "O_FINISH_BATCH",
+      "target": "Q_BATCH_SUCCESS",
+      "relation": "answers"
+    },
+    {
+      "id": "ai-grounding-result",
+      "source": "O_GROUNDED_AI",
+      "target": "Q_AI_RETRIEVAL",
+      "relation": "answers"
+    },
+    {
+      "id": "ai-grounding-freshness",
+      "source": "Q_AI_RETRIEVAL",
+      "target": "Q_AI_FRESHNESS",
+      "relation": "details"
+    },
+    {
+      "id": "sql-resource-health",
+      "source": "O_AZURE_SQL_AVAILABILITY",
+      "target": "SG_RESOURCE_HEALTH",
+      "relation": "measures"
+    },
+    {
+      "id": "sql-resource-question",
+      "source": "O_AZURE_SQL_AVAILABILITY",
+      "target": "Q_SQL_RESOURCE",
+      "relation": "answers"
+    },
+    {
+      "id": "sql-visibility-question",
+      "source": "Q_SQL_RESOURCE",
+      "target": "Q_SQL_VISIBILITY",
+      "relation": "details"
+    },
     {
       "id": "o-website-scenario",
       "source": "O_WEBSITE_AVAILABLE",
@@ -3154,8 +4053,8 @@
       "relation": "answers"
     },
     {
-      "id": "checkout-objective",
-      "source": "O_COMPLETE_CHECKOUT",
+      "id": "transaction-objective",
+      "source": "O_COMPLETE_TRANSACTION",
       "target": "Q_HEALTH_OBJECTIVE",
       "relation": "answers"
     },
@@ -3226,26 +4125,26 @@
       "relation": "answers"
     },
     {
-      "id": "checkout-web",
-      "source": "F_CHECKOUT",
+      "id": "transaction-web",
+      "source": "F_COMPLETE_TRANSACTION",
       "target": "C_WEB",
       "relation": "suggests"
     },
     {
-      "id": "checkout-critical-operation",
-      "source": "F_CHECKOUT",
+      "id": "transaction-critical-operation",
+      "source": "F_COMPLETE_TRANSACTION",
       "target": "Q_CRITICAL_ROUTE",
       "relation": "details"
     },
     {
-      "id": "checkout-data",
-      "source": "F_CHECKOUT",
+      "id": "transaction-data",
+      "source": "F_COMPLETE_TRANSACTION",
       "target": "C_DATA",
       "relation": "suggests"
     },
     {
-      "id": "checkout-rollup",
-      "source": "F_CHECKOUT",
+      "id": "transaction-rollup",
+      "source": "F_COMPLETE_TRANSACTION",
       "target": "D_ROLLUP",
       "relation": "requires"
     },
@@ -3292,8 +4191,8 @@
       "relation": "requires"
     },
     {
-      "id": "checkout-observability",
-      "source": "F_CHECKOUT",
+      "id": "transaction-observability",
+      "source": "F_COMPLETE_TRANSACTION",
       "target": "C_OBSERVABILITY",
       "relation": "suggests"
     },
@@ -3442,7 +4341,7 @@
       "relation": "enables"
     },
     {
-      "id": "checkout-cache-role",
+      "id": "transaction-cache-role",
       "source": "S_WEBSITE_AVAILABILITY",
       "target": "Q_CACHE_ROLE",
       "relation": "answers"
@@ -3778,9 +4677,9 @@
       "relation": "details"
     },
     {
-      "id": "checkout-outcome-flow",
-      "source": "O_COMPLETE_CHECKOUT",
-      "target": "F_CHECKOUT",
+      "id": "transaction-outcome-flow",
+      "source": "O_COMPLETE_TRANSACTION",
+      "target": "F_COMPLETE_TRANSACTION",
       "relation": "details",
       "label": "describes flow"
     }

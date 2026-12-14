@@ -11,7 +11,6 @@ param foundryProjectName string
 param storageAccountName string
 param vnetName string
 param privateEndpointName string
-param privateDnsZoneName string
 param subnetNetworkSecurityGroupIds array
 param workspaceName string
 param applicationInsightsName string
@@ -72,10 +71,6 @@ resource vnet 'Microsoft.Network/virtualNetworks@2025-07-01' existing = {
 
 resource privateEndpoint 'Microsoft.Network/privateEndpoints@2025-07-01' existing = {
   name: privateEndpointName
-}
-
-resource privateDnsZone 'Microsoft.Network/privateDnsZones@2024-06-01' existing = {
-  name: privateDnsZoneName
 }
 
 // An unbound subnet contributes no settings. Two subnets can share the same group.
@@ -209,16 +204,6 @@ resource privateEndpointDiagnostics 'Microsoft.Insights/diagnosticSettings@2021-
   }
 }
 
-resource privateDnsDiagnostics 'Microsoft.Insights/diagnosticSettings@2021-05-01-preview' = {
-  name: 'to-event-hub'
-  scope: privateDnsZone
-  properties: {
-    eventHubAuthorizationRuleId: eventHubAuthorizationRuleId
-    eventHubName: eventHubName
-    metrics: allMetrics
-  }
-}
-
 resource networkSecurityGroupDiagnostics 'Microsoft.Insights/diagnosticSettings@2021-05-01-preview' = [for (name, i) in nsgNames: {
   name: 'to-event-hub'
   scope: networkSecurityGroups[i]
@@ -273,4 +258,4 @@ resource designHealthModelDiagnostics 'Microsoft.Insights/diagnosticSettings@202
   }
 }
 
-output diagnosticSettingCount int = 15 + length(nsgNames)
+output diagnosticSettingCount int = 14 + length(nsgNames)

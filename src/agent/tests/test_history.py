@@ -104,15 +104,19 @@ class WindowTests(unittest.TestCase):
 class BoundedArgumentsTests(unittest.TestCase):
     def test_a_read_without_history_is_left_alone(self):
         cases = [
-            ("no include", {"entity": "checkout"}),
-            ("signals", {"entity": "checkout", "include": ["Signals"], "walk": "Causes"}),
-            ("another entity", {"entity": "orders-db", "include": "Signals", "start-at": "2020-01-01T00:00:00Z"}),
+            ("no include", {"entity": "checkout"}, {"entity": "checkout"}),
+            ("signals", {"entity": "checkout", "include": ["Signals"], "walk": "Causes"}, {"entity": "checkout", "include": ["Signals"], "walk": "Causes"}),
+            (
+                "another entity",
+                {"entity": "orders-db", "include": "Signals", "start-at": "2020-01-01T00:00:00Z"},
+                {"entity": "orders-db", "include": ["Signals"], "start-at": "2020-01-01T00:00:00Z"},
+            ),
         ]
-        for label, arguments in cases:
+        for label, arguments, expected in cases:
             with self.subTest(label):
                 bounded, window = bounded_arguments(arguments, task_type="review", asked="", instruction="", now=NOW)
 
-                self.assertEqual((bounded, window), (arguments, None))
+                self.assertEqual((bounded, window), (expected, None))
 
     def test_history_of_the_asked_entity_gets_the_window_and_loses_walk_and_timestamp(self):
         asked = {"subscription": "s", "entity": "Checkout", "include": ["History", "Signals"], "walk": "Causes", "timestamp": "2026-01-01T00:00:00Z", "start-at": "2020-01-01T00:00:00Z"}
@@ -123,6 +127,24 @@ class BoundedArgumentsTests(unittest.TestCase):
         self.assertEqual(
             bounded, {"subscription": "s", "entity": "Checkout", "include": ["History", "Signals"], "start-at": iso(NOW - DAY), "end-at": iso(NOW)}
         )
+
+    def test_include_is_normalized_to_a_list(self):
+        cases = [
+            ("scalar", "History", ["History"]),
+            ("comma-separated", "Signals, History", ["Signals", "History"]),
+            ("list", ["Signals", "History"], ["Signals", "History"]),
+        ]
+        for label, given, expected in cases:
+            with self.subTest(label=label):
+                bounded, _ = bounded_arguments(
+                    {"entity": "checkout", "include": given},
+                    task_type="explain",
+                    asked="checkout",
+                    instruction="",
+                    now=NOW,
+                )
+
+                self.assertEqual(bounded["include"], expected)
 
     def test_the_names_of_the_arguments_may_use_other_separators_and_the_include_a_list_or_a_text(self):
         cases = [
@@ -168,6 +190,22 @@ class MomentTests(unittest.TestCase):
     AT = NOW - 26 * HOUR
     MOMENT = "2026-11-10T10:00:00Z"
     DAY_BEFORE = "2026-11-09T10:00:00Z"
+
+    def test_the_moment_stays_inside_the_thirty_day_history_retention(self):
+        cases = [
+            ("thirty-one days old", NOW - 31 * DAY, False),
+            ("twenty-nine days old", NOW - 29 * DAY, True),
+        ]
+        for label, moment, allowed in cases:
+            with self.subTest(label=label):
+                if allowed:
+                    start, end = moment_window(NOW, moment, "")
+
+                    self.assertLessEqual(start, end)
+                    self.assertEqual(end, moment)
+                else:
+                    with self.assertRaises(HistoryRefused):
+                        moment_window(NOW, moment, "")
 
     def test_the_window_ends_at_the_moment_and_never_begins_before_what_the_service_keeps(self):
         old = NOW - 30 * DAY + HOUR

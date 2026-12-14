@@ -1,9 +1,11 @@
 import { memo, useEffect, useId, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { formattedJson, JsonBlock, jsonSegmentsOf } from "../debug/JsonBlock";
 import { formatLatency } from "../debug/trace";
 import type { BuilderProgress } from "./contracts";
 import { shouldSendOnKey } from "./controls";
+import { useBuilder } from "./store";
 import type { ChatItem, ChatItemKind } from "./store";
 
 /** The persistent chat pane hosted inside the shared dense conversation rail. */
@@ -207,5 +209,34 @@ export function BuilderChatRail({
         </div>
       </form>
     </>
+  );
+}
+
+/** Subscribes only to the chat slice so typing in the composer does not re-render the workplace or graph. */
+export function BuilderChatPane() {
+  const chat = useBuilder(useShallow(state => ({
+    entries: state.chatHistory,
+    busy: state.busy,
+    progress: state.streamProgress,
+    progressFrames: state.streamProgressFrames,
+    a2uiMessageCount: state.liveMessages.length,
+    draft: state.chatDraft,
+    canSend: Boolean(state.surface),
+    setChatDraft: state.setChatDraft,
+    sendChat: state.sendChat,
+  })));
+
+  return (
+    <BuilderChatRail
+      entries={chat.entries}
+      busy={chat.busy}
+      progress={chat.progress}
+      progressFrames={chat.progressFrames}
+      a2uiMessageCount={chat.a2uiMessageCount}
+      draft={chat.draft}
+      canSend={chat.canSend}
+      onDraftChange={chat.setChatDraft}
+      onSend={text => { void chat.sendChat(text); }}
+    />
   );
 }

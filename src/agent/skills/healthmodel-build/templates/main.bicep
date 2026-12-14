@@ -1,5 +1,5 @@
 // Starter health model (API 2026-11-01): shows each building block once.
-// Replace the example storefront entities, signals and thresholds with the ones from the plan.
+// Replace the illustrative entities, signals and thresholds with the ones from the plan.
 // Reference: https://learn.microsoft.com/azure/templates/microsoft.cloudhealth/2026-11-01/healthmodels
 
 @minLength(3)
@@ -9,7 +9,7 @@ param healthModelName string
 @description('A region where Microsoft.CloudHealth is available: az provider show -n Microsoft.CloudHealth')
 param location string
 
-@description('Resource ID of the App Service that serves the storefront API')
+@description('Resource ID of the App Service that serves the primary API')
 param apiAppServiceId string
 
 @description('Resource ID of the Azure Cache for Redis instance')
@@ -18,7 +18,7 @@ param cacheId string
 @description('Resource ID of the Log Analytics workspace behind Application Insights')
 param logAnalyticsWorkspaceId string
 
-@description('Action group resource IDs notified when checkout turns unhealthy (max 5)')
+@description('Action group resource IDs notified when the primary flow turns unhealthy (max 5)')
 param actionGroupIds array = []
 
 resource healthModel 'Microsoft.CloudHealth/healthmodels@2026-11-01' = {
@@ -90,11 +90,11 @@ resource http5xx 'Microsoft.CloudHealth/healthmodels/signaldefinitions@2026-11-0
 // Example tree from a plan: user flow -> system components -> Azure resources.
 
 // User flow: a virtual entity without signals.
-resource checkout 'Microsoft.CloudHealth/healthmodels/entities@2026-11-01' = {
+resource primaryFlow 'Microsoft.CloudHealth/healthmodels/entities@2026-11-01' = {
   parent: healthModel
-  name: 'checkout'
+  name: 'submit-work'
   properties: {
-    displayName: 'Complete a purchase'
+    displayName: 'Submit work'
     icon: {
       iconName: 'UserFlow'
     }
@@ -102,7 +102,7 @@ resource checkout 'Microsoft.CloudHealth/healthmodels/entities@2026-11-01' = {
     alerts: {
       unhealthy: {
         severity: 'Sev1'
-        description: 'Customers cannot complete purchases'
+        description: 'Callers cannot submit work'
         actionGroupIds: actionGroupIds
       }
     }
@@ -116,11 +116,11 @@ resource checkout 'Microsoft.CloudHealth/healthmodels/entities@2026-11-01' = {
 }
 
 // System component: a virtual entity with a query on the Log Analytics workspace.
-resource storefrontApi 'Microsoft.CloudHealth/healthmodels/entities@2026-11-01' = {
+resource primaryApi 'Microsoft.CloudHealth/healthmodels/entities@2026-11-01' = {
   parent: healthModel
-  name: 'storefront-api'
+  name: 'primary-api'
   properties: {
-    displayName: 'Storefront API'
+    displayName: 'Primary API'
     icon: {
       iconName: 'SystemComponent'
     }
@@ -161,11 +161,11 @@ resource storefrontApi 'Microsoft.CloudHealth/healthmodels/entities@2026-11-01' 
 }
 
 // System component with limited impact: an optional cache passes Unhealthy up as Degraded and Degraded as Healthy.
-resource productCache 'Microsoft.CloudHealth/healthmodels/entities@2026-11-01' = {
+resource responseCache 'Microsoft.CloudHealth/healthmodels/entities@2026-11-01' = {
   parent: healthModel
-  name: 'product-cache'
+  name: 'response-cache'
   properties: {
-    displayName: 'Product cache (optional)'
+    displayName: 'Response cache (optional)'
     icon: {
       iconName: 'SystemComponent'
     }
@@ -235,11 +235,11 @@ resource redis 'Microsoft.CloudHealth/healthmodels/entities@2026-11-01' = {
 
 // Health flows from child to parent. The root entity exists already and is named like the model.
 var edges = [
-  { parent: healthModelName, child: 'checkout' }
-  { parent: 'checkout', child: 'storefront-api' }
-  { parent: 'checkout', child: 'product-cache' }
-  { parent: 'storefront-api', child: 'app-service' }
-  { parent: 'product-cache', child: 'redis' }
+  { parent: healthModelName, child: 'submit-work' }
+  { parent: 'submit-work', child: 'primary-api' }
+  { parent: 'submit-work', child: 'response-cache' }
+  { parent: 'primary-api', child: 'app-service' }
+  { parent: 'response-cache', child: 'redis' }
 ]
 
 resource relationships 'Microsoft.CloudHealth/healthmodels/relationships@2026-11-01' = [
@@ -251,9 +251,9 @@ resource relationships 'Microsoft.CloudHealth/healthmodels/relationships@2026-11
       childEntityName: edge.child
     }
     dependsOn: [
-      checkout
-      storefrontApi
-      productCache
+      primaryFlow
+      primaryApi
+      responseCache
       appService
       redis
     ]

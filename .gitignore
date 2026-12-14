@@ -77,5 +77,8 @@ src/web/ui/test-results/
 DESIGN.md
 PRODUCT.md
 
+# Local untracked runtime artifacts (such as locally built azmcp binaries).
+.local/
+
 # Azure architecture icons (downloaded locally, never committed)
 assets/azure-icons/

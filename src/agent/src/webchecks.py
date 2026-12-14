@@ -129,7 +129,8 @@ def definition_problems(result: Mapping[str, Any], record: RunRecord) -> list[st
     model read are named in lower case, as `record.entities` has them."""
     if not record.entities:
         return []
-    known = {key(name) for properties in record.entities.values() for name in definitions_used(properties)}
+    known = {key(name) for name in record.signal_definitions}
+    known |= {key(name) for properties in record.entities.values() for name in definitions_used(properties)}
     entities = {name: (name, properties) for name, properties in record.entities.items()}
     for change in result["changes"]:
         if change["kind"] == "signalDefinition" and change["op"] == "remove":

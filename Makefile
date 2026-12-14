@@ -7,20 +7,21 @@ WEB_PYTHON ?= $(WEB_VENV)/bin/python
 # Must match the base image in src/web/Dockerfile so local runs use the same interpreter as the container.
 PYTHON_VERSION ?= 3.14
 
-.PHONY: help env deps ui dev gate capture-deps onboarding-tour core-walkthrough playground-up
+.PHONY: help env deps ui dev dev-local gate capture-deps onboarding-tour core-walkthrough playground-up build-local-mcp
 
 gate:
 	@scripts/local-env.sh > /dev/null
 
 help:
-	@echo "make dev   start the web app locally against the selected azd environment"
-	@echo "make ui    build the SPA that web serves from src/web/ui/dist"
-	@echo "make env   print the azd environment mapping without starting anything"
+	@echo "make dev       start the web app locally against the selected azd environment"
+	@echo "make dev-local start the web app offline without Azure sign-in"
+	@echo "make ui        build the SPA that web serves from src/web/ui/dist"
+	@echo "make env       print the azd environment mapping without starting anything"
 	@echo "make onboarding-tour   record the offline builder and regenerate the illustrated guide"
 	@echo "make core-walkthrough  record the main website with the saved CORE model and health history"
 	@echo "make playground-up   run the MCP App Playground in containers with the Cosmos DB emulator"
 	@echo
-	@echo "make dev and make env require a provisioned azd environment."
+	@echo "make dev and make env require a provisioned azd environment. make dev-local needs no Azure login."
 	@echo "web http://127.0.0.1:$(WEB_PORT)"
 
 env:
@@ -61,6 +62,16 @@ dev: gate ui
 	exec $(WEB_PYTHON) -m uvicorn --app-dir src/web/app \
 	  --host 127.0.0.1 --port $(WEB_PORT) main:app
 
+dev-local: ui
+	@set -e; \
+	vars="$$(scripts/local-env.sh --offline)"; \
+	eval "$$vars"; \
+	exec $(WEB_PYTHON) -m uvicorn --app-dir src/web/app \
+	  --host 127.0.0.1 --port $(WEB_PORT) main:app
+
 playground-up:
 	@docker compose -f src/playground/compose.yaml up --build
+
+build-local-mcp:
+	@scripts/build-local-mcp.sh
 

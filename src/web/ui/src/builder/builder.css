@@ -560,5 +560,11 @@ body {
 .run-activity-content > :last-child:not(:first-child) { margin-block-start: .5rem; }
 .workload-plan { border-block-start: 1px solid var(--line); padding-block: 1rem; }
 .workload-plan .diagram { margin-block: 1rem; }
+.builder-question-explorer {
+  min-width: 0;
+  margin-block: 1rem;
+  padding-block: 1rem;
+  border-block: 1px solid var(--line);
+}
 .plan-signals p { margin: .35rem 0; }
 .plan-signals li { margin-block: .65rem; }

@@ -952,6 +952,62 @@ class ChangeTests(unittest.TestCase):
                 for text in expected:
                     self.assertIn(text, problems[0])
 
+    def test_a_signal_definition_change_keeps_optional_fields_from_inspect(self):
+        current = {
+            "signalKind": "AzureResourceMetric",
+            "displayName": "HTTP errors",
+            "metricNamespace": "Microsoft.App/containerApps",
+            "metricName": "Requests",
+            "aggregationType": "Total",
+            "timeGrain": "PT5M",
+            "refreshInterval": "PT1M",
+            "dataUnit": "Count",
+            "tags": {"team": "platform"},
+            "evaluationRules": {"unhealthyRule": {"operator": "GreaterThan", "threshold": 20}},
+        }
+        record = RunRecord()
+        record.call_returned(
+            "monitor_healthmodels_inspect",
+            {"include": ["Signals"]},
+            json.dumps(
+                {
+                    "results": {
+                        "entities": [],
+                        "signalDefinitions": [{"name": "http-errors", "properties": current}],
+                    }
+                }
+            ),
+        )
+        changed = {
+            **current,
+            "evaluationRules": {"unhealthyRule": {"operator": "GreaterThan", "threshold": 25}},
+        }
+        cases = [
+            ("refresh interval", {key: value for key, value in changed.items() if key != "refreshInterval"}, "refreshInterval"),
+            ("data unit", {key: value for key, value in changed.items() if key != "dataUnit"}, "dataUnit"),
+            ("tags", {key: value for key, value in changed.items() if key != "tags"}, "tags"),
+        ]
+        for label, after, missing in cases:
+            with self.subTest(label=label):
+                result = {
+                    "kind": "diff",
+                    "changes": [
+                        {
+                            "id": "c1",
+                            "op": "change",
+                            "kind": "signalDefinition",
+                            "name": "http-errors",
+                            "after": after,
+                            "reason": "Raises the error threshold.",
+                        }
+                    ],
+                }
+
+                problems = change_problems(result, record)
+
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn(f"leaves out {missing}", problems[0])
+
     def test_a_relationship_change_moves_an_edge_of_the_task(self):
         record = RunRecord(edges=edges_of(envelope_of("review", relationships=[{"name": "R-1", "parent": "hm", "child": "Checkout"}])))
         change = {"id": "c1", "op": "change", "kind": "relationship", "name": "r-1", "reason": "x"}
@@ -1009,17 +1065,17 @@ class ChangeTests(unittest.TestCase):
         self.assertEqual(edges_of(None), {})
         self.assertEqual(edges_of(envelope_of("explain")), {})
 
-    def test_only_changes_of_entities_are_checked(self):
+    def test_only_changes_of_whole_resources_are_checked(self):
         change = entity_change()["changes"][0]
         cases = [
-            ("add", {**change, "op": "add"}),
-            ("remove", {**change, "op": "remove", "after": None}),
-            ("relationship removal", {**change, "op": "remove", "kind": "relationship", "after": None}),
-            ("signal definition", {**change, "kind": "signalDefinition"}),
+            ("add", {**change, "op": "add"}, 0),
+            ("remove", {**change, "op": "remove", "after": None}, 0),
+            ("relationship removal", {**change, "op": "remove", "kind": "relationship", "after": None}, 0),
+            ("unread signal definition", {**change, "kind": "signalDefinition"}, 1),
         ]
-        for label, one in cases:
+        for label, one, expected in cases:
             with self.subTest(label):
-                self.assertEqual(change_problems({"kind": "diff", "changes": [one]}, RunRecord()), [])
+                self.assertEqual(len(change_problems({"kind": "diff", "changes": [one]}, RunRecord())), expected)
         self.assertEqual(change_problems(RESULT, RunRecord()), [])
 
     def test_a_read_that_is_partial_or_repeated_still_serves_as_the_current_state(self):
@@ -1059,7 +1115,7 @@ class ChangeTests(unittest.TestCase):
         problems = unread_problems(record)
 
         self.assertEqual(len(problems), 1)
-        self.assertIn("keep `entity.name` if you use `fields`", problems[0])
+        self.assertIn("every page with `cursor`", problems[0])
 
     def test_reads_that_are_not_inspect_results_record_nothing(self):
         record = RunRecord()
@@ -1068,6 +1124,24 @@ class ChangeTests(unittest.TestCase):
                 record.read_entities(text)
 
         self.assertEqual(record.entities, {})
+
+    def test_only_complete_history_items_count_as_entity_reads(self):
+        entity = {"entity": {"name": "checkout", "properties": {"healthState": "Healthy"}}}
+        cases = [
+            ("item error", {**entity, "history": [], "errors": ["history: HTTP 500"]}, set()),
+            ("missing history", entity, set()),
+            ("complete", {**entity, "history": []}, {"checkout"}),
+        ]
+        for label, item, expected in cases:
+            with self.subTest(label=label):
+                record = RunRecord()
+                record.call_returned(
+                    "monitor_healthmodels_inspect",
+                    {"include": ["History"]},
+                    json.dumps({"results": {"entities": [item]}}),
+                )
+
+                self.assertEqual(set(record.entities), expected)
 
 
 DESIGN_ENTITIES = {

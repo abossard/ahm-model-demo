@@ -52,6 +52,9 @@
     },
     "foundryAgentPrincipalId": {
       "value": "${FOUNDRY_AGENT_PRINCIPAL_ID}"
+    },
+    "foundryAppInsightsRoleAssignmentName": {
+      "value": "${FOUNDRY_APP_INSIGHTS_ROLE_ASSIGNMENT_NAME:-}"
     }
   }
 }

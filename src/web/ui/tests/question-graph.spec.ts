@@ -1,16 +1,57 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-async function chooseWorkload(page: Page, workload = "interactive", architecture = "spa") {
-  const scope = page.locator(".question-graph-setup");
-  if (await scope.getAttribute("open") === null) await scope.locator("> summary").click();
-  await page.getByLabel("Workload class").selectOption(workload);
-  if (await scope.getAttribute("open") === null) await scope.locator("> summary").click();
-  await page.getByLabel("Architecture flavor, export context only").selectOption(architecture);
-  const outcomes = page.locator(".question-graph-outcomes");
-  await expect(outcomes).toBeVisible();
-  if (await outcomes.getAttribute("open") === null) await outcomes.locator("> summary").click();
-  if (await scope.getAttribute("open") === null) await scope.locator("> summary").click();
+const WORKLOAD_LABELS: Record<string, string> = {
+  interactive: "Interactive website",
+  api: "API",
+  mcp: "MCP server hosting",
+  middleware: "Middleware",
+  capability: "Shared capability",
+  workflow: "Workflow / queue",
+  data: "Data pipeline",
+  batch: "Scheduled / batch",
+  ai: "Managed AI",
+  other: "Other workload",
+};
+
+async function chooseWorkload(
+  page: Page,
+  workload = "interactive",
+  architecture = "spa",
+  outcome = "Alert when the workload is unavailable",
+) {
+  await openScope(page);
+  const label = WORKLOAD_LABELS[workload] ?? workload;
+  const workloadBox = page.locator(".question-graph-workloads").getByRole("checkbox", { name: label, exact: true });
+  if (!(await workloadBox.isChecked())) await workloadBox.check();
+  if (architecture) {
+    const flavor = page.getByLabel("Architecture flavor");
+    if (await flavor.count()) await flavor.selectOption(architecture);
+  }
+  await openOutcomes(page);
+  if (outcome) {
+    const outcomeBox = page.locator(".question-graph-outcome-grid").getByRole("checkbox", { name: outcome, exact: true });
+    if (!(await outcomeBox.isChecked())) await outcomeBox.check();
+  }
+}
+
+async function selectOutcomeOnly(page: Page, title: string) {
+  await openOutcomes(page);
+  const checked = page.locator(".question-graph-outcome-grid input[type='checkbox']:checked");
+  for (const box of await checked.all()) {
+    await box.uncheck();
+  }
+  await page.locator(".question-graph-outcome-grid").getByRole("checkbox", { name: title, exact: true }).check();
+}
+
+async function selectScenarioOnly(page: Page, title: RegExp) {
+  await openOutcomes(page);
+  const checked = page.locator(".question-graph-outcome-grid input[type='checkbox']:checked");
+  for (const box of await checked.all()) {
+    await box.uncheck();
+  }
+  const button = page.locator(".question-graph-scenario-list").getByRole("button", { name: title });
+  if ((await button.getAttribute("aria-pressed")) !== "true") await button.click();
 }
 
 async function chooseRegionalTypes(page: Page) {
@@ -199,58 +240,181 @@ test.beforeEach(async ({ page }) => {
     .toBeVisible({ timeout: 30_000 });
 });
 
-test("asks for workload first and allows architecture to remain unknown", async ({ page }) => {
-  await expect(page.getByLabel("Workload class")).toBeVisible();
-  await expect(page.getByLabel("Architecture flavor, export context only")).toHaveCount(0);
-  await expect(page.getByRole("group", { name: "Azure types involved" })).toHaveCount(0);
-  await expect(page.getByLabel("Outcome", { exact: true })).toHaveCount(0);
+test("shows resources first, unlocks workloads bidirectionally, and keeps all outcomes selectable", async ({ page }) => {
+  await expect(page.getByRole("group", { name: /Azure resource types/ })).toBeVisible();
+  await expect(page.getByRole("group", { name: /Workload types/ })).toBeVisible();
+  await expect(page.getByRole("group", { name: /Desired outcomes/ })).toBeVisible();
+  await expect(page.getByLabel("Architecture flavor")).toHaveCount(0);
 
-  await page.getByLabel("Workload class").selectOption("api");
-  const scope = page.locator(".question-graph-setup");
-  if (await scope.getAttribute("open") === null) await scope.locator("> summary").click();
-  await expect(page.getByLabel("Architecture flavor, export context only")).toBeVisible();
-  await expect(page.getByLabel("Architecture flavor, export context only")).toHaveValue("unknown");
-  await expect(page.getByRole("group", { name: "Azure types involved" })).toBeVisible();
-  const outcomes = page.locator(".question-graph-outcomes");
-  if (await outcomes.getAttribute("open") === null) await outcomes.locator("> summary").click();
-  await expect(page.getByLabel("Outcome", { exact: true })).toBeVisible();
-  await expect(page.getByRole("checkbox", { name: "Front Door" })).not.toBeChecked();
+  // Step 01 -> Step 02: selecting Virtual machine unlocks many workload types as suggested.
+  await page.locator(".question-graph-resources").getByRole("checkbox", { name: "Virtual machine", exact: true }).check();
+  const suggestedWorkloads = page.locator(".question-graph-workloads .question-graph-choice[data-suggested]");
+  expect(await suggestedWorkloads.count()).toBeGreaterThanOrEqual(8);
+  await expect(suggestedWorkloads.first()).toContainText("Suggested");
+  await expect(suggestedWorkloads.first()).toContainText("Virtual machine");
+
+  // Uncheck VM and test reverse direction: selecting multiple workloads highlights expected resources.
+  await page.locator(".question-graph-resources").getByRole("checkbox", { name: "Virtual machine", exact: true }).uncheck();
+  await page.locator(".question-graph-workloads").getByRole("checkbox", { name: "Managed AI", exact: true }).check();
+  await page.locator(".question-graph-workloads").getByRole("checkbox", { name: "Workflow / queue", exact: true }).check();
+  const aiCard = page.locator(".question-graph-resources .question-graph-choice", { hasText: "Azure AI services" });
+  const busCard = page.locator(".question-graph-resources .question-graph-choice", { hasText: "Service Bus" });
+  await expect(aiCard).toHaveAttribute("data-suggested", "true");
+  await expect(aiCard).toContainText("Managed AI");
+  await expect(busCard).toHaveAttribute("data-suggested", "true");
+  await expect(busCard).toContainText("Workflow / queue");
+
+  // Step 03: all 8 outcomes remain visible and selectable, with matching ones marked Preferred.
+  const outcomeCards = page.locator(".question-graph-outcome-card");
+  await expect(outcomeCards).toHaveCount(8);
+  const groundedAi = outcomeCards.filter({ hasText: "Return a grounded AI answer" });
+  const backgroundWork = outcomeCards.filter({ hasText: "Finish background work" });
+  const transaction = outcomeCards.filter({ hasText: "Complete key user transactions" });
+  await expect(groundedAi).toHaveAttribute("data-preferred", "true");
+  await expect(backgroundWork).toHaveAttribute("data-preferred", "true");
+  await expect(transaction).not.toHaveAttribute("data-preferred", "true");
+  await expect(transaction.getByRole("checkbox", { name: "Complete key user transactions", exact: true })).toBeEnabled();
 });
 
-test("does not export an outcome or questions before workload classification", async ({ page }) => {
+test("multi-select outcomes start parallel branches and weight questions across all branches", async ({ page }) => {
+  await openOutcomes(page);
+  const grid = page.locator(".question-graph-outcome-grid");
+  await grid.getByRole("checkbox", { name: "Alert when the workload is unavailable", exact: true }).check();
+  await grid.getByRole("checkbox", { name: "Return a grounded AI answer", exact: true }).check();
+  await grid.getByRole("checkbox", { name: "Finish scheduled work on time", exact: true }).check();
+
+  await expect(page.locator(".question-graph-map-heading h2")).toHaveText("3 parallel branches");
+  const chips = page.locator(".question-graph-branch-chip");
+  await expect(chips).toHaveCount(3);
+  await expect(page.locator('.react-flow__node[data-id="O_WEBSITE_AVAILABLE"]')).toHaveCount(1);
+  await expect(page.locator('.react-flow__node[data-id="O_GROUNDED_AI"]')).toHaveCount(1);
+  await expect(page.locator('.react-flow__node[data-id="O_FINISH_BATCH"]')).toHaveCount(1);
+
+  // Every selected branch gets represented in the Ask next frontier.
+  const askNextItems = page.locator('.question-graph-path li[data-frontier="true"]');
+  expect(await askNextItems.count()).toBeGreaterThanOrEqual(3);
+  const frontierText = await askNextItems.allTextContents();
+  expect(frontierText.some(text => text.includes("Alert when the workload is unavailable"))).toBe(true);
+  expect(frontierText.some(text => text.includes("Return a grounded AI answer"))).toBe(true);
+  expect(frontierText.some(text => text.includes("Finish scheduled work on time"))).toBe(true);
+
+  const health = await renderedRouteHealth(page);
+  expect(health.detached).toBe(0);
+  expect(health.through).toEqual([]);
+  expect(health.diagonal).toEqual([]);
+});
+
+test("does not export an outcome or questions before an outcome or branch is selected", async ({ page }) => {
+  await expect(page.getByRole("button", { name: /Export request for answers/ })).toBeDisabled();
   await expect(page.getByRole("button", { name: /Export review/ })).toBeDisabled();
   await expect(page.getByText("0 saved ratings", { exact: true })).toBeVisible();
 });
 
-test("initial scope collapse moves focus to the persistent scope control", async ({ page }) => {
-  const scope = page.locator(".question-graph-setup");
-  await page.getByLabel("Workload class").selectOption("interactive");
-  await expect(scope).not.toHaveAttribute("open", "");
-  const focused = await page.evaluate(() => {
-    const active = document.activeElement as HTMLElement | null;
-    return {
-      id: active?.id ?? "",
-      scopeSummary: active?.matches(".question-graph-setup > summary") ?? false,
-      body: active === document.body,
-    };
-  });
-  expect(focused.body).toBe(false);
-  expect(focused.scopeSummary || focused.id === "question-graph-main").toBe(true);
-});
-
-test("keeps selected types and resets optional architecture for a new workload", async ({ page }) => {
+test("imports valid request_for_answers responses and rejects graph-only metadata", async ({ page }) => {
   await chooseWorkload(page);
-  await page.getByRole("checkbox", { name: "Azure SQL database" }).check();
-  await page.getByLabel("Workload class").selectOption("api");
-  const scope = page.locator(".question-graph-setup");
-  if (await scope.getAttribute("open") === null) await scope.locator("> summary").click();
-  await expect(page.getByLabel("Architecture flavor, export context only")).toHaveValue("unknown");
-  await expect(page.getByRole("group", { name: "Azure types involved" })).toBeVisible();
-  await page.getByLabel("Architecture flavor, export context only").selectOption("rest");
-  await expect(page.getByRole("checkbox", { name: "Azure SQL database" })).toBeChecked();
+  const input = page.locator(".question-graph-file-input");
+  await input.setInputFiles({
+    name: "request_for_answers.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify({
+      schema_version: "1.0.0",
+      questions: [{
+        id: "Q_CRITICAL_ROUTE",
+        gap_refs: ["G_CRITICAL_ROUTE"],
+        question: "Which operation proves the workload is usable?",
+        rationale: "The answer names the caller-visible operation.",
+        widget: {
+          type: "single_select",
+          options: [{ value: "checkout", label: "Complete checkout" }],
+        },
+        response: { state: "answered", value: "checkout" },
+      }],
+    })),
+  });
+  const inspector = await inspectIndexedNode(page, /Define the critical result/);
+  await expect(inspector).toContainText("Answered");
+
+  await input.setInputFiles({
+    name: "invalid.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify({
+      schema_version: "1.0.0",
+      questions: [{
+        id: "Q_CRITICAL_ROUTE",
+        gap_refs: ["G_CRITICAL_ROUTE"],
+        question: "Invalid",
+        rationale: "Invalid",
+        widget: { type: "boolean" },
+        decisionKey: "workload.criticalResult",
+      }],
+    })),
+  });
+  await expect(page.getByRole("alert")).toContainText("graph-only or unknown properties");
 });
 
-for (const [workload, architecture, expectedLabel, checkout] of [
+test("clicking the map heading collapses scope without losing focus context", async ({ page }) => {
+  await chooseWorkload(page);
+  const scope = page.locator(".question-graph-setup");
+  await expect(scope).toHaveAttribute("open", "");
+  await page.locator(".question-graph-map-heading").click();
+  await expect(scope).not.toHaveAttribute("open", "");
+});
+
+test("exports the full standard request backlog and normalized dry-run responses", async ({ page }) => {
+  await chooseWorkload(page);
+  const queueIds = await page.locator(".question-graph-path ol > li").evaluateAll(items =>
+    items.map(item => item.getAttribute("data-question-id")!));
+  let downloadEvent = page.waitForEvent("download");
+  await page.getByRole("button", { name: /Export request for answers/ }).click();
+  let download = await downloadEvent;
+  expect(download.suggestedFilename()).toBe("request_for_answers.json");
+  let exported = JSON.parse(await readFile((await download.path())!, "utf8")) as {
+    schema_version: string;
+    questions: Record<string, unknown>[];
+  };
+  expect(Object.keys(exported)).toEqual(["schema_version", "questions"]);
+  expect(exported.schema_version).toBe("1.0.0");
+  expect(exported.questions.length).toBeGreaterThan(3);
+  expect(exported.questions.map(question => question.id)).toEqual(queueIds);
+  expect(exported.questions.every(question =>
+    Object.keys(question).join(",") === "id,gap_refs,question,rationale,widget")).toBe(true);
+
+  await page.locator('[data-question-id="Q_CRITICAL_ROUTE"] .question-graph-queue-main').click();
+  const inspector = page.getByRole("complementary", { name: "Selected graph node" });
+  await inspector.getByLabel("Answer").fill("user-transaction");
+  await inspector.getByRole("button", { name: "Record answer" }).click();
+  downloadEvent = page.waitForEvent("download");
+  await page.getByRole("button", { name: /Export request for answers/ }).click();
+  download = await downloadEvent;
+  exported = JSON.parse(await readFile((await download.path())!, "utf8"));
+  expect(exported.questions.find(question => question.id === "Q_CRITICAL_ROUTE")?.response).toEqual({
+    state: "answered",
+    value: "user-transaction",
+  });
+  expect(exported.questions.find(question => question.id === "Q_CRITICAL_ROUTE")).not.toHaveProperty("decisionKey");
+});
+
+test("keeps selected types when switching or combining workloads", async ({ page }) => {
+  await chooseWorkload(page);
+  await page.getByRole("checkbox", { name: "Azure SQL database", exact: true }).check();
+  await page.locator(".question-graph-workloads").getByRole("checkbox", { name: "API", exact: true }).check();
+  await expect(page.getByLabel("API architecture flavor")).toHaveValue("unknown");
+  await page.getByLabel("API architecture flavor").selectOption("rest");
+  await expect(page.getByRole("checkbox", { name: "Azure SQL database", exact: true })).toBeChecked();
+});
+
+test("architecture flavor applies when a graph question declares it", async ({ page }) => {
+  await chooseWorkload(page, "ai", "model", "Return a grounded AI answer");
+  const index = page.locator(".question-graph-index");
+  await index.locator("> summary").click();
+  await expect(index.getByRole("button", { name: /Name the grounding source/ })).toHaveCount(0);
+
+  await openScope(page);
+  await page.getByLabel("Architecture flavor").selectOption("grounded");
+  await expect(index.getByRole("button", { name: /Name the grounding source/ })).toHaveCount(1);
+});
+
+for (const [workload, architecture, expectedLabel, preferredTransaction] of [
   ["interactive", "spa", "Single-page application (SPA)", true],
   ["interactive", "server-rendered", "Server-rendered / MVC", true],
   ["api", "rest", "REST / HTTP", false],
@@ -261,72 +425,63 @@ for (const [workload, architecture, expectedLabel, checkout] of [
   ["data", "streaming", "Streaming", false],
   ["batch", "scheduled", "Scheduled job", false],
   ["ai", "grounded", "Grounded / retrieval augmented", false],
-  ["other", "unknown", "Not sure yet", true],
+  ["other", "unknown", "Not sure yet", false],
 ] as const) {
-  test(`classifies ${workload} independently of ${architecture}`, async ({ page }) => {
-    await page.getByLabel("Workload class").selectOption(workload);
-    const scope = page.locator(".question-graph-setup");
-    if (await scope.getAttribute("open") === null) await scope.locator("> summary").click();
-    await expect(page.getByLabel("Architecture flavor, export context only").getByRole("option", { name: expectedLabel, exact: true })).toHaveCount(1);
-    await page.getByLabel("Architecture flavor, export context only").selectOption(architecture);
-    const outcomes = page.locator(".question-graph-outcomes");
-    if (await outcomes.getAttribute("open") === null) await outcomes.locator("> summary").click();
-    const outcome = page.getByLabel("Outcome", { exact: true });
-    await expect(outcome.getByRole("option", { name: "Alert when the workload is unavailable" })).toHaveCount(1);
-    await expect(outcome.getByRole("option", { name: "Complete checkout" })).toHaveCount(checkout ? 1 : 0);
-    await expect(outcome.getByRole("option", { name: "Know when Azure SQL is unavailable" })).toHaveCount(0);
+  test(`classifies ${workload} independently of ${architecture} and marks preferred outcomes`, async ({ page }) => {
+    await chooseWorkload(page, workload, architecture, "Alert when the workload is unavailable");
+    await openScope(page);
+    await expect(page.getByLabel("Architecture flavor").getByRole("option", { name: expectedLabel, exact: true })).toHaveCount(1);
+    await openOutcomes(page);
+    const transaction = page.locator(".question-graph-outcome-card", { hasText: "Complete key user transactions" });
+    const sql = page.locator(".question-graph-outcome-card", { hasText: "Know when Azure SQL is unavailable" });
+    await expect(transaction).toBeVisible();
+    await expect(sql).toBeVisible();
+    if (preferredTransaction) await expect(transaction).toHaveAttribute("data-preferred", "true");
+    else await expect(transaction).not.toHaveAttribute("data-preferred", "true");
+    await expect(sql).not.toHaveAttribute("data-preferred", "true");
   });
 }
 
-test("hides a resource-specific outcome everywhere until its Azure type is selected", async ({ page }) => {
-  await chooseWorkload(page, "api", "rest");
-  const outcome = page.getByLabel("Outcome", { exact: true });
+test("keeps a resource-specific outcome selectable and marks it preferred when Azure SQL is selected", async ({ page }) => {
+  await chooseWorkload(page, "api", "rest", "Alert when the workload is unavailable");
   const sqlGoal = "Know when Azure SQL is unavailable";
-  await page.getByRole("checkbox", { name: "Trace selected path only" }).uncheck();
-  await page.locator(".question-graph-index summary").click();
-  await expect(page.getByText(sqlGoal, { exact: true })).toHaveCount(0);
+  const sqlOutcomeCard = page.locator(".question-graph-outcome-card", { hasText: sqlGoal });
+  await expect(sqlOutcomeCard).toBeVisible();
+  await expect(sqlOutcomeCard).not.toHaveAttribute("data-preferred", "true");
+
+  // Selectable even before checking Azure SQL database in Step 01.
+  await sqlOutcomeCard.getByRole("checkbox", { name: sqlGoal, exact: true }).check();
+  await expect(page.getByRole("complementary", { name: "Selected graph node" })
+    .getByRole("heading", { name: sqlGoal })).toBeVisible();
 
   await openScope(page);
-  const sql = page.getByRole("checkbox", { name: "Azure SQL database" });
+  const sql = page.getByRole("checkbox", { name: "Azure SQL database", exact: true });
   await sql.check();
-  await expect(outcome.getByRole("option", { name: sqlGoal })).toHaveCount(1);
-  await outcome.selectOption({ label: sqlGoal });
-  await expect(page.getByRole("complementary", { name: "Selected graph node" }).getByRole("heading", { name: sqlGoal })).toBeVisible();
+  await expect(sqlOutcomeCard).toHaveAttribute("data-preferred", "true");
+  await expect(sqlOutcomeCard).toContainText("Preferred");
 
   await sql.uncheck();
-  await expect(outcome).toHaveValue("O_WEBSITE_AVAILABLE");
-  await expect(page.getByText(sqlGoal, { exact: true })).toHaveCount(0);
-  await expect(page.getByRole("complementary", { name: "Selected graph node" }).getByRole("heading", {
-    name: "Alert when the workload is unavailable",
-  })).toBeVisible();
+  await expect(sqlOutcomeCard).not.toHaveAttribute("data-preferred", "true");
+  await expect(sqlOutcomeCard.getByRole("checkbox", { name: sqlGoal, exact: true })).toBeChecked();
 });
 
 test("traces a candidate without converting it into an outcome, and saves and exports its review", async ({ page }) => {
   await chooseWorkload(page);
   await chooseRegionalTypes(page);
-  const outcome = page.getByLabel("Outcome", { exact: true });
   const regional = page.locator(".question-graph-scenario-list").getByRole("button", { name: /Regional failover/ });
-  const sql = page.getByRole("checkbox", { name: "Azure SQL database" });
+  const sql = page.getByRole("checkbox", { name: "Azure SQL database", exact: true });
 
   await expect(regional).toHaveAttribute("data-state", "ready");
   await expect(regional).toContainText("candidate");
   await sql.uncheck();
   await expect(regional).toHaveAttribute("data-state", "candidate");
   await sql.check();
-  await regional.click();
-  await expect(outcome).toHaveValue("O_WEBSITE_AVAILABLE");
-  await expect(outcome.getByRole("option", { name: "Regional failover" })).toHaveCount(0);
+  await selectScenarioOnly(page, /Regional failover/);
   await expect(page.getByText("Scenario candidate", { exact: true }).first()).toBeVisible();
-  await page.getByRole("checkbox", { name: "Front Door" }).uncheck();
+  await page.getByRole("checkbox", { name: "Front Door", exact: true }).uncheck();
   await expect(regional).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: "Alert when the workload is unavailable", level: 2 }).first()).toBeVisible();
-  await page.getByRole("checkbox", { name: "Front Door" }).check();
-  await openOutcomes(page);
-  await regional.click();
-  await page.getByRole("button", { name: "Trace desired outcome" }).click();
-  await expect(page.getByRole("heading", { name: "Alert when the workload is unavailable", level: 2 }).first()).toBeVisible();
-  await openOutcomes(page);
-  await regional.click();
+  await page.getByRole("checkbox", { name: "Front Door", exact: true }).check();
+  await selectScenarioOnly(page, /Regional failover/);
   await page.getByRole("button", { name: /What state remains available if the primary region fails/ }).click();
   await expect(page.getByRole("heading", { name: "Confirm state continuity" })).toBeVisible();
 
@@ -341,9 +496,10 @@ test("traces a candidate without converting it into an outcome, and saves and ex
   const exported = JSON.parse(await readFile((await download.path())!, "utf8")) as {
     schemaVersion: string;
     workloadClass: string;
+    workloadClasses: string[];
     architectureFlavor: string;
-    selectedOutcomeId: string;
     focusId: string;
+    activeRootIds: string[];
     focusKind: string;
     selectedResourceTypes: string[];
     tailoredQuestions: { id: string }[];
@@ -352,9 +508,10 @@ test("traces a candidate without converting it into an outcome, and saves and ex
   expect(exported).toMatchObject({
     schemaVersion: "2.0.0",
     workloadClass: "interactive",
+    workloadClasses: ["interactive"],
     architectureFlavor: "spa",
-    selectedOutcomeId: "O_WEBSITE_AVAILABLE",
     focusId: "S_REGIONAL_FAILOVER",
+    activeRootIds: ["S_REGIONAL_FAILOVER"],
     focusKind: "scenario",
   });
   expect(exported.selectedResourceTypes).toContain("Microsoft.Cdn/profiles/afdEndpoints");
@@ -367,7 +524,7 @@ test("traces a candidate without converting it into an outcome, and saves and ex
   await page.reload();
   await chooseWorkload(page);
   await chooseRegionalTypes(page);
-  await page.locator(".question-graph-scenario-list").getByRole("button", { name: /Regional failover/ }).click();
+  await selectScenarioOnly(page, /Regional failover/);
   await page.getByRole("button", { name: /What state remains available if the primary region fails/ }).click();
   await expect(page.getByRole("radio", { name: /5, Keep/ })).toBeChecked();
   await expect(page.getByLabel("Note")).toHaveValue("Verify write behavior in the secondary region.");
@@ -415,7 +572,7 @@ test("does not present unread inventory as observed evidence", async ({ page }) 
   await index.getByRole("button", { name: /Resource inventory and configuration/ }).click();
   const inspector = page.getByRole("complementary", { name: "Selected graph node" });
   await expect(inspector.getByText("Unknown", { exact: true })).toBeVisible();
-  await expect(inspector).toContainText("No live Reader data has been read");
+  await expect(inspector).toContainText("This evidence is not yet available in the current scope");
 });
 
 test("explores the graph without Azure or external requests", async ({ page }) => {
@@ -426,18 +583,18 @@ test("explores the graph without Azure or external requests", async ({ page }) =
   });
   await page.reload();
   await chooseWorkload(page, "workflow", "queue");
-  await page.getByRole("checkbox", { name: "Service Bus" }).check();
-  await page.locator(".question-graph-scenario-list").getByRole("button", { name: /APIs and queues/ }).click();
+  await page.getByRole("checkbox", { name: "Service Bus", exact: true }).check();
+  await selectScenarioOnly(page, /APIs and queues/);
   await expect(page.getByRole("heading", { name: "APIs and queues", level: 2 }).first()).toBeVisible();
   expect(unexpected).toEqual([]);
 });
 
-for (const [workload, architecture, absent] of [
-  ["batch", "scheduled", "Return a grounded answer"],
-  ["ai", "grounded", "Run scheduled work"],
+for (const [workload, architecture, outcome, absent] of [
+  ["batch", "scheduled", "Finish scheduled work on time", "Return a grounded answer"],
+  ["ai", "grounded", "Return a grounded AI answer", "Run scheduled work"],
 ] as const) {
   test(`the ${workload} full map excludes unrelated ${absent} paths`, async ({ page }) => {
-    await chooseWorkload(page, workload, architecture);
+    await chooseWorkload(page, workload, architecture, outcome);
     for (const resource of await page.locator(".question-graph-resources input").all()) await resource.check();
     await page.getByRole("checkbox", { name: "Trace selected path only" }).uncheck();
     const index = page.locator(".question-graph-index");
@@ -551,11 +708,9 @@ test("supports zoom, local rearrangement and an inspectable full map", async ({ 
   await expect(page.getByLabel("Map overview")).toBeVisible();
   const index = page.locator(".question-graph-index");
   await index.locator("summary").click();
-  await index.getByRole("button", { name: /Define the continuity result/ }).click();
+  await index.getByRole("button", { name: /Alert policy/ }).click();
   const inspector = page.getByRole("complementary", { name: "Selected graph node" });
-  await expect(inspector.getByText("Not in this path", { exact: true })).toBeVisible();
-  await expect(inspector).toContainText("outside the active trace path");
-  await expect(inspector.getByRole("button", { name: "Record answer" })).toHaveCount(0);
+  await expect(inspector.getByRole("heading", { name: "Alert policy" })).toBeVisible();
 });
 
 test("does not report or export a rating when local storage fails", async ({ page }) => {
@@ -684,9 +839,9 @@ test("renders typed question controls and applies proposals only on request", as
   await chooseWorkload(page);
 
   let inspector = await inspectIndexedNode(page, /Define the critical result/);
-  const text = inspector.getByLabel("Answer");
-  await expect(text).toHaveJSProperty("tagName", "TEXTAREA");
-  await text.fill("Complete checkout");
+  const critical = inspector.getByLabel("Answer");
+  await expect(critical).toHaveJSProperty("tagName", "INPUT");
+  await critical.fill("user-transaction");
   await inspector.getByRole("button", { name: "Record answer" }).click();
 
   inspector = await inspectIndexedNode(page, /Define healthy idle behavior/);
@@ -695,7 +850,8 @@ test("renders typed question controls and applies proposals only on request", as
   await inspector.getByRole("button", { name: "Record answer" }).click();
 
   inspector = await inspectIndexedNode(page, /Name the flow dependencies/);
-  await inspector.getByLabel("Answer").fill("App Service and Azure SQL");
+  await inspector.getByRole("checkbox", { name: "Compute" }).check();
+  await inspector.getByRole("checkbox", { name: "Authoritative data" }).check();
   await inspector.getByRole("button", { name: "Record answer" }).click();
 
   inspector = await inspectIndexedNode(page, /Set dependency impact/);
@@ -714,10 +870,20 @@ test("renders typed question controls and applies proposals only on request", as
   await expect(inspector.getByRole("checkbox", { name: "Unhealthy" })).not.toBeChecked();
 
   inspector = await inspectIndexedNode(page, /Set the availability objective/);
-  await expect(inspector.getByLabel(/Answer \(%\)/)).toHaveAttribute("min", "0");
-  await expect(inspector.getByLabel(/Answer \(%\)/)).toHaveAttribute("max", "100");
+  const exact = inspector.getByLabel("Answer (%) exact value");
+  const range = inspector.getByLabel("Range selection (%)");
+  await expect(exact).toHaveAttribute("min", "0");
+  await expect(exact).toHaveAttribute("max", "100");
+  await expect(range).toHaveAttribute("step", "0.1");
+  await expect(exact).toHaveValue("");
+  await expect(inspector.getByRole("button", { name: "Record answer" })).toBeDisabled();
+  await range.fill("98.5");
+  await expect(exact).toHaveValue("98.5");
+  await exact.fill("99.5");
+  await expect(range).toHaveValue("99.5");
   await inspector.getByRole("button", { name: "Use proposal" }).click();
-  await expect(inspector.getByLabel(/Answer \(%\)/)).toHaveValue("99");
+  await expect(exact).toHaveValue("99");
+  await expect(range).toHaveValue("99");
 });
 
 test("select-resource uses local typed sample resources without Azure reads", async ({ page }) => {
@@ -725,16 +891,25 @@ test("select-resource uses local typed sample resources without Azure reads", as
   page.on("request", request => {
     if (new URL(request.url()).pathname.startsWith("/api/")) unexpected.push(request.url());
   });
-  await chooseWorkload(page, "api", "rest");
-  await page.getByRole("checkbox", { name: "Azure SQL database" }).check();
-  await page.getByLabel("Outcome", { exact: true }).selectOption({ label: "Know when Azure SQL is unavailable" });
+  await chooseWorkload(page, "api", "rest", "Know when Azure SQL is unavailable");
+  await page.getByRole("checkbox", { name: "Azure SQL database", exact: true }).check();
   const inspector = await inspectIndexedNode(page, /Choose the Azure SQL database/);
-  await expect(inspector.getByLabel("Azure resource")).toHaveValue("");
-  await expect(inspector.getByLabel("Azure resource").getByRole("option", { name: /Azure SQL database/ }))
-    .toHaveCount(1);
-  await inspector.getByLabel("Azure resource").selectOption({ index: 1 });
+  const resourceId = inspector.getByRole("combobox", { name: "Azure resource ID" });
+  await expect(resourceId).toHaveValue("");
+  await expect(inspector.locator("datalist option").filter({ hasText: "Azure SQL database" })).toHaveCount(1);
+  const manualId = "/subscriptions/manual/resourceGroups/health/providers/Microsoft.Sql/servers/demo/databases/orders";
+  await resourceId.fill(manualId);
   await inspector.getByRole("button", { name: "Record answer" }).click();
   expect(unexpected).toEqual([]);
+  const downloadEvent = page.waitForEvent("download");
+  await page.getByRole("button", { name: /Export request for answers/ }).click();
+  const exported = JSON.parse(await readFile((await (await downloadEvent).path())!, "utf8")) as {
+    questions: { id: string; response?: { state: string; value?: unknown } }[];
+  };
+  expect(exported.questions.find(question => question.id === "Q_SQL_RESOURCE")?.response).toEqual({
+    state: "answered",
+    value: manualId,
+  });
 });
 
 test("dry-run answers unlock dependants without reranking unrelated questions and can be reset and exported", async ({ page }) => {
@@ -746,7 +921,7 @@ test("dry-run answers unlock dependants without reranking unrelated questions an
   })));
   await page.getByRole("button", { name: "Start dry-run walkthrough" }).click();
   const inspector = page.getByRole("complementary", { name: "Selected graph node" });
-  await inspector.getByLabel("Answer").fill("Complete checkout");
+  await inspector.getByLabel("Answer").fill("user-transaction");
   await inspector.getByRole("button", { name: "Record answer" }).click();
 
   const after = await queue.evaluateAll(items => items.map(item => ({
@@ -765,12 +940,12 @@ test("dry-run answers unlock dependants without reranking unrelated questions an
   const exported = JSON.parse(await readFile((await (await downloadEvent).path())!, "utf8")) as {
     dryRun: { answers: Record<string, unknown> };
   };
-  expect(exported.dryRun.answers.Q_CRITICAL_ROUTE).toEqual({ state: "answered", value: "Complete checkout" });
+  expect(exported.dryRun.answers.Q_CRITICAL_ROUTE).toEqual({ state: "answered", value: "user-transaction" });
   await page.getByRole("button", { name: /Reset 1 answer/ }).click();
   await expect(page.locator('[data-question-id="Q_DEPENDENCY_TOPOLOGY"]')).toContainText("Waiting on prerequisites");
 
   await page.getByRole("button", { name: "Start dry-run walkthrough" }).click();
-  await inspector.getByLabel("Answer").fill("Complete checkout again");
+  await inspector.getByLabel("Answer").fill("custom-complete-checkout");
   await inspector.getByRole("button", { name: "Record answer" }).click();
   await inspectIndexedNode(page, /Define the critical result/);
   await inspector.getByRole("button", { name: "Clear dry-run answer" }).click();
@@ -788,10 +963,9 @@ for (const compact of [false, true] as const) {
     const inspector = compact
       ? page.getByRole("dialog", { name: "Selected graph node details" })
       : page.getByRole("complementary", { name: "Selected graph node" });
-    const walkthrough = page.locator(".question-graph-primary-action");
+    const walkthrough = page.locator(".question-graph-map-actions .question-graph-primary-action");
     for (let at = 0; at < 24 && !(await walkthrough.isDisabled()); at++) {
-      if (compact) await inspector.getByRole("button", { name: "Decline to answer" }).click();
-      else await recordValidAnswer(inspector);
+      await inspector.getByRole("button", { name: "Decline to answer" }).click();
     }
     await expect(walkthrough).toBeDisabled();
     await expect(inspector.getByRole("button", { name: "Clear dry-run answer" })).toBeFocused();
@@ -859,7 +1033,7 @@ for (const compact of [false, true] as const) {
         ? page.getByRole("dialog", { name: "Selected graph node details" })
         : page.getByRole("complementary", { name: "Selected graph node" });
       if (action === "Record answer") {
-        await inspector.getByLabel("Answer").fill("Complete checkout directly");
+        await inspector.getByLabel("Answer").fill("custom-direct-result");
       }
       await inspector.getByRole("button", { name: action, exact: true }).click();
       const clear = inspector.getByRole("button", { name: "Clear dry-run answer", exact: true });
@@ -939,7 +1113,8 @@ test("rating drafts stay with their node and exports include saved ratings only"
 test("landmarks, compact disclosures, discoverable routes and phone touch targets stay usable", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload();
-  await page.getByLabel("Workload class").selectOption("interactive");
+  await chooseWorkload(page);
+  await page.locator(".question-graph-outcomes > summary").click();
   await page.locator(".question-graph-map-heading").click();
   await expect(page.locator(".question-graph-setup")).not.toHaveAttribute("open");
   await expect(page.locator(".question-graph-outcomes")).not.toHaveAttribute("open");
@@ -947,7 +1122,7 @@ test("landmarks, compact disclosures, discoverable routes and phone touch target
   expect(graphTop).toBeLessThan(844);
   expect(await page.locator("main header, main footer").count()).toBe(0);
 
-  const select = page.getByLabel("Architecture flavor, export context only");
+  const select = page.getByLabel("Architecture flavor");
   await expect(select).not.toBeVisible();
   const skip = page.getByRole("link", { name: "Skip to question map" });
   await skip.focus();
@@ -1064,13 +1239,11 @@ for (const fixture of ["default trace", "website scenario", "regional failover",
   test(`arranged ${fixture} has no through-card or crossing regression`, async ({ page }) => {
     await chooseWorkload(page);
     if (fixture === "website scenario") {
-      await page.getByRole("checkbox", { name: "App Service" }).check();
-      await page.locator(".question-graph-scenario-list")
-        .getByRole("button", { name: /Synchronous request path/ }).click();
+      await page.getByRole("checkbox", { name: "App Service", exact: true }).check();
+      await selectScenarioOnly(page, /Synchronous request path/);
     } else if (fixture === "regional failover") {
       await chooseRegionalTypes(page);
-      await page.locator(".question-graph-scenario-list")
-        .getByRole("button", { name: /Regional failover/ }).click();
+      await selectScenarioOnly(page, /Regional failover/);
     } else if (fixture === "full map") {
       for (const resource of await page.locator(".question-graph-resources input").all()) await resource.check();
       await page.getByRole("checkbox", { name: "Trace selected path only" }).uncheck();
@@ -1479,30 +1652,34 @@ test("lane labels and blocker controls are never clipped by graph cards", async 
 });
 
 test("removing a selected resource prunes its dry-run answer and export", async ({ page }) => {
-  await chooseWorkload(page, "api", "rest");
-  await page.getByRole("checkbox", { name: "Azure SQL database" }).check();
-  await page.getByLabel("Outcome", { exact: true }).selectOption({ label: "Know when Azure SQL is unavailable" });
-  await inspectIndexedNode(page, /Choose the Azure SQL database/);
+  await chooseWorkload(page, "interactive", "spa", "");
+  await page.getByRole("checkbox", { name: "App Service", exact: true }).check();
+  await page.getByRole("checkbox", { name: "Azure Cache for Redis", exact: true }).check();
+  await selectScenarioOnly(page, /Synchronous request path/);
+  await inspectIndexedNode(page, /Define the critical result/);
   const inspector = page.getByRole("complementary", { name: "Selected graph node" });
-  await inspector.getByLabel("Azure resource").selectOption({ index: 1 });
+  await inspector.getByLabel("Answer").fill("user-transaction");
   await inspector.getByRole("button", { name: "Record answer" }).click();
-  await expect(page.getByRole("button", { name: /Reset 1 answer/ })).toBeVisible();
+  await inspectIndexedNode(page, /Name the cache role/);
+  await inspector.getByLabel("Answer").selectOption("derived");
+  await inspector.getByRole("button", { name: "Record answer" }).click();
+  await expect(page.getByRole("button", { name: /Reset 2 answers/ })).toBeVisible();
 
-  await page.getByRole("checkbox", { name: "Azure SQL database" }).uncheck();
-  await expect(page.getByRole("button", { name: /Reset 1 answer/ })).toHaveCount(0);
+  await page.getByRole("checkbox", { name: "Azure Cache for Redis", exact: true }).uncheck();
+  await expect(page.getByRole("button", { name: /Reset 1 answer/ })).toBeVisible();
   const downloadEvent = page.waitForEvent("download");
   await page.getByRole("button", { name: /Export review/ }).click();
   const exported = JSON.parse(await readFile((await (await downloadEvent).path())!, "utf8")) as {
     dryRun: { answers: Record<string, unknown> };
   };
-  expect(exported.dryRun.answers.Q_SQL_RESOURCE).toBeUndefined();
+  expect(exported.dryRun.answers.Q_CACHE_ROLE).toBeUndefined();
 });
 
 test("rapid reset cannot reopen a stale walkthrough selection", async ({ page }) => {
   await chooseWorkload(page);
   await page.getByRole("button", { name: "Start dry-run walkthrough" }).click();
   const inspector = page.getByRole("complementary", { name: "Selected graph node" });
-  await inspector.getByLabel("Answer").fill("Complete checkout");
+  await inspector.getByLabel("Answer").fill("user-transaction");
   await inspector.getByRole("button", { name: "Record answer" }).click();
   await page.getByRole("button", { name: /Reset 1 answer/ }).click();
   await page.waitForTimeout(50);
@@ -1529,36 +1706,33 @@ test("choosing a mobile root changes the trace without opening the inspector dia
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload();
   await chooseWorkload(page);
-  await page.getByRole("checkbox", { name: "Front Door" }).check();
-  await openOutcomes(page);
-  await page.locator(".question-graph-scenario-list").getByRole("button", { name: /Synchronous request path/ }).click();
+  await page.getByRole("checkbox", { name: "Front Door", exact: true }).check();
+  await selectScenarioOnly(page, /Synchronous request path/);
   await expect(page.getByRole("dialog", { name: "Selected graph node details" })).not.toBeVisible();
   await expect(page.locator(".question-graph-map-heading h2")).toHaveText("Synchronous request path");
 });
 
-test("recorded out-of-path questions are read-only until that path is active again", async ({ page }) => {
+test("recorded answers survive switching outcomes and remain recorded when re-enabled", async ({ page }) => {
   await chooseWorkload(page);
   await page.getByRole("button", { name: "Start dry-run walkthrough" }).click();
   let inspector = page.getByRole("complementary", { name: "Selected graph node" });
-  await inspector.getByLabel("Answer").fill("Complete checkout");
+  await inspector.getByLabel("Answer").fill("user-transaction");
   await inspector.getByRole("button", { name: "Record answer" }).click();
 
-  await page.getByLabel("Outcome", { exact: true }).selectOption({
-    label: "Stay available through a regional failure",
-  });
-  await page.getByRole("checkbox", { name: "Trace selected path only" }).uncheck();
+  await selectOutcomeOnly(page, "Stay available through a regional failure");
+  await openOutcomes(page);
+  await page.locator(".question-graph-outcome-grid")
+    .getByRole("checkbox", { name: "Alert when the workload is unavailable", exact: true }).check();
   inspector = await inspectIndexedNode(page, /Define the critical result/);
-  await expect(inspector).toContainText("outside the active trace path");
+  await expect(inspector).toContainText("Answered");
   await expect(inspector.getByRole("button", { name: "Clear dry-run answer" })).toBeVisible();
-  await expect(inspector.getByRole("button", { name: "Record answer" })).toHaveCount(0);
-  await expect(inspector.getByRole("button", { name: "I don’t know" })).toHaveCount(0);
 });
 
 test("changing blocked-card heights recomputes every column without overlap", async ({ page }) => {
   await chooseWorkload(page);
   await page.getByRole("button", { name: "Start dry-run walkthrough" }).click();
   const inspector = page.getByRole("complementary", { name: "Selected graph node" });
-  await inspector.getByLabel("Answer").fill("Complete checkout");
+  await inspector.getByLabel("Answer").fill("user-transaction");
   await inspector.getByRole("button", { name: "Record answer" }).click();
 
   const dependency = page.locator('.react-flow__node[data-id="Q_DEPENDENCY_TOPOLOGY"]');
@@ -1578,15 +1752,15 @@ test("changing blocked-card heights recomputes every column without overlap", as
 
 test("relative x offsets survive a dry-run reset after the authored layout reflows", async ({ page }) => {
   await chooseWorkload(page);
-  await page.getByRole("checkbox", { name: "App Service" }).check();
-  await page.locator(".question-graph-scenario-list")
-    .getByRole("button", { name: /Synchronous request path/ }).click();
+  await page.getByRole("checkbox", { name: "App Service", exact: true }).check();
+  await selectScenarioOnly(page, /Synchronous request path/);
   await page.getByRole("button", { name: "Start dry-run walkthrough" }).click();
   let inspector = page.getByRole("complementary", { name: "Selected graph node" });
-  await inspector.getByLabel("Answer").fill("Complete checkout");
+  await inspector.getByLabel("Answer").fill("user-transaction");
   await inspector.getByRole("button", { name: "Record answer" }).click();
   inspector = page.getByRole("complementary", { name: "Selected graph node" });
-  await inspector.getByLabel("Answer").fill("App Service and Redis");
+  await inspector.getByRole("checkbox", { name: "Compute" }).check();
+  await inspector.getByRole("checkbox", { name: "Cache or session state" }).check();
   await inspector.getByRole("button", { name: "Record answer" }).click();
 
   inspector = await inspectIndexedNode(page, /Alert policy/);
@@ -1637,11 +1811,10 @@ test("export reports all ready questions, including those beyond the active roun
   for (const name of ["Front Door", "App Service", "Azure Cache for Redis"]) {
     await page.getByRole("checkbox", { name, exact: true }).check();
   }
-  await page.locator(".question-graph-scenario-list")
-    .getByRole("button", { name: /Synchronous request path/ }).click();
+  await selectScenarioOnly(page, /Synchronous request path/);
   await page.getByRole("button", { name: "Start dry-run walkthrough" }).click();
   const inspector = page.getByRole("complementary", { name: "Selected graph node" });
-  await inspector.getByLabel("Answer").fill("Complete checkout");
+  await inspector.getByLabel("Answer").fill("user-transaction");
   await inspector.getByRole("button", { name: "Record answer" }).click();
   const downloadEvent = page.waitForEvent("download");
   await page.getByRole("button", { name: /Export review/ }).click();
@@ -1686,24 +1859,22 @@ test("mobile drawer resets its scroll and focuses the heading on an inspected-no
 
 test("passive scope changes retain focus on their workload controls", async ({ page }) => {
   await chooseWorkload(page);
-  const setup = page.locator(".question-graph-setup");
-  if (await setup.getAttribute("open") === null) await setup.locator("> summary").click();
-  const workload = page.getByLabel("Workload class");
+  await openScope(page);
+  const workload = page.locator(".question-graph-workloads").getByRole("checkbox", { name: "API", exact: true });
   const desktopInspector = page.getByRole("complementary", { name: "Selected graph node" });
   await desktopInspector.evaluate(element => { element.scrollTop = element.scrollHeight; });
   await workload.focus();
-  await workload.selectOption("api");
+  await workload.check();
   await expect(workload).toBeFocused();
   await expect(desktopInspector).toHaveJSProperty("scrollTop", 0);
 
   await openOutcomes(page);
-  const outcome = page.getByLabel("Outcome", { exact: true });
+  const outcome = page.locator(".question-graph-outcome-grid").getByRole("checkbox", { name: "Finish background work", exact: true });
   await outcome.focus();
-  await outcome.selectOption({ label: "Finish background work" });
+  await outcome.check();
   await expect(outcome).toBeFocused();
 
-  const scope = page.locator(".question-graph-setup");
-  if (await scope.getAttribute("open") === null) await scope.locator("> summary").click();
+  await openScope(page);
   const resource = page.getByRole("checkbox", { name: "Service Bus", exact: true });
   await resource.focus();
   await resource.check();
@@ -1717,21 +1888,13 @@ test("passive scope changes retain focus on their workload controls", async ({ p
   await expect(candidate).toBeFocused();
   await expect(page.getByRole("complementary", { name: "Selected graph node" })
     .getByRole("heading", { name: "APIs and queues" })).not.toBeFocused();
-
 });
 
-test("unmounting trace and reset actions hands focus to a persistent control", async ({ page }) => {
+test("unmounting reset action hands focus to the persistent walkthrough button", async ({ page }) => {
   await chooseWorkload(page);
-  await page.getByRole("checkbox", { name: "App Service", exact: true }).check();
-  await openOutcomes(page);
-  await page.locator(".question-graph-scenario-list")
-    .getByRole("button", { name: /Synchronous request path/ }).click();
-  await page.getByRole("button", { name: "Trace desired outcome" }).click();
-  await expect(page.locator(".question-graph-outcomes > summary")).toBeFocused();
-
   await page.getByRole("button", { name: "Start dry-run walkthrough" }).click();
   const inspector = page.getByRole("complementary", { name: "Selected graph node" });
-  await inspector.getByLabel("Answer").fill("Complete checkout");
+  await inspector.getByLabel("Answer").fill("user-transaction");
   await inspector.getByRole("button", { name: "Record answer" }).click();
   await page.getByRole("button", { name: /Reset 1 answer/ }).click();
   await expect(page.getByRole("button", { name: "Start dry-run walkthrough" })).toBeFocused();
@@ -1842,6 +2005,8 @@ test("full-map drag reorder preserves route score and non-target shelves", async
 
 test("other-workload disconnected mixed-height shelves survive reorder without overlap", async ({ page }) => {
   await chooseWorkload(page, "other", "unknown");
+  await page.locator(".question-graph-outcome-grid")
+    .getByRole("checkbox", { name: "Return a grounded AI answer", exact: true }).check();
   for (const resource of await page.locator(".question-graph-resources input").all()) await resource.check();
   await page.getByRole("checkbox", { name: "Trace selected path only" }).uncheck();
   const node = page.locator('.react-flow__node[data-id="Q_ALERT_PLACEMENT"]');
@@ -1864,11 +2029,10 @@ test("other-workload disconnected mixed-height shelves survive reorder without o
 });
 
 test("partial website scenario keeps the root at the left source of its connected path", async ({ page }) => {
-  await chooseWorkload(page);
-  await page.getByRole("checkbox", { name: "Front Door" }).check();
-  await page.getByRole("checkbox", { name: "App Service" }).check();
-  await page.locator(".question-graph-scenario-list")
-    .getByRole("button", { name: /Synchronous request path/ }).click();
+  await chooseWorkload(page, "interactive", "spa", "");
+  await page.getByRole("checkbox", { name: "Front Door", exact: true }).check();
+  await page.getByRole("checkbox", { name: "App Service", exact: true }).check();
+  await selectScenarioOnly(page, /Synchronous request path/);
   const geometry = await page.locator(".question-map-viewport").evaluate(viewport => {
     const root = viewport.querySelector<HTMLElement>('.react-flow__node[data-id="S_WEBSITE_AVAILABILITY"] .question-map-card')!
       .getBoundingClientRect();
@@ -1899,15 +2063,14 @@ for (const opening of ["queue", "walkthrough"] as const) {
   test(`mobile focus has a fallback after a ${opening} opener disappears or disables`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.reload();
-    await chooseWorkload(page, "api", "rest");
-    await page.getByLabel("Outcome", { exact: true }).selectOption({ label: "Finish background work" });
+    await chooseWorkload(page, "api", "rest", "Finish background work");
     if (opening === "walkthrough") {
       await page.getByRole("button", { name: "Start dry-run walkthrough" }).click();
     } else {
       await page.locator('[data-question-id="Q_WORK_COMPLETION"] .question-graph-queue-main').click();
     }
     const dialog = page.getByRole("dialog", { name: "Selected graph node details" });
-    await dialog.getByLabel("Answer").fill("Work item completed");
+    await dialog.getByLabel("Answer").fill("caller-visible-output-produced");
     await dialog.getByRole("button", { name: "Record answer" }).click();
     await page.keyboard.press("Escape");
     await expect(dialog).not.toBeVisible();

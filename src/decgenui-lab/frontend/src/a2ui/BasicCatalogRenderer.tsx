@@ -5,7 +5,7 @@ import type { A2uiComponent, BasicComponentName, ChildList } from "./contracts";
 import { clampNumber, filterChoices, iconPathFor, nextChoiceValue, nextTabIndex, sanitizeSvgPath, sliderStep } from "./controls";
 import { useRuntime } from "./renderContext";
 import type { NodeRenderer, SurfaceRuntime } from "./renderContext";
-import { evaluateChecks, templateScopes, toBoolean, toNumber, toStringList, toText, writablePathOf } from "./surfaceEngine";
+import { evaluateChecks, isBinding, resolvePath, templateScopes, toBoolean, toNumber, toStringList, toText, writablePathOf } from "./surfaceEngine";
 
 /**
  * The 14 Basic Catalog components. Each one reads its bindings through the surface runtime and writes only below /draft or /ui.
@@ -43,8 +43,56 @@ function Messages({ id, messages }: { id: string; messages: readonly string[] })
 
 // ---- display ----
 
+const PLAN_DOCUMENT_PATH = /^\/(?:planDocuments(?:\/|$)|planMarkdown$|modelSpecMarkdown$|modelspecMarkdown$)/;
+
+function isPlanDocumentText(component: A2uiComponent, scope?: string): boolean {
+  if (component.component !== "Text" || !isBinding(component.text)) return false;
+  return PLAN_DOCUMENT_PATH.test(resolvePath(component.text["@path"], scope));
+}
+
+/** True when a tab subtree only dumps /planDocuments text that PlanDocuments already renders with Markdown and Mermaid below. */
+function isRedundantPlanDocumentSubtree(
+  components: ReadonlyMap<string, A2uiComponent>,
+  rootId: string,
+  scope?: string,
+): boolean {
+  const seen = new Set<string>();
+  const stack = [rootId];
+  let foundDocumentText = false;
+
+  while (stack.length > 0) {
+    const id = stack.pop()!;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const node = components.get(id);
+    if (!node) continue;
+    if (isPlanDocumentText(node, scope)) {
+      foundDocumentText = true;
+      continue;
+    }
+    if (node.component === "Text" || node.component === "Divider" || node.component === "Icon") continue;
+    if (node.component === "Card") {
+      stack.push(node.child);
+      continue;
+    }
+    if ((node.component === "Column" || node.component === "Row" || node.component === "List") && Array.isArray(node.children)) {
+      stack.push(...node.children);
+      continue;
+    }
+    if (node.component === "Tabs") {
+      for (const tab of node.tabs) stack.push(tab.child);
+      continue;
+    }
+    // Any interactive control or health visualization keeps the tab visible.
+    return false;
+  }
+
+  return foundDocumentText;
+}
+
 const Text: NodeRenderer<"Text"> = ({ component, scope }) => {
   const runtime = useRuntime();
+  if (isPlanDocumentText(component, scope) && runtime.surface.dataModel.planDocuments !== undefined) return null;
   return <span className={`a2b-text a2b-text--${component.variant ?? "body"}`}>{toText(runtime.resolve(component.text, scope))}</span>;
 };
 
@@ -100,7 +148,11 @@ const Tabs: NodeRenderer<"Tabs"> = ({ component, scope }) => {
   const runtime = useRuntime();
   const baseId = useId();
   const [selected, setSelected] = useState(0);
-  const { tabs } = component;
+  const hasPlanDocuments = runtime.surface.dataModel.planDocuments !== undefined;
+  const visibleTabs = hasPlanDocuments
+    ? component.tabs.filter(tab => !isRedundantPlanDocumentSubtree(runtime.surface.components, tab.child, scope))
+    : component.tabs;
+  const tabs = visibleTabs.length > 0 ? visibleTabs : component.tabs;
   const current = Math.min(selected, tabs.length - 1);
 
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {

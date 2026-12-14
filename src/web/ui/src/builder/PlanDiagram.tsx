@@ -140,7 +140,8 @@ export function PlanDiagram({ diagram, title }: { diagram: Diagram; title: strin
   }));
   if (!nodes.length) return <p>Include a resource to preview its place in the model.</p>;
   return <figure className="diagram">
-    <figcaption id={id}>{title} <small>{nodes.length} entities · {edges.length} relationships</small></figcaption>
+    <figcaption id={id}>{title} <small>{nodes.length} {nodes.length === 1 ? "entity" : "entities"} ·
+      {" "}{edges.length} {edges.length === 1 ? "relationship" : "relationships"}</small></figcaption>
     <div role="region" aria-labelledby={id} className="diagram-canvas">
       <ReactFlow key={nodes.map(node => node.id).join("|")} nodes={nodes} edges={edges} edgeTypes={edgeTypes}
         fitView fitViewOptions={fitOptions} minZoom={0.08} maxZoom={2} nodesDraggable={false}

@@ -51,7 +51,7 @@ export type DebugPanelProps = {
   lastUsage?: PanelUsage | null;
   usageTestId?: string;
   chatTab?: ChatTabConfig;
-  requestedTab?: { readonly tab: DebugTab; readonly nonce: number } | null;
+  activeTab?: DebugTab;
   onTabChange?: (tab: DebugTab) => void;
   panelLabel?: string;
   testId?: string;
@@ -143,30 +143,24 @@ export function DebugPanel({
   lastUsage = null,
   usageTestId,
   chatTab,
-  requestedTab = null,
+  activeTab: controlledTab,
   onTabChange,
   panelLabel = "Developer debug panel",
   testId,
 }: DebugPanelProps) {
   const instanceId = useId();
-  const [activeTab, setActiveTab] = useState<DebugTab>(chatTab ? "chat" : "trace");
+  const hasChatTab = Boolean(chatTab);
+  const [uncontrolledTab, setUncontrolledTab] = useState<DebugTab>(hasChatTab ? "chat" : "trace");
   const [filter, setFilter] = useState<TraceFilter>("all");
   const [expandAll, setExpandAll] = useState(false);
   const [loadingCatalog, setLoadingCatalog] = useState(false);
   const feedRef = useRef<HTMLDivElement | null>(null);
 
-  useEffect(() => {
-    if (!requestedTab) return;
-    if (requestedTab.tab === "chat" && !chatTab) return;
-    setActiveTab(requestedTab.tab);
-  }, [requestedTab, chatTab]);
-
-  useEffect(() => {
-    if (activeTab === "chat" && !chatTab) setActiveTab("trace");
-  }, [activeTab, chatTab]);
+  const rawTab = controlledTab ?? uncontrolledTab;
+  const activeTab: DebugTab = rawTab === "chat" && !hasChatTab ? "trace" : rawTab;
 
   const selectTab = (tab: DebugTab) => {
-    setActiveTab(tab);
+    if (controlledTab === undefined) setUncontrolledTab(tab);
     onTabChange?.(tab);
   };
 
@@ -187,9 +181,11 @@ export function DebugPanel({
     if (node) node.scrollTop = node.scrollHeight;
   }, [activeTab, visibleEntries.length, busy, liveActivity?.message]);
 
+  const chatLabel = chatTab?.label ?? "Chat";
+  const chatCount = chatTab?.count;
   const tabs = useMemo(() => {
     const list: { id: DebugTab; label: string; count?: number }[] = [];
-    if (chatTab) list.push({ id: "chat", label: chatTab.label ?? "Chat", count: chatTab.count });
+    if (hasChatTab) list.push({ id: "chat", label: chatLabel, count: chatCount });
     list.push(
       { id: "trace", label: "Conversation", count: entries.length },
       { id: "state", label: "State" },
@@ -197,7 +193,7 @@ export function DebugPanel({
       { id: "diff", label: "Diff" },
     );
     return list;
-  }, [chatTab, entries.length, catalogEntries.length]);
+  }, [hasChatTab, chatLabel, chatCount, entries.length, catalogEntries.length]);
 
   const filters: readonly { id: TraceFilter; label: string }[] = [
     { id: "all", label: `All ${entries.length}` },
